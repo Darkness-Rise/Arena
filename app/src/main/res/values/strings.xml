@@ -4,7 +4,37 @@
     <string name="emblem_desc">Emblema de FAR: Arena FPS</string>
     <string name="splash_status">Inicializando Arena OpenGL ES 2.0...</string>
     <string name="btn_enter">ENTRAR</string>
-    <string name="btn_host">HOST (Crear Sala)</string>
-    <string name="btn_join">JOIN (Buscar Sala)</string>
-    <string name="btn_offline">ENTRAR A LA ARENA (Offline)</string>
+
+    <string name="btn_play">Jugar</string>
+    <string name="btn_loadout">Equipamiento</string>
+    <string name="btn_settings">Ajustes</string>
+    <string name="btn_back">Volver</string>
+
+    <string name="title_play_mode">Seleccionar modo</string>
+    <string name="btn_create_room">Crear sala</string>
+    <string name="btn_join_room">Unirse</string>
+    <string name="btn_practice_offline">Práctica offline</string>
+
+    <string name="title_create_room">Crear sala LAN</string>
+    <string name="label_room_name">Nombre de la sala</string>
+    <string name="hint_room_name">Sala FAR</string>
+    <string name="label_round_time">Tiempo de ronda</string>
+    <string name="label_password_optional">Contraseña (opcional, vacío = pública)</string>
+    <string name="hint_password_optional">Sin contraseña</string>
+    <string name="btn_start_room">Iniciar</string>
+
+    <string name="title_join_room">Salas LAN disponibles</string>
+    <string name="btn_enter_ip">Ingresar IP</string>
+    <string name="btn_refresh">Actualizar</string>
+    <string name="empty_rooms">Escaneando salas UDP en la red local...</string>
+
+    <string name="title_loadout">Equipamiento</string>
+    <string name="tab_weapons">Armas</string>
+    <string name="tab_skins">Skin / Personaje</string>
+
+    <string name="title_settings">Ajustes</string>
+    <string name="label_sensitivity">Sensibilidad de cámara</string>
+    <string name="label_volume">Volumen</string>
+    <string name="label_quality">Calidad gráfica</string>
+    <string name="label_fps">Límite de FPS</string>
 </resources>

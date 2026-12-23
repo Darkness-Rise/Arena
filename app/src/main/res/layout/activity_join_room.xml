@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0B0B0A"
+    android:orientation="vertical"
+    android:paddingLeft="24dp"
+    android:paddingTop="14dp"
+    android:paddingRight="24dp"
+    android:paddingBottom="14dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/title_join_room"
+            android:textColor="#F2F4F8"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btn_enter_ip"
+            android:layout_width="126dp"
+            android:layout_height="38dp"
+            android:layout_marginRight="8dp"
+            android:background="#2D2B8C"
+            android:text="@string/btn_enter_ip"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btn_join_refresh"
+            android:layout_width="96dp"
+            android:layout_height="38dp"
+            android:layout_marginRight="8dp"
+            android:background="#1A1B18"
+            android:text="@string/btn_refresh"
+            android:textAllCaps="false"
+            android:textColor="#D0D6E4"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btn_join_back"
+            android:layout_width="82dp"
+            android:layout_height="38dp"
+            android:background="#1A1B18"
+            android:text="@string/btn_back"
+            android:textAllCaps="false"
+            android:textColor="#D0D6E4"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tv_join_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:layout_marginBottom="6dp"
+        android:text="@string/empty_rooms"
+        android:textColor="#9CA8C2"
+        android:textSize="12sp" />
+
+    <ListView
+        android:id="@+id/lv_rooms"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:divider="#1A1B18"
+        android:dividerHeight="1dp" />
+
+</LinearLayout>

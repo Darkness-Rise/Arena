@@ -40,7 +40,7 @@ class SplashActivity : Activity() {
         navigated = true
         handler.removeCallbacks(navigateRunnable)
 
-        val intent = Intent(this, MainActivity::class.java)
+        val intent = Intent(this, MenuActivity::class.java)
         startActivity(intent)
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)

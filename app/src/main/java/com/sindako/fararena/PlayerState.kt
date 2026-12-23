@@ -13,6 +13,7 @@ class PlayerState {
     var pitch: Float = 0f
     var hp: Int = MAX_HP
     var fired: Boolean = false
+    var skinId: Int = 0
 
     var lastSeenMs: Long = 0L
     var firedUntilMs: Long = 0L
@@ -28,6 +29,7 @@ class PlayerState {
         pitch = 0f
         hp = MAX_HP
         fired = false
+        skinId = 0
         lastSeenMs = 0L
         firedUntilMs = 0L
         respawnTimer = 0f
@@ -42,7 +44,8 @@ class PlayerState {
         yaw: Float,
         pitch: Float,
         hp: Int,
-        fired: Boolean
+        fired: Boolean,
+        skinId: Int = 0
     ) {
         this.id = id
         this.active = active
@@ -53,6 +56,7 @@ class PlayerState {
         this.pitch = pitch
         this.hp = hp
         this.fired = fired
+        this.skinId = skinId
     }
 
     fun copyFrom(other: PlayerState) {
@@ -65,6 +69,7 @@ class PlayerState {
         pitch = other.pitch
         hp = other.hp
         fired = other.fired
+        skinId = other.skinId
         lastSeenMs = other.lastSeenMs
         firedUntilMs = other.firedUntilMs
         respawnTimer = other.respawnTimer

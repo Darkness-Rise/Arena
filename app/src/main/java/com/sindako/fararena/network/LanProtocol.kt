@@ -1,0 +1,242 @@
+package com.sindako.fararena.network
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+object LanProtocol {
+    const val HOST_PORT: Int = 45454
+    const val DISCOVERY_PORT: Int = 45455
+    const val SHA256_BYTES: Int = 32
+    const val MAX_ROOM_NAME_BYTES: Int = 32
+    const val MAGIC_BYTE_0: Byte = 'F'.code.toByte()
+    const val MAGIC_BYTE_1: Byte = 'A'.code.toByte()
+    const val MAGIC_BYTE_2: Byte = 'R'.code.toByte()
+    const val MAGIC_BYTE_3: Byte = '1'.code.toByte()
+
+    // Core lightweight LAN control messages
+    const val MSG_ANNOUNCE: Int = 1
+    const val MSG_JOIN_REQ: Int = 2
+    const val MSG_AUTH_REQ: Int = 3
+    const val MSG_JOIN_OK: Int = 4
+    const val MSG_JOIN_DENY: Int = 5
+
+    // Supporting room query and 20 Hz gameplay messages
+    const val MSG_ROOM_INFO_REQ: Int = 6
+    const val MSG_ROOM_INFO_RESP: Int = 7
+    const val MSG_AUTH_RESP: Int = 8
+    const val MSG_CLIENT_STATE: Int = 9
+    const val MSG_WORLD_STATE: Int = 10
+    const val MSG_LEAVE: Int = 11
+
+    const val DENY_WRONG_PASSWORD: Int = 1
+    const val DENY_ROOM_FULL: Int = 2
+    const val DENY_BAD_PACKET: Int = 3
+
+    // Mutable reusable containers to avoid heap allocations per packet/frame
+    class AnnounceMessage {
+        var hostPort: Int = HOST_PORT
+        var playerCount: Int = 1
+        var maxPlayers: Int = 8
+        var roundMinutes: Int = 5
+        var hasPassword: Boolean = false
+        val nameBytes: ByteArray = ByteArray(MAX_ROOM_NAME_BYTES)
+        var nameLength: Int = 0
+    }
+
+    class JoinReqMessage {
+        var skinId: Int = 0
+        var hasPassword: Boolean = false
+        val passwordHash: ByteArray = ByteArray(SHA256_BYTES)
+        var passwordHashLength: Int = 0
+    }
+
+    class AuthReqMessage {
+        var hasPassword: Boolean = false
+        val passwordHash: ByteArray = ByteArray(SHA256_BYTES)
+        var passwordHashLength: Int = 0
+    }
+
+    fun hasMagic(buf: ByteBuffer, len: Int): Boolean {
+        if (len < 5) return false
+        return buf.get(0) == MAGIC_BYTE_0 &&
+            buf.get(1) == MAGIC_BYTE_1 &&
+            buf.get(2) == MAGIC_BYTE_2 &&
+            buf.get(3) == MAGIC_BYTE_3
+    }
+
+    private fun writeHeader(out: ByteBuffer, type: Int) {
+        out.clear()
+        out.order(ByteOrder.BIG_ENDIAN)
+        out.put(MAGIC_BYTE_0)
+        out.put(MAGIC_BYTE_1)
+        out.put(MAGIC_BYTE_2)
+        out.put(MAGIC_BYTE_3)
+        out.put(type.toByte())
+    }
+
+    fun writeAnnounce(
+        out: ByteBuffer,
+        roomNameBytes: ByteArray,
+        roomNameLength: Int,
+        hostPort: Int,
+        playerCount: Int,
+        maxPlayers: Int,
+        roundMinutes: Int,
+        hasPassword: Boolean
+    ): Int {
+        val safeLen = roomNameLength.coerceIn(0, MAX_ROOM_NAME_BYTES)
+        writeHeader(out, MSG_ANNOUNCE)
+        out.putShort(hostPort.toShort())
+        out.put(playerCount.coerceIn(0, 255).toByte())
+        out.put(maxPlayers.coerceIn(1, 255).toByte())
+        out.put(roundMinutes.coerceIn(1, 60).toByte())
+        out.put(if (hasPassword) 1.toByte() else 0.toByte())
+        out.put(safeLen.toByte())
+        if (safeLen > 0) {
+            out.put(roomNameBytes, 0, safeLen)
+        }
+        return out.position()
+    }
+
+    fun readAnnounce(buf: ByteBuffer, len: Int, dst: AnnounceMessage): Boolean {
+        if (!hasMagic(buf, len) || len < 11) return false
+        buf.position(4)
+        buf.limit(len)
+        if ((buf.get().toInt() and 0xFF) != MSG_ANNOUNCE) return false
+
+        dst.hostPort = buf.short.toInt() and 0xFFFF
+        dst.playerCount = buf.get().toInt() and 0xFF
+        dst.maxPlayers = buf.get().toInt() and 0xFF
+        dst.roundMinutes = buf.get().toInt() and 0xFF
+        dst.hasPassword = (buf.get().toInt() and 0xFF) != 0
+        val nameLen = (buf.get().toInt() and 0xFF).coerceAtMost(MAX_ROOM_NAME_BYTES)
+        if (buf.remaining() < nameLen) return false
+        dst.nameLength = nameLen
+        if (nameLen > 0) {
+            buf.get(dst.nameBytes, 0, nameLen)
+        }
+        return true
+    }
+
+    fun writeJoinReq(
+        out: ByteBuffer,
+        skinId: Int,
+        hasPassword: Boolean,
+        passwordHash: ByteArray
+    ): Int {
+        writeHeader(out, MSG_JOIN_REQ)
+        out.put(skinId.coerceIn(0, 255).toByte())
+        val sendHash = hasPassword && passwordHash.size == SHA256_BYTES
+        out.put(if (sendHash) 1.toByte() else 0.toByte())
+        out.put(if (sendHash) SHA256_BYTES.toByte() else 0.toByte())
+        if (sendHash) {
+            out.put(passwordHash, 0, SHA256_BYTES)
+        }
+        return out.position()
+    }
+
+    fun readJoinReq(buf: ByteBuffer, len: Int, dst: JoinReqMessage): Boolean {
+        if (!hasMagic(buf, len) || len < 8) return false
+        buf.position(4)
+        buf.limit(len)
+        if ((buf.get().toInt() and 0xFF) != MSG_JOIN_REQ) return false
+
+        dst.skinId = buf.get().toInt() and 0xFF
+        dst.hasPassword = (buf.get().toInt() and 0xFF) != 0
+        val hashLen = buf.get().toInt() and 0xFF
+        if (hashLen > SHA256_BYTES || buf.remaining() < hashLen) return false
+        dst.passwordHashLength = hashLen
+        if (hashLen > 0) {
+            buf.get(dst.passwordHash, 0, hashLen)
+        }
+        return true
+    }
+
+    fun writeAuthReq(
+        out: ByteBuffer,
+        hasPassword: Boolean,
+        passwordHash: ByteArray
+    ): Int {
+        writeHeader(out, MSG_AUTH_REQ)
+        val sendHash = hasPassword && passwordHash.size == SHA256_BYTES
+        out.put(if (sendHash) 1.toByte() else 0.toByte())
+        out.put(if (sendHash) SHA256_BYTES.toByte() else 0.toByte())
+        if (sendHash) {
+            out.put(passwordHash, 0, SHA256_BYTES)
+        }
+        return out.position()
+    }
+
+    fun readAuthReq(buf: ByteBuffer, len: Int, dst: AuthReqMessage): Boolean {
+        if (!hasMagic(buf, len) || len < 7) return false
+        buf.position(4)
+        buf.limit(len)
+        if ((buf.get().toInt() and 0xFF) != MSG_AUTH_REQ) return false
+
+        dst.hasPassword = (buf.get().toInt() and 0xFF) != 0
+        val hashLen = buf.get().toInt() and 0xFF
+        if (hashLen > SHA256_BYTES || buf.remaining() < hashLen) return false
+        dst.passwordHashLength = hashLen
+        if (hashLen > 0) {
+            buf.get(dst.passwordHash, 0, hashLen)
+        }
+        return true
+    }
+
+    fun writeAuthResp(out: ByteBuffer, accepted: Boolean): Int {
+        writeHeader(out, MSG_AUTH_RESP)
+        out.put(if (accepted) 1.toByte() else 0.toByte())
+        return out.position()
+    }
+
+    fun writeJoinOk(out: ByteBuffer, assignedPlayerId: Int, roundMinutes: Int): Int {
+        writeHeader(out, MSG_JOIN_OK)
+        out.put(assignedPlayerId.coerceIn(0, 255).toByte())
+        out.put(roundMinutes.coerceIn(1, 60).toByte())
+        return out.position()
+    }
+
+    fun writeJoinDeny(out: ByteBuffer, reason: Int): Int {
+        writeHeader(out, MSG_JOIN_DENY)
+        out.put(reason.coerceIn(0, 255).toByte())
+        return out.position()
+    }
+
+    fun writeRoomInfoReq(out: ByteBuffer): Int {
+        writeHeader(out, MSG_ROOM_INFO_REQ)
+        return out.position()
+    }
+
+    fun writeRoomInfoResp(
+        out: ByteBuffer,
+        hasPassword: Boolean,
+        playerCount: Int,
+        maxPlayers: Int,
+        roundMinutes: Int,
+        roomNameBytes: ByteArray,
+        roomNameLength: Int
+    ): Int {
+        val safeLen = roomNameLength.coerceIn(0, MAX_ROOM_NAME_BYTES)
+        writeHeader(out, MSG_ROOM_INFO_RESP)
+        out.put(if (hasPassword) 1.toByte() else 0.toByte())
+        out.put(playerCount.coerceIn(0, 255).toByte())
+        out.put(maxPlayers.coerceIn(1, 255).toByte())
+        out.put(roundMinutes.coerceIn(1, 60).toByte())
+        out.put(safeLen.toByte())
+        if (safeLen > 0) {
+            out.put(roomNameBytes, 0, safeLen)
+        }
+        return out.position()
+    }
+
+    fun constantTimeEquals(expected: ByteArray, candidate: ByteArray, candidateLen: Int): Boolean {
+        if (expected.size != SHA256_BYTES || candidateLen != SHA256_BYTES || candidate.size < SHA256_BYTES) {
+            return false
+        }
+        var diff = 0
+        for (i in 0 until SHA256_BYTES) {
+            diff = diff or (expected[i].toInt() xor candidate[i].toInt())
+        }
+        return diff == 0
+    }
+}

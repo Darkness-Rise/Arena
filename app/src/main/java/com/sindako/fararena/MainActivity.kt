@@ -15,16 +15,18 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import java.net.NetworkInterface
-import java.net.SocketException
+import android.widget.Toast
 
 class MainActivity : Activity() {
 
     private lateinit var networkManager: NetworkManager
     private var gameSurfaceView: GameSurfaceView? = null
     private var hpTextView: TextView? = null
+    private var timerTextView: TextView? = null
     private var netStatusTextView: TextView? = null
     private var inGameView: Boolean = false
+    private var currentWeaponId: Int = 0
+    private var deniedShown: Boolean = false
 
     private val hudHandler: Handler = Handler(Looper.getMainLooper())
     private val hudRunnable: Runnable = object : Runnable {
@@ -42,47 +44,78 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         networkManager = NetworkManager(this)
-        applyImmersiveFullscreen()
-        showMenuScreen()
+        startMatchFromIntent()
     }
 
-    private fun showMenuScreen() {
-        stopHudUpdates()
-        gameSurfaceView?.onPause()
-        gameSurfaceView = null
-        hpTextView = null
-        netStatusTextView = null
-        inGameView = false
-        networkManager.stop()
-
-        // Inflate lightweight API 19 XML title/menu layout with #0B0B0A background and emblem ImageView
-        setContentView(R.layout.activity_main)
-
-        val subtitleView = findViewById<TextView>(R.id.tv_subtitle_ip)
-        subtitleView.text = "LAN UDP Offline · OpenGL ES 2.0 · IP: ${resolveLocalIpv4()}"
-
-        findViewById<Button>(R.id.btn_host).setOnClickListener {
-            enterGame(NetworkManager.Role.HOST)
-        }
-        findViewById<Button>(R.id.btn_join).setOnClickListener {
-            enterGame(NetworkManager.Role.CLIENT)
-        }
-        findViewById<Button>(R.id.btn_offline).setOnClickListener {
-            enterGame(NetworkManager.Role.OFFLINE)
+    private fun startMatchFromIntent() {
+        val roleName = intent.getStringExtra(GamePrefs.EXTRA_ROLE)
+            ?: intent.getStringExtra("role")
+        val isHostExtra = intent.getBooleanExtra(GamePrefs.EXTRA_IS_HOST, false)
+        val role = when {
+            roleName == NetworkManager.Role.HOST.name || isHostExtra -> NetworkManager.Role.HOST
+            roleName == NetworkManager.Role.CLIENT.name -> NetworkManager.Role.CLIENT
+            else -> NetworkManager.Role.OFFLINE
         }
 
-        applyImmersiveFullscreen()
-    }
+        val hostIp = intent.getStringExtra(GamePrefs.EXTRA_HOST_IP)
+            ?: intent.getStringExtra("hostIp")
+        val hostPort = intent.getIntExtra(GamePrefs.EXTRA_HOST_PORT, GamePrefs.DEFAULT_HOST_PORT)
+        val roomName = intent.getStringExtra(GamePrefs.EXTRA_ROOM_NAME) ?: "Sala FAR"
+        val roundMinutes = if (intent.hasExtra(GamePrefs.EXTRA_ROUND_MINUTES)) {
+            intent.getIntExtra(GamePrefs.EXTRA_ROUND_MINUTES, GamePrefs.DEFAULT_ROUND_MINUTES)
+        } else {
+            intent.getIntExtra("roundMinutes", GamePrefs.DEFAULT_ROUND_MINUTES)
+        }
+        val passwordHash = intent.getStringExtra(GamePrefs.EXTRA_PASSWORD_HASH) ?: ""
 
-    private fun enterGame(role: NetworkManager.Role) {
+        val rawWeaponId = if (intent.hasExtra(GamePrefs.EXTRA_WEAPON_ID)) {
+            intent.getIntExtra(GamePrefs.EXTRA_WEAPON_ID, GamePrefs.getWeaponId(this))
+        } else {
+            intent.getIntExtra("weaponId", GamePrefs.getWeaponId(this))
+        }
+        val rawSkinId = if (intent.hasExtra(GamePrefs.EXTRA_SKIN_ID)) {
+            intent.getIntExtra(GamePrefs.EXTRA_SKIN_ID, GamePrefs.getSkinId(this))
+        } else {
+            intent.getIntExtra("skinId", GamePrefs.getSkinId(this))
+        }
+        val weaponId = rawWeaponId.coerceIn(0, GamePrefs.WEAPON_NAMES.size - 1)
+        val skinId = rawSkinId.coerceIn(0, GamePrefs.SKIN_NAMES.size - 1)
+        val weaponDamage = GamePrefs.WEAPON_DAMAGES[weaponId]
+        val sensitivity = GamePrefs.getSensitivityRadians(this)
+        val quality = GamePrefs.getQuality(this)
+        val targetFps = GamePrefs.getTargetFps(this)
+        currentWeaponId = weaponId
+        deniedShown = false
+
         when (role) {
-            NetworkManager.Role.HOST -> networkManager.startHost()
-            NetworkManager.Role.CLIENT -> networkManager.startClient()
-            NetworkManager.Role.OFFLINE -> networkManager.startOffline()
+            NetworkManager.Role.HOST -> networkManager.startHost(
+                name = roomName,
+                roundMins = roundMinutes,
+                passwordHashHex = passwordHash,
+                skinId = skinId,
+                weaponDamage = weaponDamage,
+                port = hostPort
+            )
+            NetworkManager.Role.CLIENT -> networkManager.startClient(
+                manualHostIp = hostIp,
+                hostPort = hostPort,
+                passwordHashHex = passwordHash,
+                skinId = skinId,
+                weaponDamage = weaponDamage
+            )
+            NetworkManager.Role.OFFLINE -> networkManager.startOffline(
+                skinId = skinId,
+                weaponDamage = weaponDamage,
+                roundMins = roundMinutes
+            )
         }
 
-        val inputController = InputController(this)
-        val renderer = GameRenderer(networkManager, inputController)
+        val inputController = InputController(this).apply {
+            setLookSensitivity(sensitivity)
+        }
+        val renderer = GameRenderer(networkManager, inputController).apply {
+            configure(weaponId, skinId, quality, targetFps)
+        }
         val glView = GameSurfaceView(this, renderer)
         gameSurfaceView = glView
         inGameView = true
@@ -118,7 +151,7 @@ class MainActivity : Activity() {
         }
 
         val backButton = Button(this).apply {
-            text = "MENÚ"
+            text = "SALIR"
             isAllCaps = false
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -126,7 +159,7 @@ class MainActivity : Activity() {
             val padH = dpToPx(12f)
             val padV = dpToPx(6f)
             setPadding(padH, padV, padH, padV)
-            setOnClickListener { showMenuScreen() }
+            setOnClickListener { exitMatchToMenu() }
         }
 
         val hpBadge = TextView(this).apply {
@@ -134,6 +167,16 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(122, 232, 148))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setBackgroundColor(Color.argb(175, 11, 11, 10))
+            val padH = dpToPx(10f)
+            val padV = dpToPx(6f)
+            setPadding(padH, padV, padH, padV)
+        }
+
+        val timerBadge = TextView(this).apply {
+            text = "05:00"
+            setTextColor(Color.rgb(242, 244, 248))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setBackgroundColor(Color.argb(175, 45, 43, 140))
             val padH = dpToPx(10f)
             val padV = dpToPx(6f)
             setPadding(padH, padV, padH, padV)
@@ -150,11 +193,21 @@ class MainActivity : Activity() {
         }
 
         hpTextView = hpBadge
+        timerTextView = timerBadge
         netStatusTextView = statusBadge
 
         topBar.addView(backButton)
         topBar.addView(
             hpBadge,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                leftMargin = dpToPx(8f)
+            }
+        )
+        topBar.addView(
+            timerBadge,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -187,7 +240,16 @@ class MainActivity : Activity() {
     }
 
     private fun updateHudOverlay() {
+        val denied = networkManager.joinDeniedMessage
+        if (denied != null && !deniedShown) {
+            deniedShown = true
+            Toast.makeText(this, denied, Toast.LENGTH_LONG).show()
+            exitMatchToMenu()
+            return
+        }
+
         val hpView = hpTextView ?: return
+        val timerView = timerTextView ?: return
         val statusView = netStatusTextView ?: return
 
         val hp = networkManager.localHp
@@ -201,13 +263,29 @@ class MainActivity : Activity() {
             )
         }
 
+        val totalSec = networkManager.remainingRoundSeconds.coerceAtLeast(0)
+        val mins = totalSec / 60
+        val secs = totalSec % 60
+        val secStr = if (secs < 10) "0$secs" else "$secs"
+        val minStr = if (mins < 10) "0$mins" else "$mins"
+        timerView.text = "$minStr:$secStr"
+
         val roleLabel = when (networkManager.role) {
             NetworkManager.Role.HOST -> "HOST"
             NetworkManager.Role.CLIENT -> "CLIENT"
             NetworkManager.Role.OFFLINE -> "OFFLINE"
         }
+        val weaponName = GamePrefs.WEAPON_NAMES[currentWeaponId]
         val playersText = "${networkManager.connectedCount}/${PlayerState.MAX_PLAYERS}"
-        statusView.text = "$roleLabel · ${networkManager.statusText} · Jugadores: $playersText"
+        statusView.text = "$roleLabel · ${networkManager.statusText} · $weaponName · $playersText"
+    }
+
+    private fun exitMatchToMenu() {
+        stopHudUpdates()
+        inGameView = false
+        gameSurfaceView?.onPause()
+        networkManager.stop()
+        finish()
     }
 
     private fun startHudUpdates() {
@@ -218,27 +296,6 @@ class MainActivity : Activity() {
 
     private fun stopHudUpdates() {
         hudHandler.removeCallbacks(hudRunnable)
-    }
-
-    private fun resolveLocalIpv4(): String {
-        return try {
-            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return "Sin red LAN"
-            while (interfaces.hasMoreElements()) {
-                val netIf = interfaces.nextElement()
-                if (!netIf.isUp || netIf.isLoopback) continue
-                val addrs = netIf.inetAddresses
-                while (addrs.hasMoreElements()) {
-                    val addr = addrs.nextElement()
-                    if (!addr.isLoopbackAddress && addr.address.size == 4) {
-                        val host = addr.hostAddress
-                        if (!host.isNullOrEmpty()) return host
-                    }
-                }
-            }
-            "Sin red LAN"
-        } catch (_: SocketException) {
-            "No disponible"
-        }
     }
 
     private fun dpToPx(dp: Float): Int {
@@ -291,11 +348,7 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (inGameView) {
-            showMenuScreen()
-        } else {
-            super.onBackPressed()
-        }
+        exitMatchToMenu()
     }
 
     private companion object {

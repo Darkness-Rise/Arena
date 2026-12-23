@@ -73,6 +73,22 @@ class GameRenderer(
     private var hitMarkerTimer: Float = 0f
     private var offlineTargetPhase: Float = 0f
 
+    // Loadout & graphics configuration (set once before GL loop; zero allocations per frame)
+    private var weaponCooldownSec: Float = GamePrefs.WEAPON_COOLDOWNS[0]
+    private var weaponDamage: Int = GamePrefs.WEAPON_DAMAGES[0]
+    private var localSkinId: Int = 0
+    private var qualityLevel: Int = GamePrefs.QUALITY_MEDIUM
+    private var minFrameTimeNanos: Long = 0L
+
+    fun configure(weaponId: Int, skinId: Int, quality: Int, targetFps: Int) {
+        val wIdx = weaponId.coerceIn(0, GamePrefs.WEAPON_DAMAGES.size - 1)
+        weaponCooldownSec = GamePrefs.WEAPON_COOLDOWNS[wIdx]
+        weaponDamage = GamePrefs.WEAPON_DAMAGES[wIdx]
+        localSkinId = skinId.coerceIn(0, GamePrefs.SKIN_NAMES.size - 1)
+        qualityLevel = quality.coerceIn(GamePrefs.QUALITY_LOW, GamePrefs.QUALITY_HIGH)
+        minFrameTimeNanos = if (targetFps == 30) 33_333_333L else 0L
+    }
+
     init {
         val rawLx = 0.45f
         val rawLy = 0.85f
@@ -201,7 +217,7 @@ class GameRenderer(
         // Raycast shooting against player AABBs
         val eyeY = PlayerState.EYE_HEIGHT
         if (wantFire && fireCooldown <= 0f && networkManager.localHp > 0) {
-            fireCooldown = FIRE_COOLDOWN_SEC
+            fireCooldown = weaponCooldownSec
             localMuzzleFlash = 0.08f
             val hitId = performShotRaycast(
                 playerX, eyeY, playerZ,
@@ -213,7 +229,7 @@ class GameRenderer(
             }
             if (isOffline) {
                 if (hitId == offlineTarget.id) {
-                    val nextHp = offlineTarget.hp - PlayerState.DAMAGE_PER_SHOT
+                    val nextHp = offlineTarget.hp - weaponDamage
                     if (nextHp <= 0) {
                         offlineTarget.hp = 0
                         offlineTarget.respawnTimer = PlayerState.RESPAWN_SECONDS
@@ -222,7 +238,7 @@ class GameRenderer(
                     }
                 }
             } else {
-                networkManager.recordLocalShot(hitId)
+                networkManager.recordLocalShot(hitId, weaponDamage)
             }
         }
 
@@ -238,13 +254,17 @@ class GameRenderer(
         )
         Matrix.multiplyMM(vpMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
 
-        // Subtle sky flash on shot / hit confirmation
+        // Subtle sky flash on shot / death; dark #0B0B0A palette for Low quality
         if (localMuzzleFlash > 0f) {
             GLES20.glClearColor(0.20f, 0.21f, 0.24f, 1.0f)
         } else if (networkManager.localHp <= 0) {
             GLES20.glClearColor(0.28f, 0.10f, 0.10f, 1.0f)
+        } else if (qualityLevel == GamePrefs.QUALITY_LOW) {
+            GLES20.glClearColor(0.043f, 0.043f, 0.039f, 1.0f)
+        } else if (qualityLevel == GamePrefs.QUALITY_HIGH) {
+            GLES20.glClearColor(0.11f, 0.13f, 0.24f, 1.0f)
         } else {
-            GLES20.glClearColor(0.12f, 0.16f, 0.22f, 1.0f)
+            GLES20.glClearColor(0.08f, 0.09f, 0.13f, 1.0f)
         }
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
@@ -286,6 +306,18 @@ class GameRenderer(
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         GLES20.glDisableVertexAttribArray(normalHandle)
         GLES20.glDisableVertexAttribArray(positionHandle)
+
+        // Optional 30 FPS limiter for cooler thermals on Android 4.4.2 devices
+        if (minFrameTimeNanos > 0L) {
+            val frameElapsedNanos = System.nanoTime() - nowNanos
+            val remainNanos = minFrameTimeNanos - frameElapsedNanos
+            if (remainNanos > 1_000_000L) {
+                try {
+                    Thread.sleep(remainNanos / 1_000_000L)
+                } catch (_: InterruptedException) {
+                }
+            }
+        }
     }
 
     private fun updateOfflineTarget(dt: Float) {
@@ -435,8 +467,14 @@ class GameRenderer(
         } else if (p.fired) {
             GLES20.glUniform3f(colorHandle, 1.0f, 0.72f, 0.16f)
         } else {
-            val hpFrac = p.hp * 0.01f
-            GLES20.glUniform3f(colorHandle, 0.50f + 0.38f * hpFrac, 0.20f, 0.18f)
+            val sIdx = p.skinId.coerceIn(0, GamePrefs.SKIN_R.size - 1)
+            val hpScale = 0.52f + 0.48f * (p.hp * 0.01f)
+            GLES20.glUniform3f(
+                colorHandle,
+                GamePrefs.SKIN_R[sIdx] * hpScale + 0.18f * hpScale,
+                GamePrefs.SKIN_G[sIdx] * hpScale,
+                GamePrefs.SKIN_B[sIdx] * hpScale
+            )
         }
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, CUBE_VERTEX_COUNT)

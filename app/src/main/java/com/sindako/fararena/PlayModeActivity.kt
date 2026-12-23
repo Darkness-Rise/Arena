@@ -1,0 +1,67 @@
+package com.sindako.fararena
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import android.view.View
+import android.view.Window
+import android.view.WindowManager
+import android.widget.Button
+
+class PlayModeActivity : Activity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        requestWindowFeature(Window.FEATURE_NO_TITLE)
+        window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        setContentView(R.layout.activity_play_mode)
+
+        findViewById<Button>(R.id.btn_mode_create).setOnClickListener {
+            startActivity(Intent(this, CreateRoomActivity::class.java))
+        }
+        findViewById<Button>(R.id.btn_mode_join).setOnClickListener {
+            startActivity(Intent(this, JoinRoomActivity::class.java))
+        }
+        findViewById<Button>(R.id.btn_mode_offline).setOnClickListener {
+            val intent = Intent(this, MainActivity::class.java).apply {
+                putExtra(GamePrefs.EXTRA_ROLE, NetworkManager.Role.OFFLINE.name)
+                putExtra(GamePrefs.EXTRA_IS_HOST, false)
+                putExtra(GamePrefs.EXTRA_ROUND_MINUTES, GamePrefs.DEFAULT_ROUND_MINUTES)
+                putExtra(GamePrefs.EXTRA_WEAPON_ID, GamePrefs.getWeaponId(this@PlayModeActivity))
+                putExtra(GamePrefs.EXTRA_SKIN_ID, GamePrefs.getSkinId(this@PlayModeActivity))
+            }
+            startActivity(intent)
+        }
+        findViewById<Button>(R.id.btn_mode_back).setOnClickListener {
+            finish()
+        }
+
+        applyImmersiveFullscreen()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyImmersiveFullscreen()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyImmersiveFullscreen() {
+        window.decorView.systemUiVisibility = (
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            )
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyImmersiveFullscreen()
+        }
+    }
+}

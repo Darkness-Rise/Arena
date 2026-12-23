@@ -2,6 +2,7 @@ package com.sindako.fararena
 
 import android.content.Context
 import android.net.wifi.WifiManager
+import com.sindako.fararena.network.LanProtocol
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -51,6 +52,32 @@ class NetworkManager(context: Context) {
     var localHp: Int = PlayerState.MAX_HP
         private set
 
+    @Volatile
+    var remainingRoundSeconds: Int = GamePrefs.DEFAULT_ROUND_MINUTES * 60
+        private set
+
+    @Volatile
+    var joinDeniedMessage: String? = null
+        private set
+
+    // Room configuration
+    @Volatile
+    private var roomName: String = "Sala FAR"
+
+    @Volatile
+    private var hostListenPort: Int = HOST_PORT
+
+    @Volatile
+    private var roundMinutes: Int = GamePrefs.DEFAULT_ROUND_MINUTES
+
+    @Volatile
+    private var roomHasPassword: Boolean = false
+
+    private var roomPasswordHash: ByteArray = ByteArray(0)
+    private var clientPasswordHash: ByteArray = ByteArray(0)
+    private var localSkinId: Int = 0
+    private var localWeaponDamage: Int = PlayerState.DAMAGE_PER_SHOT
+
     // Respawn handoff from network thread to GL thread (primitive fields only)
     private var pendingRespawn: Boolean = false
     private var respawnX: Float = 0f
@@ -71,6 +98,7 @@ class NetworkManager(context: Context) {
     private var localPitch: Float = 0f
     private var pendingLocalShot: Boolean = false
     private var pendingHitTargetId: Int = NO_TARGET
+    private var pendingDamage: Int = PlayerState.DAMAGE_PER_SHOT
 
     // Active sockets
     @Volatile
@@ -93,24 +121,31 @@ class NetworkManager(context: Context) {
     private val sendBuffer: ByteBuffer = ByteBuffer.wrap(sendBytes).order(ByteOrder.BIG_ENDIAN)
     private val sendPacket: DatagramPacket = DatagramPacket(sendBytes, 0)
 
-    // Separate tiny packets to avoid racing with tickThread's sendBuffer
-    private val joinAckBytes: ByteArray = ByteArray(2)
-    private val joinAckPacket: DatagramPacket = DatagramPacket(joinAckBytes, joinAckBytes.size)
+    // Separate tiny packets so recvThread never races with tickThread's sendBuffer
+    private val ctrlRespBytes: ByteArray = ByteArray(96)
+    private val ctrlRespBuffer: ByteBuffer = ByteBuffer.wrap(ctrlRespBytes).order(ByteOrder.BIG_ENDIAN)
+    private val ctrlRespPacket: DatagramPacket = DatagramPacket(ctrlRespBytes, 0)
+
     private val leaveBytes: ByteArray = ByteArray(2)
     private val leavePacket: DatagramPacket = DatagramPacket(leaveBytes, leaveBytes.size)
+    private val candidateHashBytes: ByteArray = ByteArray(LanProtocol.SHA256_BYTES)
 
-    private val discRecvBytes: ByteArray = ByteArray(64)
+    private val discRecvBytes: ByteArray = ByteArray(160)
     private val discRecvPacket: DatagramPacket = DatagramPacket(discRecvBytes, discRecvBytes.size)
 
-    private val beaconBytes: ByteArray = BEACON_TEXT.toByteArray(Charsets.US_ASCII)
-    private val beaconPacket: DatagramPacket = DatagramPacket(beaconBytes, beaconBytes.size)
+    private val beaconBytes: ByteArray = ByteArray(128)
+    private val beaconPacket: DatagramPacket = DatagramPacket(beaconBytes, 0)
+    private var beaconLength: Int = 0
 
     private val broadcastTargets: Array<InetAddress?> = arrayOfNulls(MAX_BROADCAST_TARGETS)
     private var broadcastTargetCount: Int = 0
 
-    // Client endpoint pointing to discovered host
+    // Client endpoint pointing to host
     @Volatile
     private var hostAddress: InetAddress? = null
+
+    @Volatile
+    private var targetHostPort: Int = HOST_PORT
     private var lastHostPacketMs: Long = 0L
 
     init {
@@ -123,14 +158,20 @@ class NetworkManager(context: Context) {
         resetRosterLocked()
     }
 
-    fun startOffline() {
+    fun startOffline(skinId: Int = 0, weaponDamage: Int = PlayerState.DAMAGE_PER_SHOT, roundMins: Int = 5) {
         stop()
         role = Role.OFFLINE
         localPlayerId = 0
+        localSkinId = skinId
+        localWeaponDamage = weaponDamage
         localHp = PlayerState.MAX_HP
         connectedCount = 1
+        roundMinutes = roundMins.coerceIn(1, 30)
+        remainingRoundSeconds = roundMinutes * 60
         hostIpText = "Local"
         statusText = "Práctica local"
+        joinDeniedMessage = null
+
         synchronized(stateLock) {
             resetRosterLocked()
             localX = SPAWN_X[0]
@@ -145,21 +186,37 @@ class NetworkManager(context: Context) {
         }
     }
 
-    fun startHost() {
+    fun startHost(
+        name: String,
+        roundMins: Int,
+        passwordHashHex: String,
+        skinId: Int,
+        weaponDamage: Int,
+        port: Int = HOST_PORT
+    ) {
         stop()
         acquireMulticastLock()
         running = true
         role = Role.HOST
         localPlayerId = 0
+        localSkinId = skinId
+        localWeaponDamage = weaponDamage
         localHp = PlayerState.MAX_HP
         connectedCount = 1
+        roomName = GamePrefs.sanitizeRoomName(name)
+        hostListenPort = port
+        roundMinutes = roundMins.coerceIn(1, 30)
+        remainingRoundSeconds = roundMinutes * 60
+        roomPasswordHash = GamePrefs.hexToBytes(passwordHashHex)
+        roomHasPassword = roomPasswordHash.size == SHA256_BYTES
         hostIpText = resolveLocalIpv4()
-        statusText = "Sala $hostIpText"
+        statusText = if (roomHasPassword) "Sala privada $hostIpText" else "Sala $hostIpText"
+        joinDeniedMessage = null
 
         synchronized(stateLock) {
             resetRosterLocked()
             val p0 = players[0]
-            p0.set(0, true, SPAWN_X[0], 0f, SPAWN_Z[0], SPAWN_YAW[0], 0f, PlayerState.MAX_HP, false)
+            p0.set(0, true, SPAWN_X[0], 0f, SPAWN_Z[0], SPAWN_YAW[0], 0f, PlayerState.MAX_HP, false, skinId)
             p0.lastSeenMs = System.currentTimeMillis()
             localX = SPAWN_X[0]
             localY = 0f
@@ -174,28 +231,47 @@ class NetworkManager(context: Context) {
             respawnYaw = SPAWN_YAW[0]
         }
 
-        recvThread = Thread({ runHostReceiveLoop() }, "LanArena-HostRecv").apply {
+        recvThread = Thread({ runHostReceiveLoop() }, "FarArena-HostRecv").apply {
             isDaemon = true
             start()
         }
-        tickThread = Thread({ runHostTickLoop() }, "LanArena-HostTick").apply {
+        tickThread = Thread({ runHostTickLoop() }, "FarArena-HostTick").apply {
             isDaemon = true
             start()
         }
     }
 
-    fun startClient() {
+    fun startClient(
+        manualHostIp: String?,
+        hostPort: Int,
+        passwordHashHex: String,
+        skinId: Int,
+        weaponDamage: Int
+    ) {
         stop()
         acquireMulticastLock()
         running = true
         role = Role.CLIENT
         localPlayerId = -1
+        localSkinId = skinId
+        localWeaponDamage = weaponDamage
         localHp = PlayerState.MAX_HP
         connectedCount = 0
-        hostAddress = null
-        hostIpText = "Buscando..."
-        statusText = "Buscando sala..."
+        targetHostPort = hostPort
+        clientPasswordHash = GamePrefs.hexToBytes(passwordHashHex)
+        joinDeniedMessage = null
         lastHostPacketMs = 0L
+
+        val cleanIp = manualHostIp?.trim().orEmpty()
+        if (cleanIp.isNotEmpty()) {
+            hostAddress = null
+            hostIpText = cleanIp
+            statusText = "Conectando a $cleanIp:$hostPort..."
+        } else {
+            hostAddress = null
+            hostIpText = "Buscando..."
+            statusText = "Buscando sala..."
+        }
 
         synchronized(stateLock) {
             resetRosterLocked()
@@ -208,11 +284,13 @@ class NetworkManager(context: Context) {
             pendingHitTargetId = NO_TARGET
         }
 
-        discThread = Thread({ runClientDiscoveryLoop() }, "LanArena-ClientDisc").apply {
-            isDaemon = true
-            start()
+        if (cleanIp.isEmpty()) {
+            discThread = Thread({ runClientDiscoveryLoop() }, "FarArena-ClientDisc").apply {
+                isDaemon = true
+                start()
+            }
         }
-        tickThread = Thread({ runClientNetworkLoop() }, "LanArena-ClientNet").apply {
+        tickThread = Thread({ runClientNetworkLoop(cleanIp) }, "FarArena-ClientNet").apply {
             isDaemon = true
             start()
         }
@@ -221,6 +299,7 @@ class NetworkManager(context: Context) {
     fun stop() {
         val wasClient = role == Role.CLIENT && localPlayerId in 1 until PlayerState.MAX_PLAYERS
         val targetHost = hostAddress
+        val targetPort = targetHostPort
         val activeGameSock = gameSocket
         val activeDiscSock = discoverySocket
         val myId = localPlayerId
@@ -239,13 +318,12 @@ class NetworkManager(context: Context) {
         }
 
         if (wasClient && targetHost != null && activeGameSock != null && !activeGameSock.isClosed) {
-            // Send PKT_LEAVE off the main thread to avoid NetworkOnMainThreadException on API 19+
             Thread({
                 try {
                     leaveBytes[0] = PKT_LEAVE.toByte()
                     leaveBytes[1] = myId.toByte()
                     leavePacket.address = targetHost
-                    leavePacket.port = HOST_PORT
+                    leavePacket.port = targetPort
                     leavePacket.length = 2
                     activeGameSock.send(leavePacket)
                 } catch (_: IOException) {
@@ -255,7 +333,7 @@ class NetworkManager(context: Context) {
                     } catch (_: Exception) {
                     }
                 }
-            }, "LanArena-Leave").apply {
+            }, "FarArena-Leave").apply {
                 isDaemon = true
                 start()
             }
@@ -288,7 +366,7 @@ class NetworkManager(context: Context) {
         }
     }
 
-    fun recordLocalShot(hitTargetId: Int) {
+    fun recordLocalShot(hitTargetId: Int, damage: Int = localWeaponDamage) {
         val now = System.currentTimeMillis()
         synchronized(stateLock) {
             if (role == Role.HOST) {
@@ -296,11 +374,12 @@ class NetworkManager(context: Context) {
                 p0.fired = true
                 p0.firedUntilMs = now + MUZZLE_HOLD_MS
                 if (hitTargetId in 1 until PlayerState.MAX_PLAYERS) {
-                    applyHitLocked(hitTargetId, now)
+                    applyHitLocked(hitTargetId, damage, now)
                 }
             } else if (role == Role.CLIENT) {
                 pendingLocalShot = true
                 pendingHitTargetId = hitTargetId
+                pendingDamage = damage.coerceIn(1, 100)
             }
         }
     }
@@ -338,11 +417,11 @@ class NetworkManager(context: Context) {
                 reuseAddress = true
                 broadcast = true
                 soTimeout = SOCKET_TIMEOUT_MS
-                bind(InetSocketAddress(HOST_PORT))
+                bind(InetSocketAddress(hostListenPort))
             }
             gameSocket = sock
         } catch (_: SocketException) {
-            statusText = "Error puerto UDP $HOST_PORT"
+            statusText = "Error puerto UDP $hostListenPort"
             running = false
             return
         }
@@ -362,7 +441,9 @@ class NetworkManager(context: Context) {
                 val now = System.currentTimeMillis()
 
                 when (pktType) {
-                    PKT_JOIN_REQUEST -> handleJoinRequest(sock, senderAddr, senderPort, now)
+                    PKT_ROOM_INFO_REQ -> handleRoomInfoRequest(sock, senderAddr, senderPort)
+                    PKT_AUTH_CHECK_REQ -> handleAuthCheckRequest(sock, senderAddr, senderPort, len)
+                    PKT_JOIN_REQUEST -> handleJoinRequest(sock, senderAddr, senderPort, len, now)
                     PKT_CLIENT_STATE -> {
                         if (len >= CLIENT_STATE_PACKET_BYTES) {
                             handleClientStatePacket(senderAddr, senderPort, now)
@@ -385,15 +466,63 @@ class NetworkManager(context: Context) {
         }
     }
 
+    private fun handleRoomInfoRequest(sock: DatagramSocket, addr: InetAddress, port: Int) {
+        val nameBytes = roomName.toByteArray(Charsets.UTF_8)
+        val clampedLen = nameBytes.size.coerceAtMost(48)
+        try {
+            ctrlRespBuffer.clear()
+            ctrlRespBuffer.put(PKT_ROOM_INFO_RESP.toByte())
+            ctrlRespBuffer.put(if (roomHasPassword) 1.toByte() else 0.toByte())
+            ctrlRespBuffer.put(connectedCount.coerceIn(0, PlayerState.MAX_PLAYERS).toByte())
+            ctrlRespBuffer.put(PlayerState.MAX_PLAYERS.toByte())
+            ctrlRespBuffer.put(roundMinutes.coerceIn(1, 30).toByte())
+            ctrlRespBuffer.put(clampedLen.toByte())
+            ctrlRespBuffer.put(nameBytes, 0, clampedLen)
+
+            ctrlRespPacket.address = addr
+            ctrlRespPacket.port = port
+            ctrlRespPacket.length = ctrlRespBuffer.position()
+            sock.send(ctrlRespPacket)
+        } catch (_: IOException) {
+        }
+    }
+
+    private fun handleAuthCheckRequest(sock: DatagramSocket, addr: InetAddress, port: Int, len: Int) {
+        val ok = checkPasswordFromRecvBuffer(len)
+        try {
+            ctrlRespBuffer.clear()
+            ctrlRespBuffer.put(PKT_AUTH_CHECK_RESP.toByte())
+            ctrlRespBuffer.put(if (ok) 1.toByte() else 0.toByte())
+            ctrlRespPacket.address = addr
+            ctrlRespPacket.port = port
+            ctrlRespPacket.length = 2
+            sock.send(ctrlRespPacket)
+        } catch (_: IOException) {
+        }
+    }
+
     private fun handleJoinRequest(
         sock: DatagramSocket,
         addr: InetAddress,
         port: Int,
+        len: Int,
         now: Long
     ) {
+        val hashLen = if (len >= 2) (recvBuffer.get().toInt() and 0xFF) else 0
+        val passwordOk = verifyPasswordBytes(hashLen, len)
+        if (!passwordOk) {
+            sendJoinDenied(sock, addr, port, DENY_WRONG_PASSWORD)
+            return
+        }
+
+        val skinId = if (recvBuffer.remaining() >= 1) {
+            (recvBuffer.get().toInt() and 0xFF).coerceIn(0, GamePrefs.SKIN_NAMES.size - 1)
+        } else {
+            0
+        }
+
         var assignedId = -1
         synchronized(stateLock) {
-            // Re-use slot if same client retries JOIN
             for (i in 1 until PlayerState.MAX_PLAYERS) {
                 if (players[i].active &&
                     clientPorts[i] == port &&
@@ -401,6 +530,7 @@ class NetworkManager(context: Context) {
                 ) {
                     assignedId = i
                     players[i].lastSeenMs = now
+                    players[i].skinId = skinId
                     break
                 }
             }
@@ -419,7 +549,8 @@ class NetworkManager(context: Context) {
                             yaw = SPAWN_YAW[i],
                             pitch = 0f,
                             hp = PlayerState.MAX_HP,
-                            fired = false
+                            fired = false,
+                            skinId = skinId
                         )
                         players[i].lastSeenMs = now
                         players[i].respawnTimer = 0f
@@ -433,14 +564,50 @@ class NetworkManager(context: Context) {
 
         if (assignedId >= 1) {
             try {
-                joinAckBytes[0] = PKT_JOIN_ACK.toByte()
-                joinAckBytes[1] = assignedId.toByte()
-                joinAckPacket.address = addr
-                joinAckPacket.port = port
-                joinAckPacket.length = 2
-                sock.send(joinAckPacket)
+                ctrlRespBuffer.clear()
+                ctrlRespBuffer.put(PKT_JOIN_ACK.toByte())
+                ctrlRespBuffer.put(assignedId.toByte())
+                ctrlRespBuffer.put(roundMinutes.toByte())
+                ctrlRespPacket.address = addr
+                ctrlRespPacket.port = port
+                ctrlRespPacket.length = 3
+                sock.send(ctrlRespPacket)
             } catch (_: IOException) {
             }
+        } else {
+            sendJoinDenied(sock, addr, port, DENY_ROOM_FULL)
+        }
+    }
+
+    private fun checkPasswordFromRecvBuffer(len: Int): Boolean {
+        val hashLen = if (len >= 2) (recvBuffer.get().toInt() and 0xFF) else 0
+        return verifyPasswordBytes(hashLen, len)
+    }
+
+    private fun verifyPasswordBytes(hashLen: Int, packetLen: Int): Boolean {
+        if (!roomHasPassword) {
+            if (hashLen > 0 && recvBuffer.remaining() >= hashLen) {
+                recvBuffer.position(recvBuffer.position() + hashLen)
+            }
+            return true
+        }
+        if (hashLen != SHA256_BYTES || packetLen < 2 + SHA256_BYTES || recvBuffer.remaining() < SHA256_BYTES) {
+            return false
+        }
+        recvBuffer.get(candidateHashBytes, 0, SHA256_BYTES)
+        return LanProtocol.constantTimeEquals(roomPasswordHash, candidateHashBytes, SHA256_BYTES)
+    }
+
+    private fun sendJoinDenied(sock: DatagramSocket, addr: InetAddress, port: Int, reason: Int) {
+        try {
+            ctrlRespBuffer.clear()
+            ctrlRespBuffer.put(PKT_JOIN_DENIED.toByte())
+            ctrlRespBuffer.put(reason.toByte())
+            ctrlRespPacket.address = addr
+            ctrlRespPacket.port = port
+            ctrlRespPacket.length = 2
+            sock.send(ctrlRespPacket)
+        } catch (_: IOException) {
         }
     }
 
@@ -453,6 +620,11 @@ class NetworkManager(context: Context) {
         val pitch = recvBuffer.float
         val clientHpIgnored = recvBuffer.get().toInt() and 0xFF
         val firedAndTarget = recvBuffer.get().toInt() and 0xFF
+        val damage = if (recvBuffer.remaining() >= 1) {
+            (recvBuffer.get().toInt() and 0xFF).coerceIn(1, 100)
+        } else {
+            PlayerState.DAMAGE_PER_SHOT
+        }
         if (playerId !in 1 until PlayerState.MAX_PLAYERS || clientHpIgnored < 0) return
 
         val didFire = (firedAndTarget and 0x80) != 0
@@ -475,7 +647,7 @@ class NetworkManager(context: Context) {
                 p.fired = true
                 p.firedUntilMs = now + MUZZLE_HOLD_MS
                 if (hitTargetId in 0 until PlayerState.MAX_PLAYERS && hitTargetId != playerId) {
-                    applyHitLocked(hitTargetId, now)
+                    applyHitLocked(hitTargetId, damage, now)
                 }
             }
         }
@@ -493,10 +665,10 @@ class NetworkManager(context: Context) {
         }
     }
 
-    private fun applyHitLocked(targetId: Int, now: Long) {
+    private fun applyHitLocked(targetId: Int, damage: Int, now: Long) {
         val target = players[targetId]
         if (!target.active || target.hp <= 0) return
-        val nextHp = target.hp - PlayerState.DAMAGE_PER_SHOT
+        val nextHp = target.hp - damage
         if (nextHp <= 0) {
             target.hp = 0
             target.respawnTimer = PlayerState.RESPAWN_SECONDS
@@ -513,21 +685,29 @@ class NetworkManager(context: Context) {
         populateBroadcastTargets()
         var lastTickMs = System.currentTimeMillis()
         var lastBroadcastMs = 0L
+        var roundAccumSec = 0f
 
         while (running) {
             val now = System.currentTimeMillis()
             val dtSec = ((now - lastTickMs).coerceIn(0L, 100L)) * 0.001f
             lastTickMs = now
 
+            // Count down round timer (auto-restarts round cleanly when reaching 0)
+            roundAccumSec += dtSec
+            if (roundAccumSec >= 1.0f) {
+                roundAccumSec -= 1.0f
+                val rem = remainingRoundSeconds - 1
+                remainingRoundSeconds = if (rem < 0) roundMinutes * 60 else rem
+            }
+
             val sock = gameSocket
             if (sock != null && !sock.isClosed) {
-                // 1 Hz room discovery broadcast on port 45455
                 if (now - lastBroadcastMs >= DISCOVERY_INTERVAL_MS) {
                     lastBroadcastMs = now
+                    updateBeaconPayload()
                     sendDiscoveryBeacon(sock)
                 }
 
-                // Update timeouts, muzzle flash expiry, respawns, and build snapshot
                 var payloadLen = 0
                 var activeCount = 0
                 synchronized(stateLock) {
@@ -571,10 +751,10 @@ class NetworkManager(context: Context) {
                     connectedCount = activeCount
                     localHp = players[0].hp
 
-                    // Serialize PKT_WORLD_STATE once into reusable sendBuffer
                     sendBuffer.clear()
                     sendBuffer.put(PKT_WORLD_STATE.toByte())
                     sendBuffer.put(activeCount.toByte())
+                    sendBuffer.putShort(remainingRoundSeconds.coerceIn(0, 32000).toShort())
                     for (i in 0 until PlayerState.MAX_PLAYERS) {
                         val p = players[i]
                         if (!p.active) continue
@@ -585,12 +765,12 @@ class NetworkManager(context: Context) {
                         sendBuffer.putFloat(p.yaw)
                         sendBuffer.putFloat(p.pitch)
                         sendBuffer.put(p.hp.coerceIn(0, PlayerState.MAX_HP).toByte())
-                        sendBuffer.put(if (p.fired) 1.toByte() else 0.toByte())
+                        val flags = (if (p.fired) 0x80 else 0) or (p.skinId and 0x7F)
+                        sendBuffer.put(flags.toByte())
                     }
                     payloadLen = sendBuffer.position()
                 }
 
-                // Send world snapshot to all connected clients (20 Hz)
                 if (payloadLen > 0) {
                     sendPacket.length = payloadLen
                     for (i in 1 until PlayerState.MAX_PLAYERS) {
@@ -612,6 +792,15 @@ class NetworkManager(context: Context) {
         }
     }
 
+    private fun updateBeaconPayload() {
+        val flag = if (roomHasPassword) "1" else "0"
+        val text = "$BEACON_PREFIX|$roomName|$hostListenPort|$connectedCount|${PlayerState.MAX_PLAYERS}|$flag|$roundMinutes"
+        val encoded = text.toByteArray(Charsets.UTF_8)
+        val len = encoded.size.coerceAtMost(beaconBytes.size)
+        System.arraycopy(encoded, 0, beaconBytes, 0, len)
+        beaconLength = len
+    }
+
     private fun runClientDiscoveryLoop() {
         val discSock: DatagramSocket
         try {
@@ -631,7 +820,7 @@ class NetworkManager(context: Context) {
             try {
                 discRecvPacket.length = discRecvBytes.size
                 discSock.receive(discRecvPacket)
-                if (matchesBeacon(discRecvBytes, discRecvPacket.length)) {
+                if (matchesBeaconPrefix(discRecvBytes, discRecvPacket.length)) {
                     val discovered = discRecvPacket.address
                     if (hostAddress == null) {
                         hostAddress = discovered
@@ -640,7 +829,6 @@ class NetworkManager(context: Context) {
                     }
                 }
             } catch (_: SocketTimeoutException) {
-                // Periodic wakeup
             } catch (_: IOException) {
                 if (running) {
                     continue
@@ -649,7 +837,7 @@ class NetworkManager(context: Context) {
         }
     }
 
-    private fun runClientNetworkLoop() {
+    private fun runClientNetworkLoop(manualIp: String) {
         val sock: DatagramSocket
         try {
             sock = DatagramSocket().apply {
@@ -663,6 +851,19 @@ class NetworkManager(context: Context) {
             return
         }
 
+        if (manualIp.isNotEmpty()) {
+            try {
+                val resolved = InetAddress.getByName(manualIp)
+                hostAddress = resolved
+                hostIpText = resolved.hostAddress ?: manualIp
+            } catch (_: Exception) {
+                joinDeniedMessage = "No se pudo resolver la IP: $manualIp"
+                statusText = "IP inválida"
+                running = false
+                return
+            }
+        }
+
         var lastJoinAttemptMs = 0L
         var lastSendTickMs = 0L
 
@@ -674,15 +875,7 @@ class NetworkManager(context: Context) {
                 if (localPlayerId == -1) {
                     if (now - lastJoinAttemptMs >= JOIN_RETRY_MS) {
                         lastJoinAttemptMs = now
-                        try {
-                            sendBuffer.clear()
-                            sendBuffer.put(PKT_JOIN_REQUEST.toByte())
-                            sendPacket.address = targetHost
-                            sendPacket.port = HOST_PORT
-                            sendPacket.length = 1
-                            sock.send(sendPacket)
-                        } catch (_: IOException) {
-                        }
+                        sendJoinRequestPacket(sock, targetHost, targetHostPort)
                     }
                 } else {
                     if (lastHostPacketMs > 0L && now - lastHostPacketMs > CLIENT_TIMEOUT_MS) {
@@ -691,20 +884,21 @@ class NetworkManager(context: Context) {
                         }
                         localPlayerId = -1
                         connectedCount = 0
-                        hostAddress = null
-                        hostIpText = "Buscando..."
-                        statusText = "Conexión perdida. Buscando..."
+                        if (manualIp.isEmpty()) {
+                            hostAddress = null
+                            hostIpText = "Buscando..."
+                        }
+                        statusText = "Conexión perdida. Reconectando..."
                         continue
                     }
 
                     if (now - lastSendTickMs >= TICK_INTERVAL_MS) {
                         lastSendTickMs = now
-                        sendClientState(sock, targetHost)
+                        sendClientState(sock, targetHost, targetHostPort)
                     }
                 }
             }
 
-            // Drain incoming packets quickly using pre-allocated recvPacket
             try {
                 recvPacket.length = recvBytes.size
                 sock.receive(recvPacket)
@@ -718,8 +912,11 @@ class NetworkManager(context: Context) {
                     PKT_JOIN_ACK -> {
                         if (len >= 2) {
                             val assigned = recvBuffer.get().toInt() and 0xFF
+                            val mins = if (len >= 3) (recvBuffer.get().toInt() and 0xFF) else roundMinutes
                             if (assigned in 1 until PlayerState.MAX_PLAYERS) {
                                 localPlayerId = assigned
+                                roundMinutes = mins
+                                remainingRoundSeconds = mins * 60
                                 lastHostPacketMs = System.currentTimeMillis()
                                 statusText = "ID #$assigned conectado"
                                 synchronized(stateLock) {
@@ -736,15 +933,24 @@ class NetworkManager(context: Context) {
                             }
                         }
                     }
+                    PKT_JOIN_DENIED -> {
+                        val reason = if (len >= 2) (recvBuffer.get().toInt() and 0xFF) else 0
+                        joinDeniedMessage = when (reason) {
+                            DENY_WRONG_PASSWORD -> "Contraseña incorrecta"
+                            DENY_ROOM_FULL -> "La sala está llena (8/8)"
+                            else -> "Acceso denegado por el host"
+                        }
+                        statusText = joinDeniedMessage ?: "Acceso denegado"
+                        running = false
+                    }
                     PKT_WORLD_STATE -> {
-                        if (len >= 2) {
+                        if (len >= 4) {
                             lastHostPacketMs = System.currentTimeMillis()
                             handleWorldStatePacket(len)
                         }
                     }
                 }
             } catch (_: SocketTimeoutException) {
-                // Loop again to send at 20 Hz
             } catch (_: IOException) {
                 if (running) {
                     continue
@@ -753,7 +959,25 @@ class NetworkManager(context: Context) {
         }
     }
 
-    private fun sendClientState(sock: DatagramSocket, targetHost: InetAddress) {
+    private fun sendJoinRequestPacket(sock: DatagramSocket, addr: InetAddress, port: Int) {
+        try {
+            sendBuffer.clear()
+            sendBuffer.put(PKT_JOIN_REQUEST.toByte())
+            val hashLen = if (clientPasswordHash.size == SHA256_BYTES) SHA256_BYTES else 0
+            sendBuffer.put(hashLen.toByte())
+            if (hashLen == SHA256_BYTES) {
+                sendBuffer.put(clientPasswordHash, 0, SHA256_BYTES)
+            }
+            sendBuffer.put(localSkinId.toByte())
+            sendPacket.address = addr
+            sendPacket.port = port
+            sendPacket.length = sendBuffer.position()
+            sock.send(sendPacket)
+        } catch (_: IOException) {
+        }
+    }
+
+    private fun sendClientState(sock: DatagramSocket, targetHost: InetAddress, targetPort: Int) {
         val x: Float
         val y: Float
         val z: Float
@@ -761,6 +985,7 @@ class NetworkManager(context: Context) {
         val pitch: Float
         val hp: Int
         val firedByte: Int
+        val dmg: Int
         val myId = localPlayerId
 
         synchronized(stateLock) {
@@ -776,6 +1001,7 @@ class NetworkManager(context: Context) {
                 NO_TARGET
             }
             firedByte = if (pendingLocalShot) (0x80 or targetId) else 0
+            dmg = pendingDamage
             pendingLocalShot = false
             pendingHitTargetId = NO_TARGET
         }
@@ -791,9 +1017,10 @@ class NetworkManager(context: Context) {
             sendBuffer.putFloat(pitch)
             sendBuffer.put(hp.coerceIn(0, PlayerState.MAX_HP).toByte())
             sendBuffer.put(firedByte.toByte())
+            sendBuffer.put(dmg.toByte())
 
             sendPacket.address = targetHost
-            sendPacket.port = HOST_PORT
+            sendPacket.port = targetPort
             sendPacket.length = CLIENT_STATE_PACKET_BYTES
             sock.send(sendPacket)
         } catch (_: IOException) {
@@ -802,9 +1029,11 @@ class NetworkManager(context: Context) {
 
     private fun handleWorldStatePacket(len: Int) {
         val entryCount = recvBuffer.get().toInt() and 0xFF
-        val expectedBytes = 2 + entryCount * WORLD_ENTRY_BYTES
+        val remSec = recvBuffer.short.toInt() and 0xFFFF
+        val expectedBytes = 4 + entryCount * WORLD_ENTRY_BYTES
         if (entryCount > PlayerState.MAX_PLAYERS || len < expectedBytes) return
 
+        remainingRoundSeconds = remSec
         val myId = localPlayerId
         val prevHp = localHp
 
@@ -822,11 +1051,13 @@ class NetworkManager(context: Context) {
                 val yaw = recvBuffer.float
                 val pitch = recvBuffer.float
                 val hp = recvBuffer.get().toInt() and 0xFF
-                val fired = (recvBuffer.get().toInt() and 0xFF) != 0
+                val flags = recvBuffer.get().toInt() and 0xFF
+                val fired = (flags and 0x80) != 0
+                val skinId = (flags and 0x7F).coerceIn(0, GamePrefs.SKIN_NAMES.size - 1)
 
                 if (id in 0 until PlayerState.MAX_PLAYERS) {
                     val p = players[id]
-                    p.set(id, true, x, y, z, yaw, pitch, hp, fired)
+                    p.set(id, true, x, y, z, yaw, pitch, hp, fired, skinId)
                     active++
                     if (id == myId) {
                         localHp = hp
@@ -844,8 +1075,9 @@ class NetworkManager(context: Context) {
     }
 
     private fun sendDiscoveryBeacon(sock: DatagramSocket) {
+        if (beaconLength <= 0) return
         beaconPacket.port = DISCOVERY_PORT
-        beaconPacket.length = beaconBytes.size
+        beaconPacket.length = beaconLength
         for (i in 0 until broadcastTargetCount) {
             val target = broadcastTargets[i] ?: continue
             try {
@@ -890,10 +1122,10 @@ class NetworkManager(context: Context) {
         broadcastTargetCount = count
     }
 
-    private fun matchesBeacon(data: ByteArray, length: Int): Boolean {
-        if (length != beaconBytes.size) return false
-        for (i in 0 until length) {
-            if (data[i] != beaconBytes[i]) return false
+    private fun matchesBeaconPrefix(data: ByteArray, length: Int): Boolean {
+        if (length < BEACON_PREFIX_BYTES.size) return false
+        for (i in BEACON_PREFIX_BYTES.indices) {
+            if (data[i] != BEACON_PREFIX_BYTES[i]) return false
         }
         return true
     }
@@ -961,11 +1193,28 @@ class NetworkManager(context: Context) {
     }
 
     companion object {
-        const val HOST_PORT: Int = 45454
-        const val DISCOVERY_PORT: Int = 45455
+        const val HOST_PORT: Int = LanProtocol.HOST_PORT
+        const val DISCOVERY_PORT: Int = LanProtocol.DISCOVERY_PORT
         const val NO_TARGET: Int = 0x7F
+        const val BEACON_PREFIX: String = "LAN_ARENA_ROOM"
 
-        private const val BEACON_TEXT: String = "LAN_ARENA_ROOM"
+        const val PKT_JOIN_REQUEST: Int = LanProtocol.MSG_JOIN_REQ
+        const val PKT_JOIN_ACK: Int = LanProtocol.MSG_JOIN_OK
+        const val PKT_CLIENT_STATE: Int = LanProtocol.MSG_CLIENT_STATE
+        const val PKT_WORLD_STATE: Int = LanProtocol.MSG_WORLD_STATE
+        const val PKT_LEAVE: Int = LanProtocol.MSG_LEAVE
+        const val PKT_ROOM_INFO_REQ: Int = LanProtocol.MSG_ROOM_INFO_REQ
+        const val PKT_ROOM_INFO_RESP: Int = LanProtocol.MSG_ROOM_INFO_RESP
+        const val PKT_JOIN_DENIED: Int = LanProtocol.MSG_JOIN_DENY
+        const val PKT_AUTH_CHECK_REQ: Int = LanProtocol.MSG_AUTH_REQ
+        const val PKT_AUTH_CHECK_RESP: Int = LanProtocol.MSG_AUTH_RESP
+
+        const val DENY_WRONG_PASSWORD: Int = LanProtocol.DENY_WRONG_PASSWORD
+        const val DENY_ROOM_FULL: Int = LanProtocol.DENY_ROOM_FULL
+        const val SHA256_BYTES: Int = LanProtocol.SHA256_BYTES
+
+        private val BEACON_PREFIX_BYTES: ByteArray = BEACON_PREFIX.toByteArray(Charsets.US_ASCII)
+
         private const val TICK_INTERVAL_MS: Long = 50L // 20 Hz
         private const val DISCOVERY_INTERVAL_MS: Long = 1000L // 1 Hz
         private const val JOIN_RETRY_MS: Long = 500L
@@ -973,15 +1222,9 @@ class NetworkManager(context: Context) {
         private const val SOCKET_TIMEOUT_MS: Int = 40
         private const val MUZZLE_HOLD_MS: Long = 150L
 
-        private const val PKT_JOIN_REQUEST: Int = 1
-        private const val PKT_JOIN_ACK: Int = 2
-        private const val PKT_CLIENT_STATE: Int = 3
-        private const val PKT_WORLD_STATE: Int = 4
-        private const val PKT_LEAVE: Int = 5
-
-        // type(1) + id(1) + x,y,z,yaw,pitch(20) + hp(1) + fired/target(1) = 24 bytes
-        private const val CLIENT_STATE_PACKET_BYTES: Int = 24
-        // id(1) + x,y,z,yaw,pitch(20) + hp(1) + fired(1) = 23 bytes
+        // type(1) + id(1) + x,y,z,yaw,pitch(20) + hp(1) + fired/target(1) + damage(1) = 25 bytes
+        private const val CLIENT_STATE_PACKET_BYTES: Int = 25
+        // id(1) + x,y,z,yaw,pitch(20) + hp(1) + flags(1) = 23 bytes
         private const val WORLD_ENTRY_BYTES: Int = 23
 
         private const val RECV_BUFFER_SIZE: Int = 512

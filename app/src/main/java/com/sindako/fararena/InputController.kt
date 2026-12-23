@@ -76,9 +76,17 @@ class InputController(context: Context) : View(context) {
         strokeWidth = 3f
     }
 
+    // Adjustable look sensitivity (updated from SettingsActivity / GamePrefs)
+    @Volatile
+    private var lookSensitivity: Float = 0.0048f
+
     init {
         isFocusable = false
         isClickable = true
+    }
+
+    fun setLookSensitivity(sensitivity: Float) {
+        lookSensitivity = sensitivity.coerceIn(0.0012f, 0.012f)
     }
 
     fun consumeInputs(outValues: FloatArray): Boolean {
@@ -217,8 +225,8 @@ class InputController(context: Context) : View(context) {
                         lastLookX = x
                         lastLookY = y
                         synchronized(inputLock) {
-                            pendingYawDelta += dx * LOOK_SENSITIVITY
-                            pendingPitchDelta += dy * LOOK_SENSITIVITY
+                            pendingYawDelta += dx * lookSensitivity
+                            pendingPitchDelta += dy * lookSensitivity
                         }
                     }
                 }
@@ -288,9 +296,5 @@ class InputController(context: Context) : View(context) {
         val dy = y - fireCy
         val hitR = fireRadius * 1.18f
         return (dx * dx + dy * dy) <= (hitR * hitR)
-    }
-
-    private companion object {
-        const val LOOK_SENSITIVITY: Float = 0.0048f
     }
 }
