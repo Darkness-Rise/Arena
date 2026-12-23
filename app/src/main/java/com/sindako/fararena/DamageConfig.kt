@@ -13,16 +13,16 @@ import kotlin.math.roundToInt
 object DamageConfig {
 
     @Volatile
-    var headMultiplier: Float = DEFAULT_HEAD_MULT
+    var headMultiplier: Float = 2.00f
 
     @Volatile
-    var torsoMultiplier: Float = DEFAULT_TORSO_MULT
+    var torsoMultiplier: Float = 1.00f
 
     @Volatile
-    var armMultiplier: Float = DEFAULT_ARM_MULT
+    var armMultiplier: Float = 0.78f
 
     @Volatile
-    var legMultiplier: Float = DEFAULT_LEG_MULT
+    var legMultiplier: Float = 0.72f
 
     const val DEFAULT_HEAD_MULT: Float = 2.00f
     const val DEFAULT_TORSO_MULT: Float = 1.00f
