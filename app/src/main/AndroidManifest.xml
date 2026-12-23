@@ -65,6 +65,12 @@
             android:screenOrientation="landscape" />
 
         <activity
+            android:name=".WeaponPickerActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
+        <activity
             android:name=".SkinActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="false"

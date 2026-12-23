@@ -4,365 +4,550 @@
     android:layout_height="match_parent"
     android:background="#0B0B0A"
     android:orientation="vertical"
-    android:paddingLeft="20dp"
-    android:paddingTop="12dp"
-    android:paddingRight="20dp"
-    android:paddingBottom="12dp">
+    android:paddingLeft="16dp"
+    android:paddingTop="10dp"
+    android:paddingRight="16dp"
+    android:paddingBottom="10dp">
 
-    <!-- Cabecera fija de Equipamiento -->
+    <!-- Barra superior compacta -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/bg_loadout_panel"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingLeft="12dp"
+        android:paddingTop="6dp"
+        android:paddingRight="8dp"
+        android:paddingBottom="6dp">
 
-        <TextView
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="@string/title_loadout"
-            android:textColor="@color/menu_text_primary"
-            android:textSize="20sp"
-            android:textStyle="bold" />
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:text="@string/title_loadout_upper"
+                android:textColor="@color/menu_text_primary"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_loadout_current"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="@color/menu_text_muted"
+                android:textSize="11sp" />
+        </LinearLayout>
 
         <Button
             android:id="@+id/btn_loadout_reset"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="8dp"
             android:layout_marginRight="8dp"
             android:background="@drawable/bg_menu_button_secondary"
+            android:minHeight="48dp"
             android:minWidth="0dp"
-            android:paddingLeft="12dp"
-            android:paddingRight="12dp"
-            android:text="@string/btn_reset_loadout"
+            android:paddingLeft="14dp"
+            android:paddingRight="14dp"
+            android:text="@string/btn_reset_short"
             android:textAllCaps="false"
             android:textColor="@color/menu_text_secondary"
-            android:textSize="12sp" />
+            android:textSize="12sp"
+            android:textStyle="bold" />
 
         <Button
             android:id="@+id/btn_loadout_back"
-            android:layout_width="86dp"
-            android:layout_height="40dp"
+            android:layout_width="96dp"
+            android:layout_height="wrap_content"
             android:background="@drawable/bg_menu_button_exit"
+            android:minHeight="48dp"
             android:text="@string/btn_back"
             android:textAllCaps="false"
             android:textColor="@color/menu_text_primary"
-            android:textSize="13sp" />
+            android:textSize="13sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/tv_loadout_current"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:layout_marginBottom="8dp"
-        android:textColor="@color/menu_text_muted"
-        android:textSize="12sp" />
-
-    <ScrollView
+    <!-- Cuerpo principal dividido (65% izquierda / 35% derecha) -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:fillViewport="true"
-        android:scrollbars="none">
+        android:orientation="horizontal"
+        android:weightSum="100">
 
+        <!-- Columna izquierda (~65%): 3 casillas apiladas dentro de ScrollView -->
+        <ScrollView
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginRight="10dp"
+            android:layout_weight="65"
+            android:fillViewport="true"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <!-- Casilla 1: Arma principal -->
+                <LinearLayout
+                    android:id="@+id/card_slot_primary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/bg_loadout_card"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingLeft="12dp"
+                    android:paddingTop="10dp"
+                    android:paddingRight="10dp"
+                    android:paddingBottom="10dp">
+
+                    <View
+                        android:id="@+id/view_slot1_accent"
+                        android:layout_width="4dp"
+                        android:layout_height="44dp"
+                        android:layout_marginRight="10dp"
+                        android:background="#2D2B8C" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="1. ARMA PRINCIPAL"
+                                android:textColor="#9693FF"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tv_slot1_kind"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginLeft="8dp"
+                                android:background="#202230"
+                                android:paddingLeft="6dp"
+                                android:paddingTop="1dp"
+                                android:paddingRight="6dp"
+                                android:paddingBottom="1dp"
+                                android:textColor="#D0D6E4"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tv_slot1_initial"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginLeft="6dp"
+                                android:background="#2D2B8C"
+                                android:paddingLeft="6dp"
+                                android:paddingTop="1dp"
+                                android:paddingRight="6dp"
+                                android:paddingBottom="1dp"
+                                android:text="@string/badge_initial"
+                                android:textColor="#FFFFFF"
+                                android:textSize="10sp"
+                                android:textStyle="bold"
+                                android:visibility="gone" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tv_slot1_name"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:singleLine="true"
+                            android:textColor="@color/menu_text_primary"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_slot1_stats"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:maxLines="2"
+                            android:textColor="@color/menu_text_muted"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <Button
+                        android:id="@+id/btn_slot1_pick"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginLeft="10dp"
+                        android:background="@drawable/bg_menu_button_primary"
+                        android:minHeight="48dp"
+                        android:minWidth="88dp"
+                        android:paddingLeft="14dp"
+                        android:paddingRight="14dp"
+                        android:text="@string/btn_change"
+                        android:textAllCaps="false"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Casilla 2: Arma secundaria -->
+                <LinearLayout
+                    android:id="@+id/card_slot_secondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/bg_loadout_card"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingLeft="12dp"
+                    android:paddingTop="10dp"
+                    android:paddingRight="10dp"
+                    android:paddingBottom="10dp">
+
+                    <View
+                        android:id="@+id/view_slot2_accent"
+                        android:layout_width="4dp"
+                        android:layout_height="44dp"
+                        android:layout_marginRight="10dp"
+                        android:background="#262836" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="2. ARMA SECUNDARIA"
+                                android:textColor="#9693FF"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tv_slot2_kind"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginLeft="8dp"
+                                android:background="#202230"
+                                android:paddingLeft="6dp"
+                                android:paddingTop="1dp"
+                                android:paddingRight="6dp"
+                                android:paddingBottom="1dp"
+                                android:textColor="#D0D6E4"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tv_slot2_initial"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginLeft="6dp"
+                                android:background="#2D2B8C"
+                                android:paddingLeft="6dp"
+                                android:paddingTop="1dp"
+                                android:paddingRight="6dp"
+                                android:paddingBottom="1dp"
+                                android:text="@string/badge_initial"
+                                android:textColor="#FFFFFF"
+                                android:textSize="10sp"
+                                android:textStyle="bold"
+                                android:visibility="gone" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tv_slot2_name"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:singleLine="true"
+                            android:textColor="@color/menu_text_primary"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_slot2_stats"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:maxLines="2"
+                            android:textColor="@color/menu_text_muted"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <Button
+                        android:id="@+id/btn_slot2_pick"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginLeft="10dp"
+                        android:background="@drawable/bg_menu_button_primary"
+                        android:minHeight="48dp"
+                        android:minWidth="88dp"
+                        android:paddingLeft="14dp"
+                        android:paddingRight="14dp"
+                        android:text="@string/btn_change"
+                        android:textAllCaps="false"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Casilla 3: Arma cuerpo a cuerpo / pistola -->
+                <LinearLayout
+                    android:id="@+id/card_slot_melee_pistol"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_loadout_card"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingLeft="12dp"
+                    android:paddingTop="10dp"
+                    android:paddingRight="10dp"
+                    android:paddingBottom="10dp">
+
+                    <View
+                        android:id="@+id/view_slot3_accent"
+                        android:layout_width="4dp"
+                        android:layout_height="44dp"
+                        android:layout_marginRight="10dp"
+                        android:background="#262836" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="3. CUERPO A CUERPO / PISTOLA"
+                                android:textColor="#9693FF"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tv_slot3_kind"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginLeft="8dp"
+                                android:background="#202230"
+                                android:paddingLeft="6dp"
+                                android:paddingTop="1dp"
+                                android:paddingRight="6dp"
+                                android:paddingBottom="1dp"
+                                android:textColor="#D0D6E4"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tv_slot3_initial"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginLeft="6dp"
+                                android:background="#2D2B8C"
+                                android:paddingLeft="6dp"
+                                android:paddingTop="1dp"
+                                android:paddingRight="6dp"
+                                android:paddingBottom="1dp"
+                                android:text="@string/badge_initial"
+                                android:textColor="#FFFFFF"
+                                android:textSize="10sp"
+                                android:textStyle="bold"
+                                android:visibility="gone" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tv_slot3_name"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:singleLine="true"
+                            android:textColor="@color/menu_text_primary"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_slot3_stats"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:maxLines="2"
+                            android:textColor="@color/menu_text_muted"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <Button
+                        android:id="@+id/btn_slot3_pick"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginLeft="10dp"
+                        android:background="@drawable/bg_menu_button_primary"
+                        android:minHeight="48dp"
+                        android:minWidth="88dp"
+                        android:paddingLeft="14dp"
+                        android:paddingRight="14dp"
+                        android:text="@string/btn_change"
+                        android:textAllCaps="false"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- Columna derecha (~35%): selector rápido de casilla inicial + resumen del set + nota LAN -->
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="35"
+            android:background="@drawable/bg_loadout_panel"
+            android:orientation="vertical"
+            android:padding="12dp">
 
-            <!-- Casilla 1: Arma principal -->
-            <LinearLayout
-                android:id="@+id/card_slot_primary"
+            <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
-                android:background="@drawable/bg_menu_button_secondary"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="12dp">
+                android:text="@string/label_initial_slot"
+                android:textColor="#9693FF"
+                android:textSize="11sp"
+                android:textStyle="bold" />
 
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="1. ARMA PRINCIPAL"
-                            android:textColor="#9693FF"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tv_slot1_kind"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginLeft="8dp"
-                            android:background="#202230"
-                            android:paddingLeft="6dp"
-                            android:paddingTop="1dp"
-                            android:paddingRight="6dp"
-                            android:paddingBottom="1dp"
-                            android:textColor="#D0D6E4"
-                            android:textSize="10sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/tv_slot1_name"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:textColor="@color/menu_text_primary"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tv_slot1_stats"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:textColor="@color/menu_text_muted"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <Button
-                    android:id="@+id/btn_slot1_active"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginLeft="8dp"
-                    android:background="@drawable/bg_menu_button_secondary"
-                    android:minWidth="0dp"
-                    android:paddingLeft="10dp"
-                    android:paddingRight="10dp"
-                    android:text="Inicial"
-                    android:textAllCaps="false"
-                    android:textColor="@color/menu_text_secondary"
-                    android:textSize="11sp" />
-
-                <Button
-                    android:id="@+id/btn_slot1_pick"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginLeft="6dp"
-                    android:background="@drawable/bg_menu_button_primary"
-                    android:minWidth="0dp"
-                    android:paddingLeft="12dp"
-                    android:paddingRight="12dp"
-                    android:text="Cambiar"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <!-- Casilla 2: Arma secundaria -->
-            <LinearLayout
-                android:id="@+id/card_slot_secondary"
+            <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
                 android:layout_marginBottom="8dp"
-                android:background="@drawable/bg_menu_button_secondary"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="12dp">
+                android:text="Para el botón CAMBIAR ARMA del HUD"
+                android:textColor="@color/menu_text_muted"
+                android:textSize="11sp" />
 
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="2. ARMA SECUNDARIA"
-                            android:textColor="#9693FF"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tv_slot2_kind"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginLeft="8dp"
-                            android:background="#202230"
-                            android:paddingLeft="6dp"
-                            android:paddingTop="1dp"
-                            android:paddingRight="6dp"
-                            android:paddingBottom="1dp"
-                            android:textColor="#D0D6E4"
-                            android:textSize="10sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/tv_slot2_name"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:textColor="@color/menu_text_primary"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tv_slot2_stats"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:textColor="@color/menu_text_muted"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <Button
-                    android:id="@+id/btn_slot2_active"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginLeft="8dp"
-                    android:background="@drawable/bg_menu_button_secondary"
-                    android:minWidth="0dp"
-                    android:paddingLeft="10dp"
-                    android:paddingRight="10dp"
-                    android:text="Inicial"
-                    android:textAllCaps="false"
-                    android:textColor="@color/menu_text_secondary"
-                    android:textSize="11sp" />
-
-                <Button
-                    android:id="@+id/btn_slot2_pick"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginLeft="6dp"
-                    android:background="@drawable/bg_menu_button_primary"
-                    android:minWidth="0dp"
-                    android:paddingLeft="12dp"
-                    android:paddingRight="12dp"
-                    android:text="Cambiar"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <!-- Casilla 3: Arma cuerpo a cuerpo / pistola -->
+            <!-- Selector rápido 1 / 2 / 3 -->
             <LinearLayout
-                android:id="@+id/card_slot_melee_pistol"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="10dp"
-                android:background="@drawable/bg_menu_button_secondary"
-                android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:padding="12dp">
+                android:weightSum="3">
 
-                <LinearLayout
+                <Button
+                    android:id="@+id/btn_quick_slot_1"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginRight="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_armory_tab_selected"
+                    android:minHeight="48dp"
+                    android:text="1"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_quick_slot_2"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginRight="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_armory_tab_normal"
+                    android:minHeight="48dp"
+                    android:text="2"
+                    android:textAllCaps="false"
+                    android:textColor="@color/menu_text_secondary"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_quick_slot_3"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="3. CUERPO A CUERPO / PISTOLA"
-                            android:textColor="#9693FF"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tv_slot3_kind"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginLeft="8dp"
-                            android:background="#202230"
-                            android:paddingLeft="6dp"
-                            android:paddingTop="1dp"
-                            android:paddingRight="6dp"
-                            android:paddingBottom="1dp"
-                            android:textColor="#D0D6E4"
-                            android:textSize="10sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/tv_slot3_name"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:textColor="@color/menu_text_primary"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tv_slot3_stats"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:textColor="@color/menu_text_muted"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <Button
-                    android:id="@+id/btn_slot3_active"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginLeft="8dp"
-                    android:background="@drawable/bg_menu_button_secondary"
-                    android:minWidth="0dp"
-                    android:paddingLeft="10dp"
-                    android:paddingRight="10dp"
-                    android:text="Inicial"
+                    android:background="@drawable/bg_armory_tab_normal"
+                    android:minHeight="48dp"
+                    android:text="3"
                     android:textAllCaps="false"
                     android:textColor="@color/menu_text_secondary"
-                    android:textSize="11sp" />
-
-                <Button
-                    android:id="@+id/btn_slot3_pick"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginLeft="6dp"
-                    android:background="@drawable/bg_menu_button_primary"
-                    android:minWidth="0dp"
-                    android:paddingLeft="12dp"
-                    android:paddingRight="12dp"
-                    android:text="Cambiar"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Vista previa ligera de estadísticas de la casilla inicial activa -->
-            <LinearLayout
-                android:id="@+id/layout_loadout_preview"
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginBottom="8dp"
+                android:background="#242736" />
+
+            <!-- Vista resumida del set completo y stats de la casilla inicial -->
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:fillViewport="true"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/layout_loadout_preview"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="6dp"
+                android:background="#242736" />
+
+            <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="#12131A"
-                android:orientation="vertical"
-                android:padding="12dp" />
-
+                android:text="@string/note_loadout_lan_sync"
+                android:textColor="@color/menu_text_muted"
+                android:textSize="10sp" />
         </LinearLayout>
-    </ScrollView>
+
+    </LinearLayout>
 
 </LinearLayout>

@@ -1,7 +1,7 @@
 package com.sindako.fararena
 
 import android.app.Activity
-import android.app.AlertDialog
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.util.TypedValue
@@ -15,32 +15,45 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * Pantalla de **Equipamiento** con 3 casillas:
- * 1. Arma principal (`PRIMARY`): selector por categorías (`Rifles de asalto`, `SMG`, `Escopetas`, `Francotiradores`)
- * 2. Arma secundaria (`SECONDARY`): selector por categorías (`Rifles de asalto`, `SMG`, `Escopetas`, `Francotiradores`)
- * 3. Cuerpo a cuerpo / Pistola (`MELEE_OR_PISTOL`): `Beretta`, `Puño limpio`, `Karambit`, `Cuchillo militar`
+ * Pantalla de **Equipamiento** horizontal (API 19) con 3 casillas:
+ * 1. Arma principal (`PRIMARY`)
+ * 2. Arma secundaria (`SECONDARY`)
+ * 3. Cuerpo a cuerpo / Pistola (`MELEE_OR_PISTOL`)
  *
+ * Al pulsar **Cambiar** (o cualquier tarjeta) abre [WeaponPickerActivity] a pantalla completa.
  * Persiste en [LoadoutPrefs] (`far_arena_loadout`) manteniendo separación total de [SkinActivity].
  */
 class LoadoutActivity : Activity() {
 
-    private lateinit var currentSummary: TextView
+    private lateinit var tvSummary: TextView
     private lateinit var previewContainer: LinearLayout
+    private lateinit var btnBack: Button
+    private lateinit var btnReset: Button
 
+    private lateinit var cardSlot1: View
+    private lateinit var accentSlot1: View
     private lateinit var slot1Kind: TextView
+    private lateinit var slot1Initial: TextView
     private lateinit var slot1Name: TextView
     private lateinit var slot1Stats: TextView
-    private lateinit var btnSlot1Active: Button
 
+    private lateinit var cardSlot2: View
+    private lateinit var accentSlot2: View
     private lateinit var slot2Kind: TextView
+    private lateinit var slot2Initial: TextView
     private lateinit var slot2Name: TextView
     private lateinit var slot2Stats: TextView
-    private lateinit var btnSlot2Active: Button
 
+    private lateinit var cardSlot3: View
+    private lateinit var accentSlot3: View
     private lateinit var slot3Kind: TextView
+    private lateinit var slot3Initial: TextView
     private lateinit var slot3Name: TextView
     private lateinit var slot3Stats: TextView
-    private lateinit var btnSlot3Active: Button
+
+    private lateinit var btnQuickSlot1: Button
+    private lateinit var btnQuickSlot2: Button
+    private lateinit var btnQuickSlot3: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,68 +63,65 @@ class LoadoutActivity : Activity() {
 
         setContentView(R.layout.activity_loadout)
 
-        currentSummary = findViewById(R.id.tv_loadout_current)
+        tvSummary = findViewById(R.id.tv_loadout_current)
         previewContainer = findViewById(R.id.layout_loadout_preview)
+        btnReset = findViewById(R.id.btn_loadout_reset)
+        btnBack = findViewById(R.id.btn_loadout_back)
 
+        cardSlot1 = findViewById(R.id.card_slot_primary)
+        accentSlot1 = findViewById(R.id.view_slot1_accent)
         slot1Kind = findViewById(R.id.tv_slot1_kind)
+        slot1Initial = findViewById(R.id.tv_slot1_initial)
         slot1Name = findViewById(R.id.tv_slot1_name)
         slot1Stats = findViewById(R.id.tv_slot1_stats)
-        btnSlot1Active = findViewById(R.id.btn_slot1_active)
 
+        cardSlot2 = findViewById(R.id.card_slot_secondary)
+        accentSlot2 = findViewById(R.id.view_slot2_accent)
         slot2Kind = findViewById(R.id.tv_slot2_kind)
+        slot2Initial = findViewById(R.id.tv_slot2_initial)
         slot2Name = findViewById(R.id.tv_slot2_name)
         slot2Stats = findViewById(R.id.tv_slot2_stats)
-        btnSlot2Active = findViewById(R.id.btn_slot2_active)
 
+        cardSlot3 = findViewById(R.id.card_slot_melee_pistol)
+        accentSlot3 = findViewById(R.id.view_slot3_accent)
         slot3Kind = findViewById(R.id.tv_slot3_kind)
+        slot3Initial = findViewById(R.id.tv_slot3_initial)
         slot3Name = findViewById(R.id.tv_slot3_name)
         slot3Stats = findViewById(R.id.tv_slot3_stats)
-        btnSlot3Active = findViewById(R.id.btn_slot3_active)
 
-        findViewById<View>(R.id.card_slot_primary).setOnClickListener {
-            openSlotPickerDialog(WeaponSlot.PRIMARY)
-        }
-        findViewById<Button>(R.id.btn_slot1_pick).setOnClickListener {
-            openSlotPickerDialog(WeaponSlot.PRIMARY)
-        }
-        btnSlot1Active.setOnClickListener {
-            LoadoutPrefs.setActiveSlot(this, WeaponSlot.PRIMARY.slotIndex)
-            renderLoadout()
-        }
+        btnQuickSlot1 = findViewById(R.id.btn_quick_slot_1)
+        btnQuickSlot2 = findViewById(R.id.btn_quick_slot_2)
+        btnQuickSlot3 = findViewById(R.id.btn_quick_slot_3)
 
-        findViewById<View>(R.id.card_slot_secondary).setOnClickListener {
-            openSlotPickerDialog(WeaponSlot.SECONDARY)
-        }
-        findViewById<Button>(R.id.btn_slot2_pick).setOnClickListener {
-            openSlotPickerDialog(WeaponSlot.SECONDARY)
-        }
-        btnSlot2Active.setOnClickListener {
-            LoadoutPrefs.setActiveSlot(this, WeaponSlot.SECONDARY.slotIndex)
-            renderLoadout()
-        }
+        cardSlot1.setOnClickListener { openWeaponPicker(WeaponSlot.PRIMARY) }
+        findViewById<Button>(R.id.btn_slot1_pick).setOnClickListener { openWeaponPicker(WeaponSlot.PRIMARY) }
 
-        findViewById<View>(R.id.card_slot_melee_pistol).setOnClickListener {
-            openSlotPickerDialog(WeaponSlot.MELEE_OR_PISTOL)
-        }
-        findViewById<Button>(R.id.btn_slot3_pick).setOnClickListener {
-            openSlotPickerDialog(WeaponSlot.MELEE_OR_PISTOL)
-        }
-        btnSlot3Active.setOnClickListener {
-            LoadoutPrefs.setActiveSlot(this, WeaponSlot.MELEE_OR_PISTOL.slotIndex)
-            renderLoadout()
-        }
+        cardSlot2.setOnClickListener { openWeaponPicker(WeaponSlot.SECONDARY) }
+        findViewById<Button>(R.id.btn_slot2_pick).setOnClickListener { openWeaponPicker(WeaponSlot.SECONDARY) }
 
-        findViewById<Button>(R.id.btn_loadout_reset).setOnClickListener {
+        cardSlot3.setOnClickListener { openWeaponPicker(WeaponSlot.MELEE_OR_PISTOL) }
+        findViewById<Button>(R.id.btn_slot3_pick).setOnClickListener { openWeaponPicker(WeaponSlot.MELEE_OR_PISTOL) }
+
+        btnQuickSlot1.setOnClickListener { selectInitialSlot(WeaponSlot.PRIMARY.slotIndex) }
+        btnQuickSlot2.setOnClickListener { selectInitialSlot(WeaponSlot.SECONDARY.slotIndex) }
+        btnQuickSlot3.setOnClickListener { selectInitialSlot(WeaponSlot.MELEE_OR_PISTOL.slotIndex) }
+
+        btnReset.setOnClickListener {
             LoadoutPrefs.resetDefaults(this)
             renderLoadout()
             Toast.makeText(this, "Loadout restablecido (M16 · MP5K · Beretta)", Toast.LENGTH_SHORT).show()
         }
-        findViewById<Button>(R.id.btn_loadout_back).setOnClickListener {
+        btnBack.setOnClickListener {
             finish()
         }
 
         renderLoadout()
         applyImmersiveFullscreen()
+    }
+
+    private fun selectInitialSlot(slotIndex: Int) {
+        LoadoutPrefs.setActiveSlot(this, slotIndex)
+        renderLoadout()
     }
 
     private fun renderLoadout() {
@@ -120,26 +130,66 @@ class LoadoutActivity : Activity() {
         val secondary = snapshot.weaponForSlot(1)
         val slot3 = snapshot.weaponForSlot(2)
         val activeSlot = snapshot.activeSlot.coerceIn(0, 2)
-        val activeDef = snapshot.weaponForSlot(activeSlot)
 
-        currentSummary.text =
-            "1) ${primary.displayName}  ·  2) ${secondary.displayName}  ·  3) ${slot3.displayName}"
+        tvSummary.text =
+            "1 · ${primary.displayName}   |   2 · ${secondary.displayName}   |   3 · ${slot3.displayName}"
 
-        bindSlotCard(primary, slot1Kind, slot1Name, slot1Stats, btnSlot1Active, activeSlot == 0)
-        bindSlotCard(secondary, slot2Kind, slot2Name, slot2Stats, btnSlot2Active, activeSlot == 1)
-        bindSlotCard(slot3, slot3Kind, slot3Name, slot3Stats, btnSlot3Active, activeSlot == 2)
+        bindSlotCard(
+            weapon = primary,
+            cardView = cardSlot1,
+            accentView = accentSlot1,
+            kindView = slot1Kind,
+            initialBadge = slot1Initial,
+            nameView = slot1Name,
+            statsView = slot1Stats,
+            isInitialActive = activeSlot == 0
+        )
+        bindSlotCard(
+            weapon = secondary,
+            cardView = cardSlot2,
+            accentView = accentSlot2,
+            kindView = slot2Kind,
+            initialBadge = slot2Initial,
+            nameView = slot2Name,
+            statsView = slot2Stats,
+            isInitialActive = activeSlot == 1
+        )
+        bindSlotCard(
+            weapon = slot3,
+            cardView = cardSlot3,
+            accentView = accentSlot3,
+            kindView = slot3Kind,
+            initialBadge = slot3Initial,
+            nameView = slot3Name,
+            statsView = slot3Stats,
+            isInitialActive = activeSlot == 2
+        )
 
-        renderPreviewCard(activeSlot, activeDef)
+        bindQuickSlotButton(btnQuickSlot1, activeSlot == 0)
+        bindQuickSlotButton(btnQuickSlot2, activeSlot == 1)
+        bindQuickSlotButton(btnQuickSlot3, activeSlot == 2)
+
+        renderRightSummaryPanel(activeSlot, primary, secondary, slot3)
     }
 
     private fun bindSlotCard(
         weapon: WeaponDefinition,
+        cardView: View,
+        accentView: View,
         kindView: TextView,
+        initialBadge: TextView,
         nameView: TextView,
         statsView: TextView,
-        activeBtn: Button,
         isInitialActive: Boolean
     ) {
+        cardView.setBackgroundResource(
+            if (isInitialActive) R.drawable.bg_loadout_card_active else R.drawable.bg_loadout_card
+        )
+        accentView.setBackgroundColor(
+            if (isInitialActive) Color.rgb(45, 43, 140) else Color.rgb(38, 40, 54)
+        )
+        initialBadge.visibility = if (isInitialActive) View.VISIBLE else View.GONE
+
         kindView.text = weapon.badgeLabel()
         if (weapon.isMelee) {
             kindView.setBackgroundColor(Color.rgb(45, 43, 140))
@@ -150,130 +200,87 @@ class LoadoutActivity : Activity() {
         }
         nameView.text = weapon.displayName
         statsView.text = "${weapon.statsLabel()} · ${weapon.summary}"
-
-        if (isInitialActive) {
-            activeBtn.text = "INICIAL"
-            activeBtn.setBackgroundResource(R.drawable.bg_menu_button_primary)
-            activeBtn.setTextColor(Color.WHITE)
-        } else {
-            activeBtn.text = "Equipar al iniciar"
-            activeBtn.setBackgroundResource(R.drawable.bg_menu_button_secondary)
-            activeBtn.setTextColor(Color.rgb(208, 214, 228))
-        }
     }
 
-    private fun renderPreviewCard(activeSlot: Int, weapon: WeaponDefinition) {
+    private fun bindQuickSlotButton(btn: Button, selected: Boolean) {
+        btn.setBackgroundResource(
+            if (selected) R.drawable.bg_armory_tab_selected else R.drawable.bg_armory_tab_normal
+        )
+        btn.setTextColor(if (selected) Color.WHITE else Color.rgb(208, 214, 228))
+    }
+
+    private fun renderRightSummaryPanel(
+        activeSlot: Int,
+        primary: WeaponDefinition,
+        secondary: WeaponDefinition,
+        slot3: WeaponDefinition
+    ) {
         previewContainer.removeAllViews()
+
+        val activeDef = when (activeSlot) {
+            1 -> secondary
+            2 -> slot3
+            else -> primary
+        }
 
         previewContainer.addView(
             TextView(this).apply {
-                text = "Casilla inicial al entrar a partida (${WeaponSlot.fromIndex(activeSlot).shortTag}): ${weapon.displayName}"
+                text = "SET ACTIVO (${WeaponSlot.fromIndex(activeSlot).shortTag}: ${activeDef.displayName})"
                 setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                paint.isFakeBoldText = true
             }
         )
 
-        val dmgPct = (weapon.damage / 85f).coerceIn(0.15f, 1f)
-        val fireRatePct = (0.09f / weapon.cooldownSec.coerceAtLeast(0.09f)).coerceIn(0.12f, 1f)
-        val rangePct = (weapon.effectiveRange / 75f).coerceIn(0.10f, 1f)
+        addSetLine("1·P", primary.displayName, activeSlot == 0)
+        addSetLine("2·S", secondary.displayName, activeSlot == 1)
+        addSetLine("3·C", slot3.displayName, activeSlot == 2)
 
-        addStatBar(previewContainer, "Daño (${weapon.damage})", dmgPct, Color.rgb(228, 92, 82))
-        addStatBar(previewContainer, "Cadencia", fireRatePct, Color.rgb(92, 168, 240))
+        addStatBar("Daño (${activeDef.damageBase})", activeDef.statDamage / 100f, Color.rgb(228, 92, 82))
+        addStatBar("Cadencia", activeDef.statFireRate / 100f, Color.rgb(92, 168, 240))
         addStatBar(
-            previewContainer,
-            if (weapon.isMelee) "Alcance (${weapon.effectiveRange}m)" else "Alcance (${weapon.effectiveRange.toInt()}m)",
-            rangePct,
+            if (activeDef.isMelee) "Alcance (${activeDef.effectiveRange}m)" else "Alcance (${activeDef.effectiveRange.toInt()}m)",
+            activeDef.statRange / 100f,
             Color.rgb(122, 232, 148)
         )
     }
 
-    private fun openSlotPickerDialog(slot: WeaponSlot) {
-        if (isFinishing) return
-        when (slot) {
-            WeaponSlot.PRIMARY, WeaponSlot.SECONDARY -> openCategoryPickerDialog(slot)
-            WeaponSlot.MELEE_OR_PISTOL -> openMeleeOrPistolPickerDialog()
+    private fun addSetLine(slotTag: String, weaponName: String, isActive: Boolean) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpToPx(6f), dpToPx(3f), dpToPx(6f), dpToPx(3f))
+            setBackgroundColor(if (isActive) Color.rgb(27, 28, 52) else Color.rgb(22, 23, 30))
         }
+        row.addView(
+            TextView(this).apply {
+                text = slotTag
+                setTextColor(if (isActive) Color.rgb(150, 147, 255) else Color.rgb(156, 168, 194))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                paint.isFakeBoldText = true
+            },
+            LinearLayout.LayoutParams(dpToPx(34f), LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
+        row.addView(
+            TextView(this).apply {
+                text = weaponName
+                setTextColor(if (isActive) Color.WHITE else Color.rgb(208, 214, 228))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                paint.isFakeBoldText = isActive
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        previewContainer.addView(
+            row,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dpToPx(4f) }
+        )
     }
 
-    private fun openCategoryPickerDialog(slot: WeaponSlot) {
-        if (isFinishing) return
-        val currentId = when (slot) {
-            WeaponSlot.PRIMARY -> LoadoutPrefs.getPrimaryWeaponId(this)
-            WeaponSlot.SECONDARY -> LoadoutPrefs.getSecondaryWeaponId(this)
-            WeaponSlot.MELEE_OR_PISTOL -> LoadoutPrefs.getMeleeOrPistolId(this)
-        }
-        val currentWeapon = WeaponCatalog.resolveForSlot(slot, currentId)
-        val categories = WeaponCategory.ALL
-
-        val labels = Array(categories.size) { idx ->
-            val cat = categories[idx]
-            val mark = if (currentWeapon.category == cat) "✓ " else ""
-            val weapons = WeaponCatalog.entriesForCategory(cat)
-            val preview = weapons.joinToString(" / ") { it.displayName }
-            "$mark${cat.displayName}\n$preview"
-        }
-
-        AlertDialog.Builder(this)
-            .setTitle("${slot.title} · Categorías")
-            .setItems(labels) { _, which ->
-                openCategoryWeaponsDialog(slot, categories[which])
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
-    }
-
-    private fun openCategoryWeaponsDialog(slot: WeaponSlot, category: WeaponCategory) {
-        if (isFinishing) return
-        val options = WeaponCatalog.entriesForCategory(category)
-        val currentId = when (slot) {
-            WeaponSlot.PRIMARY -> LoadoutPrefs.getPrimaryWeaponId(this)
-            WeaponSlot.SECONDARY -> LoadoutPrefs.getSecondaryWeaponId(this)
-            WeaponSlot.MELEE_OR_PISTOL -> LoadoutPrefs.getMeleeOrPistolId(this)
-        }
-
-        val labels = Array(options.size) { idx ->
-            val w = options[idx]
-            val mark = if (w.id == currentId) "✓ " else ""
-            "$mark${w.displayName}\nDaño ${w.damage} · Cargador ${w.magSize} · Alcance ${w.effectiveRange.toInt()}m"
-        }
-
-        AlertDialog.Builder(this)
-            .setTitle("${slot.title} · ${category.displayName}")
-            .setItems(labels) { _, which ->
-                val chosen = options[which]
-                LoadoutPrefs.setWeaponForSlot(this, slot, chosen.id)
-                renderLoadout()
-            }
-            .setNeutralButton("Categorías") { _, _ ->
-                openCategoryPickerDialog(slot)
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
-    }
-
-    private fun openMeleeOrPistolPickerDialog() {
-        if (isFinishing) return
-        val options = WeaponCatalog.MELEE_OR_PISTOL_WEAPONS
-        val currentId = LoadoutPrefs.getMeleeOrPistolId(this)
-
-        val labels = Array(options.size) { idx ->
-            val w = options[idx]
-            val mark = if (w.id == currentId) "✓ " else ""
-            "$mark${w.displayName}\n${w.statsLabel()}"
-        }
-
-        AlertDialog.Builder(this)
-            .setTitle(WeaponSlot.MELEE_OR_PISTOL.title)
-            .setItems(labels) { _, which ->
-                val chosen = options[which]
-                LoadoutPrefs.setMeleeOrPistolId(this, chosen.id)
-                renderLoadout()
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
-    }
-
-    private fun addStatBar(parent: LinearLayout, label: String, ratio: Float, barColor: Int) {
+    private fun addStatBar(label: String, ratio: Float, barColor: Int) {
+        val safeRatio = ratio.coerceIn(0.08f, 1f)
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -282,26 +289,34 @@ class LoadoutActivity : Activity() {
             TextView(this).apply {
                 text = label
                 setTextColor(Color.rgb(168, 178, 198))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             },
-            LinearLayout.LayoutParams(dpToPx(112f), LinearLayout.LayoutParams.WRAP_CONTENT)
+            LinearLayout.LayoutParams(dpToPx(92f), LinearLayout.LayoutParams.WRAP_CONTENT)
         )
 
         val track = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.rgb(38, 40, 48))
+            setBackgroundColor(Color.rgb(34, 36, 48))
         }
-        track.addView(View(this).apply { setBackgroundColor(barColor) }, LinearLayout.LayoutParams(0, dpToPx(6f), ratio))
-        track.addView(View(this), LinearLayout.LayoutParams(0, dpToPx(6f), (1f - ratio).coerceAtLeast(0.01f)))
+        track.addView(View(this).apply { setBackgroundColor(barColor) }, LinearLayout.LayoutParams(0, dpToPx(6f), safeRatio))
+        track.addView(View(this), LinearLayout.LayoutParams(0, dpToPx(6f), (1f - safeRatio).coerceAtLeast(0.01f)))
         row.addView(track, LinearLayout.LayoutParams(0, dpToPx(6f), 1f))
 
-        parent.addView(
+        previewContainer.addView(
             row,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dpToPx(6f) }
         )
+    }
+
+    private fun openWeaponPicker(slot: WeaponSlot) {
+        if (isFinishing) return
+        val intent = Intent(this, WeaponPickerActivity::class.java).apply {
+            putExtra(WeaponPickerActivity.EXTRA_SLOT_INDEX, slot.slotIndex)
+        }
+        startActivity(intent)
     }
 
     private fun dpToPx(dp: Float): Int {

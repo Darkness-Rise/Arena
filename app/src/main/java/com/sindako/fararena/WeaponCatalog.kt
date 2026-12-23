@@ -26,7 +26,15 @@ object WeaponCatalog {
             effectiveRange = 42f,
             colorR = 0.22f,
             colorG = 0.24f,
-            colorB = 0.30f
+            colorB = 0.30f,
+            damageBase = 24,
+            fireRateRpm = 630,
+            statDamage = 58,
+            statFireRate = 68,
+            statRange = 64,
+            statAccuracy = 78,
+            statControl = 74,
+            statMobility = 70
         ),
         WeaponDefinition(
             id = "ak47",
@@ -41,7 +49,15 @@ object WeaponCatalog {
             effectiveRange = 40f,
             colorR = 0.36f,
             colorG = 0.26f,
-            colorB = 0.20f
+            colorB = 0.20f,
+            damageBase = 29,
+            fireRateRpm = 545,
+            statDamage = 68,
+            statFireRate = 58,
+            statRange = 60,
+            statAccuracy = 66,
+            statControl = 58,
+            statMobility = 66
         ),
 
         // SMG
@@ -58,7 +74,15 @@ object WeaponCatalog {
             effectiveRange = 30f,
             colorR = 0.28f,
             colorG = 0.30f,
-            colorB = 0.42f
+            colorB = 0.42f,
+            damageBase = 16,
+            fireRateRpm = 780,
+            statDamage = 44,
+            statFireRate = 84,
+            statRange = 45,
+            statAccuracy = 68,
+            statControl = 80,
+            statMobility = 88
         ),
         WeaponDefinition(
             id = "uzi",
@@ -73,7 +97,15 @@ object WeaponCatalog {
             effectiveRange = 26f,
             colorR = 0.24f,
             colorG = 0.26f,
-            colorB = 0.34f
+            colorB = 0.34f,
+            damageBase = 14,
+            fireRateRpm = 920,
+            statDamage = 40,
+            statFireRate = 95,
+            statRange = 38,
+            statAccuracy = 56,
+            statControl = 68,
+            statMobility = 94
         ),
 
         // SHOTGUN
@@ -90,7 +122,15 @@ object WeaponCatalog {
             effectiveRange = 20f,
             colorR = 0.42f,
             colorG = 0.33f,
-            colorB = 0.26f
+            colorB = 0.26f,
+            damageBase = 48,
+            fireRateRpm = 97,
+            statDamage = 90,
+            statFireRate = 24,
+            statRange = 28,
+            statAccuracy = 44,
+            statControl = 48,
+            statMobility = 74
         ),
         WeaponDefinition(
             id = "benelli",
@@ -105,7 +145,15 @@ object WeaponCatalog {
             effectiveRange = 22f,
             colorR = 0.34f,
             colorG = 0.36f,
-            colorB = 0.40f
+            colorB = 0.40f,
+            damageBase = 40,
+            fireRateRpm = 130,
+            statDamage = 82,
+            statFireRate = 34,
+            statRange = 32,
+            statAccuracy = 50,
+            statControl = 56,
+            statMobility = 72
         ),
 
         // SNIPER
@@ -122,7 +170,15 @@ object WeaponCatalog {
             effectiveRange = 65f,
             colorR = 0.26f,
             colorG = 0.34f,
-            colorB = 0.28f
+            colorB = 0.28f,
+            damageBase = 68,
+            fireRateRpm = 70,
+            statDamage = 92,
+            statFireRate = 18,
+            statRange = 90,
+            statAccuracy = 94,
+            statControl = 64,
+            statMobility = 58
         ),
         WeaponDefinition(
             id = "awp",
@@ -137,7 +193,15 @@ object WeaponCatalog {
             effectiveRange = 75f,
             colorR = 0.22f,
             colorG = 0.36f,
-            colorB = 0.25f
+            colorB = 0.25f,
+            damageBase = 85,
+            fireRateRpm = 54,
+            statDamage = 100,
+            statFireRate = 12,
+            statRange = 100,
+            statAccuracy = 98,
+            statControl = 54,
+            statMobility = 48
         )
     )
 
@@ -155,7 +219,15 @@ object WeaponCatalog {
             effectiveRange = 28f,
             colorR = 0.34f,
             colorG = 0.36f,
-            colorB = 0.42f
+            colorB = 0.42f,
+            damageBase = 20,
+            fireRateRpm = 350,
+            statDamage = 48,
+            statFireRate = 60,
+            statRange = 42,
+            statAccuracy = 74,
+            statControl = 84,
+            statMobility = 92
         ),
         WeaponDefinition(
             id = "fists",
@@ -170,7 +242,15 @@ object WeaponCatalog {
             effectiveRange = 2.4f,
             colorR = 0.68f,
             colorG = 0.54f,
-            colorB = 0.44f
+            colorB = 0.44f,
+            damageBase = 35,
+            fireRateRpm = 188,
+            statDamage = 55,
+            statFireRate = 76,
+            statRange = 14,
+            statAccuracy = 90,
+            statControl = 96,
+            statMobility = 100
         ),
         WeaponDefinition(
             id = "karambit",
@@ -185,7 +265,15 @@ object WeaponCatalog {
             effectiveRange = 2.6f,
             colorR = 0.36f,
             colorG = 0.34f,
-            colorB = 0.68f
+            colorB = 0.68f,
+            damageBase = 55,
+            fireRateRpm = 158,
+            statDamage = 76,
+            statFireRate = 68,
+            statRange = 18,
+            statAccuracy = 92,
+            statControl = 92,
+            statMobility = 98
         ),
         WeaponDefinition(
             id = "military_knife",
@@ -200,7 +288,15 @@ object WeaponCatalog {
             effectiveRange = 2.8f,
             colorR = 0.48f,
             colorG = 0.52f,
-            colorB = 0.56f
+            colorB = 0.56f,
+            damageBase = 60,
+            fireRateRpm = 136,
+            statDamage = 84,
+            statFireRate = 58,
+            statRange = 22,
+            statAccuracy = 90,
+            statControl = 88,
+            statMobility = 95
         )
     )
 

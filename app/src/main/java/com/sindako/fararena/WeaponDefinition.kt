@@ -16,13 +16,26 @@ data class WeaponDefinition(
     val effectiveRange: Float,
     val colorR: Float,
     val colorG: Float,
-    val colorB: Float
+    val colorB: Float,
+    val damageBase: Int = damage,
+    val fireRateRpm: Int = 0,
+    val statDamage: Int = 50,
+    val statFireRate: Int = 50,
+    val statRange: Int = 50,
+    val statAccuracy: Int = 50,
+    val statControl: Int = 50,
+    val statMobility: Int = 50
 ) {
     val isMelee: Boolean
         get() = kind.isMelee
 
     val isFirearm: Boolean
         get() = category != null
+
+    fun magStatPercent(): Int {
+        if (isMelee) return 100
+        return ((magSize * 100) / 32).coerceIn(12, 100)
+    }
 
     fun badgeLabel(): String {
         return category?.displayName ?: kind.label
