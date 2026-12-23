@@ -31,6 +31,12 @@ object LanProtocol {
     const val MSG_CLIENT_STATE: Int = 9
     const val MSG_WORLD_STATE: Int = 10
     const val MSG_LEAVE: Int = 11
+    const val MSG_NET_PONG: Int = 12
+
+    const val DEFAULT_INTERP_DELAY_MS: Long = 100L
+    const val CLIENT_STATE_SEQ_BYTES: Int = 37
+    const val WORLD_STATE_HEADER_SEQ_BYTES: Int = 16
+    const val NET_PONG_BYTES: Int = 9
 
     const val DENY_WRONG_PASSWORD: Int = 1
     const val DENY_ROOM_FULL: Int = 2
@@ -284,6 +290,14 @@ object LanProtocol {
         if (safeLen > 0) {
             out.put(roomNameBytes, 0, safeLen)
         }
+        return out.position()
+    }
+
+    fun writeNetPong(out: ByteBuffer, echoTimestampMs: Long): Int {
+        out.clear()
+        out.order(ByteOrder.BIG_ENDIAN)
+        out.put(MSG_NET_PONG.toByte())
+        out.putLong(echoTimestampMs)
         return out.position()
     }
 

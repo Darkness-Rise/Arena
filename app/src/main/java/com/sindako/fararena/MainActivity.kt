@@ -24,6 +24,8 @@ class MainActivity : Activity() {
     private var hpTextView: TextView? = null
     private var timerTextView: TextView? = null
     private var netStatusTextView: TextView? = null
+    private var netDebugTextView: TextView? = null
+    private var showNetDebug: Boolean = false
     private var inGameView: Boolean = false
     private var currentWeaponId: Int = 0
     private var deniedShown: Boolean = false
@@ -99,9 +101,12 @@ class MainActivity : Activity() {
         val sensitivity = GamePrefs.getSensitivityRadians(this)
         val quality = GamePrefs.getQuality(this)
         val targetFps = GamePrefs.getTargetFps(this)
+        val interpDelayMs = GamePrefs.getInterpDelayMs(this).toLong()
+        showNetDebug = GamePrefs.isNetDebugOverlayEnabled(this)
         currentWeaponId = weaponId
         deniedShown = false
 
+        networkManager.setInterpDelayMs(interpDelayMs)
         networkManager.setLocalLoadout(snapshot)
         when (role) {
             NetworkManager.Role.HOST -> networkManager.startHost(
@@ -284,6 +289,29 @@ class MainActivity : Activity() {
             )
         )
 
+        val debugBadge = TextView(this).apply {
+            text = ""
+            setTextColor(Color.rgb(168, 224, 255))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setBackgroundColor(Color.argb(170, 11, 11, 10))
+            val padH = dpToPx(8f)
+            val padV = dpToPx(4f)
+            setPadding(padH, padV, padH, padV)
+            visibility = if (showNetDebug) View.VISIBLE else View.GONE
+        }
+        netDebugTextView = debugBadge
+        container.addView(
+            debugBadge,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END
+            ).apply {
+                topMargin = dpToPx(10f)
+                rightMargin = dpToPx(10f)
+            }
+        )
+
         setContentView(container)
         applyImmersiveFullscreen()
         startHudUpdates()
@@ -328,6 +356,16 @@ class MainActivity : Activity() {
         val weaponName = GamePrefs.WEAPON_NAMES[currentWeaponId]
         val playersText = "${networkManager.connectedCount}/${PlayerState.MAX_PLAYERS}"
         statusView.text = "$roleLabel · ${networkManager.statusText} · $weaponName · $playersText"
+
+        val dbgView = netDebugTextView
+        if (dbgView != null && showNetDebug) {
+            val jitterInt = networkManager.jitterMs.toInt()
+            val jitterDec = ((networkManager.jitterMs - jitterInt) * 10f).toInt().coerceIn(0, 9)
+            dbgView.text =
+                "RTT: ${networkManager.rttMs} ms · Jitter: $jitterInt.$jitterDec ms · " +
+                "Drop: ${networkManager.droppedPackets} · OoO: ${networkManager.outOfOrderPackets} · " +
+                "Interp: ${networkManager.getInterpDelayMs()} ms"
+        }
     }
 
     private fun exitMatchToMenu() {

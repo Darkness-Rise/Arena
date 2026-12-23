@@ -75,6 +75,12 @@ class GameRenderer(
     // Scratch arrays reutilizables
     private val inputScratch: FloatArray = FloatArray(4)
     private val respawnScratch: FloatArray = FloatArray(3)
+    private val reconcileScratch: FloatArray = FloatArray(3)
+
+    // Error residual para reconciliación suave host/cliente
+    private var reconcileErrX: Float = 0f
+    private var reconcileErrY: Float = 0f
+    private var reconcileErrZ: Float = 0f
 
     // Roster preasignado para snapshots UDP
     private val renderPlayers: Array<PlayerState> = Array(PlayerState.MAX_PLAYERS) { PlayerState() }
@@ -256,7 +262,47 @@ class GameRenderer(
             isGrounded = true
             cameraYaw = respawnScratch[2]
             cameraPitch = -0.04f
+            reconcileErrX = 0f
+            reconcileErrY = 0f
+            reconcileErrZ = 0f
             localAnimator.reset()
+        }
+
+        // Reconciliación suave si el host corrigió la posición local (evita teleports bruscos)
+        if (networkManager.consumeLocalCorrection(reconcileScratch)) {
+            val dx = reconcileScratch[0]
+            val dy = reconcileScratch[1]
+            val dz = reconcileScratch[2]
+            val distSq = dx * dx + dy * dy + dz * dz
+            if (distSq > RECONCILE_SNAP_DIST_SQ) {
+                playerX += dx
+                playerY += dy
+                playerZ += dz
+                if (playerY < 0f) playerY = 0f
+                reconcileErrX = 0f
+                reconcileErrY = 0f
+                reconcileErrZ = 0f
+            } else {
+                reconcileErrX = dx
+                reconcileErrY = dy
+                reconcileErrZ = dz
+            }
+        }
+        if (reconcileErrX != 0f || reconcileErrY != 0f || reconcileErrZ != 0f) {
+            val blend = (deltaTime * RECONCILE_SMOOTH_SPEED).coerceIn(0f, 1f)
+            val stepX = reconcileErrX * blend
+            val stepY = reconcileErrY * blend
+            val stepZ = reconcileErrZ * blend
+            playerX += stepX
+            playerY += stepY
+            playerZ += stepZ
+            if (playerY < 0f) playerY = 0f
+            reconcileErrX -= stepX
+            reconcileErrY -= stepY
+            reconcileErrZ -= stepZ
+            if (abs(reconcileErrX) < 0.004f) reconcileErrX = 0f
+            if (abs(reconcileErrY) < 0.004f) reconcileErrY = 0f
+            if (abs(reconcileErrZ) < 0.004f) reconcileErrZ = 0f
         }
 
         // Entradas (cero allocations)
@@ -330,7 +376,7 @@ class GameRenderer(
         if (isOffline) {
             updateOfflineTarget(deltaTime)
         } else {
-            networkManager.snapshotPlayers(renderPlayers)
+            networkManager.sampleInterpolatedPlayers(renderPlayers, System.currentTimeMillis())
         }
 
         // Disparo raycast desde posición de ojo real
@@ -992,6 +1038,8 @@ class GameRenderer(
         const val SHADOW_VERTEX_COUNT: Int = 30 // 10 triángulos
 
         const val MAX_DELTA_TIME: Float = 0.05f
+        const val RECONCILE_SMOOTH_SPEED: Float = 9.0f
+        const val RECONCILE_SNAP_DIST_SQ: Float = 12.25f // >3.5 m => snap directo (teleport)
         const val MAX_RAY_DIST: Float = 40.0f
         const val MIN_PITCH_RAD: Float = -1.15f
         const val MAX_PITCH_RAD: Float = 1.15f

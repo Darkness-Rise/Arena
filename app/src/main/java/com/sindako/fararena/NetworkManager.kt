@@ -3,6 +3,7 @@ package com.sindako.fararena
 import android.content.Context
 import android.net.wifi.WifiManager
 import com.sindako.fararena.network.LanProtocol
+import com.sindako.fararena.network.UdpLanManager
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -175,7 +176,32 @@ class NetworkManager(context: Context) {
 
     private val leaveBytes: ByteArray = ByteArray(2)
     private val leavePacket: DatagramPacket = DatagramPacket(leaveBytes, leaveBytes.size)
+    private val pongBytes: ByteArray = ByteArray(LanProtocol.NET_PONG_BYTES)
+    private val pongBuffer: ByteBuffer = ByteBuffer.wrap(pongBytes).order(ByteOrder.BIG_ENDIAN)
+    private val pongPacket: DatagramPacket = DatagramPacket(pongBytes, LanProtocol.NET_PONG_BYTES)
     private val candidateHashBytes: ByteArray = ByteArray(LanProtocol.SHA256_BYTES)
+
+    // Gestor de secuenciación, interpolación, RTT/jitter y reconciliación suave (cero allocations por frame)
+    private val udpLan: UdpLanManager = UdpLanManager()
+
+    val rttMs: Int get() = udpLan.rttMs
+    val jitterMs: Float get() = udpLan.jitterMs
+    val droppedPackets: Int get() = udpLan.droppedPackets
+    val outOfOrderPackets: Int get() = udpLan.outOfOrderPackets
+
+    fun setInterpDelayMs(delayMs: Long) {
+        udpLan.interpDelayMs = delayMs.coerceIn(0L, 400L)
+    }
+
+    fun getInterpDelayMs(): Long = udpLan.interpDelayMs
+
+    fun sampleInterpolatedPlayers(dst: Array<PlayerState>, nowMs: Long): Int {
+        return udpLan.sampleAll(dst, localPlayerId, nowMs)
+    }
+
+    fun consumeLocalCorrection(outDelta: FloatArray): Boolean {
+        return udpLan.consumeLocalCorrection(outDelta)
+    }
 
     private val discRecvBytes: ByteArray = ByteArray(160)
     private val discRecvPacket: DatagramPacket = DatagramPacket(discRecvBytes, discRecvBytes.size)
@@ -494,8 +520,10 @@ class NetworkManager(context: Context) {
                     PKT_AUTH_CHECK_REQ -> handleAuthCheckRequest(sock, senderAddr, senderPort, len)
                     PKT_JOIN_REQUEST -> handleJoinRequest(sock, senderAddr, senderPort, len, now)
                     PKT_CLIENT_STATE -> {
-                        if (len >= CLIENT_STATE_PACKET_BYTES) {
-                            handleClientStatePacket(senderAddr, senderPort, now)
+                        if (len >= LanProtocol.CLIENT_STATE_SEQ_BYTES) {
+                            handleClientStatePacket(senderAddr, senderPort, now, true)
+                        } else if (len >= CLIENT_STATE_PACKET_BYTES) {
+                            handleClientStatePacket(senderAddr, senderPort, now, false)
                         }
                     }
                     PKT_LEAVE -> {
@@ -710,8 +738,10 @@ class NetworkManager(context: Context) {
         }
     }
 
-    private fun handleClientStatePacket(addr: InetAddress, port: Int, now: Long) {
+    private fun handleClientStatePacket(addr: InetAddress, port: Int, now: Long, hasSeqHeader: Boolean) {
         val playerId = recvBuffer.get().toInt() and 0xFF
+        val seq = if (hasSeqHeader) recvBuffer.int else 0
+        val clientTsMs = if (hasSeqHeader) recvBuffer.long else 0L
         val x = recvBuffer.float
         val y = recvBuffer.float
         val z = recvBuffer.float
@@ -726,8 +756,17 @@ class NetworkManager(context: Context) {
         }
         if (playerId !in 1 until PlayerState.MAX_PLAYERS || clientHpIgnored < 0) return
 
+        // Descartar paquetes duplicados o fuera de orden (seq <= lastSeq)
+        if (hasSeqHeader && !udpLan.acceptClientSeq(playerId, seq)) {
+            return
+        }
+
         val didFire = (firedAndTarget and 0x80) != 0
         val hitTargetId = firedAndTarget and 0x7F
+        val snapHp: Int
+        val snapFired: Boolean
+        val snapSkinId: Int
+        val snapArmModel: Int
 
         synchronized(stateLock) {
             val p = players[playerId]
@@ -745,8 +784,42 @@ class NetworkManager(context: Context) {
             if (didFire) {
                 p.fired = true
                 p.firedUntilMs = now + MUZZLE_HOLD_MS
-                if (hitTargetId in 0 until PlayerState.MAX_PLAYERS && hitTargetId != playerId) {
+                if (p.hp > 0 && hitTargetId in 0 until PlayerState.MAX_PLAYERS && hitTargetId != playerId) {
                     applyHitLocked(hitTargetId, damage, now)
+                }
+            }
+            snapHp = p.hp
+            snapFired = p.fired
+            snapSkinId = p.skinId
+            snapArmModel = p.armModel
+        }
+
+        val pushSeq = if (hasSeqHeader) seq else udpLan.nextOutgoingSeq()
+        udpLan.pushRemoteSnapshot(
+            id = playerId,
+            seq = pushSeq,
+            timestampMs = now,
+            x = x,
+            y = y,
+            z = z,
+            yaw = yaw,
+            pitch = pitch,
+            hp = snapHp,
+            fired = snapFired,
+            skinId = snapSkinId,
+            armModel = snapArmModel
+        )
+
+        if (hasSeqHeader && clientTsMs > 0L) {
+            val sock = gameSocket
+            if (sock != null && !sock.isClosed) {
+                try {
+                    val pongLen = LanProtocol.writeNetPong(pongBuffer, clientTsMs)
+                    pongPacket.address = addr
+                    pongPacket.port = port
+                    pongPacket.length = pongLen
+                    sock.send(pongPacket)
+                } catch (_: IOException) {
                 }
             }
         }
@@ -762,6 +835,7 @@ class NetworkManager(context: Context) {
                 connectedCount = countActiveLocked()
             }
         }
+        udpLan.clearClientSeq(playerId)
     }
 
     private fun applyHitLocked(targetId: Int, damage: Int, now: Long) {
@@ -809,6 +883,7 @@ class NetworkManager(context: Context) {
 
                 var payloadLen = 0
                 var activeCount = 0
+                var timedOutMask = 0
                 synchronized(stateLock) {
                     for (i in 0 until PlayerState.MAX_PLAYERS) {
                         val p = players[i]
@@ -818,6 +893,7 @@ class NetworkManager(context: Context) {
                             p.reset()
                             clientAddresses[i] = null
                             clientPorts[i] = 0
+                            timedOutMask = timedOutMask or (1 shl i)
                             continue
                         }
 
@@ -850,10 +926,14 @@ class NetworkManager(context: Context) {
                     connectedCount = activeCount
                     localHp = players[0].hp
 
+                    val worldSeq = udpLan.nextOutgoingSeq()
+                    val hostTsMs = now
                     sendBuffer.clear()
                     sendBuffer.put(PKT_WORLD_STATE.toByte())
                     sendBuffer.put(activeCount.toByte())
                     sendBuffer.putShort(remainingRoundSeconds.coerceIn(0, 32000).toShort())
+                    sendBuffer.putInt(worldSeq)
+                    sendBuffer.putLong(hostTsMs)
                     for (i in 0 until PlayerState.MAX_PLAYERS) {
                         val p = players[i]
                         if (!p.active) continue
@@ -870,6 +950,14 @@ class NetworkManager(context: Context) {
                         sendBuffer.put(flags.toByte())
                     }
                     payloadLen = sendBuffer.position()
+                }
+
+                if (timedOutMask != 0) {
+                    for (i in 1 until PlayerState.MAX_PLAYERS) {
+                        if ((timedOutMask and (1 shl i)) != 0) {
+                            udpLan.clearClientSeq(i)
+                        }
+                    }
                 }
 
                 if (payloadLen > 0) {
@@ -1045,9 +1133,20 @@ class NetworkManager(context: Context) {
                         running = false
                     }
                     PKT_WORLD_STATE -> {
-                        if (len >= 4) {
-                            lastHostPacketMs = System.currentTimeMillis()
-                            handleWorldStatePacket(len)
+                        if (len >= LanProtocol.WORLD_STATE_HEADER_SEQ_BYTES) {
+                            val nowMs = System.currentTimeMillis()
+                            lastHostPacketMs = nowMs
+                            handleWorldStatePacket(len, nowMs, true)
+                        } else if (len >= 4) {
+                            val nowMs = System.currentTimeMillis()
+                            lastHostPacketMs = nowMs
+                            handleWorldStatePacket(len, nowMs, false)
+                        }
+                    }
+                    PKT_NET_PONG -> {
+                        if (len >= LanProtocol.NET_PONG_BYTES) {
+                            val echoTs = recvBuffer.long
+                            udpLan.recordPong(echoTs, System.currentTimeMillis())
                         }
                     }
                 }
@@ -1122,9 +1221,13 @@ class NetworkManager(context: Context) {
         }
 
         try {
+            val seq = udpLan.nextOutgoingSeq()
+            val tsMs = System.currentTimeMillis()
             sendBuffer.clear()
             sendBuffer.put(PKT_CLIENT_STATE.toByte())
             sendBuffer.put(myId.toByte())
+            sendBuffer.putInt(seq)
+            sendBuffer.putLong(tsMs)
             sendBuffer.putFloat(x)
             sendBuffer.putFloat(y)
             sendBuffer.putFloat(z)
@@ -1136,21 +1239,30 @@ class NetworkManager(context: Context) {
 
             sendPacket.address = targetHost
             sendPacket.port = targetPort
-            sendPacket.length = CLIENT_STATE_PACKET_BYTES
+            sendPacket.length = LanProtocol.CLIENT_STATE_SEQ_BYTES
             sock.send(sendPacket)
         } catch (_: IOException) {
         }
     }
 
-    private fun handleWorldStatePacket(len: Int) {
+    private fun handleWorldStatePacket(len: Int, localNowMs: Long, hasSeqHeader: Boolean) {
         val entryCount = recvBuffer.get().toInt() and 0xFF
         val remSec = recvBuffer.short.toInt() and 0xFFFF
-        val expectedBytes = 4 + entryCount * WORLD_ENTRY_BYTES
+        val worldSeq = if (hasSeqHeader) recvBuffer.int else udpLan.nextOutgoingSeq()
+        val hostTsMs = if (hasSeqHeader) recvBuffer.long else localNowMs
+        val headerSize = if (hasSeqHeader) LanProtocol.WORLD_STATE_HEADER_SEQ_BYTES else 4
+        val expectedBytes = headerSize + entryCount * WORLD_ENTRY_BYTES
         if (entryCount > PlayerState.MAX_PLAYERS || len < expectedBytes) return
+
+        // Descartar snapshots de mundo duplicados o fuera de orden
+        if (hasSeqHeader && !udpLan.acceptWorldSeq(worldSeq, hostTsMs, localNowMs)) {
+            return
+        }
 
         remainingRoundSeconds = remSec
         val myId = localPlayerId
         val prevHp = localHp
+        var activeMask = 0
 
         synchronized(stateLock) {
             for (i in 0 until PlayerState.MAX_PLAYERS) {
@@ -1174,6 +1286,7 @@ class NetworkManager(context: Context) {
                 if (id in 0 until PlayerState.MAX_PLAYERS) {
                     val p = players[id]
                     p.set(id, true, x, y, z, yaw, pitch, hp, fired, skinId, armModel)
+                    activeMask = activeMask or (1 shl id)
                     active++
                     if (id == myId) {
                         localHp = hp
@@ -1182,12 +1295,37 @@ class NetworkManager(context: Context) {
                             respawnX = x
                             respawnZ = z
                             respawnYaw = yaw
+                        } else if (hp > 0) {
+                            // Reconciliación suave si el host corrige la posición del cliente
+                            val dx = x - localX
+                            val dy = y - localY
+                            val dz = z - localZ
+                            val distSq = dx * dx + dy * dy + dz * dz
+                            if (distSq > RECONCILE_MIN_DIST_SQ) {
+                                udpLan.submitLocalCorrection(dx, dy, dz)
+                            }
                         }
+                    } else {
+                        udpLan.pushRemoteSnapshot(
+                            id = id,
+                            seq = worldSeq,
+                            timestampMs = hostTsMs,
+                            x = x,
+                            y = y,
+                            z = z,
+                            yaw = yaw,
+                            pitch = pitch,
+                            hp = hp,
+                            fired = fired,
+                            skinId = skinId,
+                            armModel = armModel
+                        )
                     }
                 }
             }
             connectedCount = active
         }
+        udpLan.markAllInactiveExceptSeen(activeMask)
     }
 
     private fun sendDiscoveryBeacon(sock: DatagramSocket) {
@@ -1252,6 +1390,7 @@ class NetworkManager(context: Context) {
             clientAddresses[i] = null
             clientPorts[i] = 0
         }
+        udpLan.reset()
     }
 
     private fun countActiveLocked(): Int {
@@ -1324,10 +1463,12 @@ class NetworkManager(context: Context) {
         const val PKT_JOIN_DENIED: Int = LanProtocol.MSG_JOIN_DENY
         const val PKT_AUTH_CHECK_REQ: Int = LanProtocol.MSG_AUTH_REQ
         const val PKT_AUTH_CHECK_RESP: Int = LanProtocol.MSG_AUTH_RESP
+        const val PKT_NET_PONG: Int = LanProtocol.MSG_NET_PONG
 
         const val DENY_WRONG_PASSWORD: Int = LanProtocol.DENY_WRONG_PASSWORD
         const val DENY_ROOM_FULL: Int = LanProtocol.DENY_ROOM_FULL
         const val SHA256_BYTES: Int = LanProtocol.SHA256_BYTES
+        private const val RECONCILE_MIN_DIST_SQ: Float = 1.44f // ~1.2 m mínimo para evitar rubberbanding por RTT normal a 20 Hz
 
         private val BEACON_PREFIX_BYTES: ByteArray = BEACON_PREFIX.toByteArray(Charsets.US_ASCII)
 

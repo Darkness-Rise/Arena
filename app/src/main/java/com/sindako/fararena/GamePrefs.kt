@@ -18,6 +18,8 @@ object GamePrefs {
     private const val KEY_SKIN_ARM_MODEL: String = "skin_arm_model"
     private const val KEY_SKIN_OVERLAY_ENABLED: String = "skin_overlay_enabled"
     private const val KEY_SKIN_LINEAR_FILTER: String = "skin_linear_filter"
+    private const val KEY_NET_DEBUG_OVERLAY: String = "net_debug_overlay"
+    private const val KEY_INTERP_DELAY_MS: String = "interp_delay_ms"
 
     // Intent extras passed from menus into MainActivity
     const val EXTRA_ROLE: String = "extra_role"
@@ -177,6 +179,31 @@ object GamePrefs {
 
     fun setLinearSkinFilter(context: Context, linear: Boolean) {
         prefs(context).edit().putBoolean(KEY_SKIN_LINEAR_FILTER, linear).apply()
+    }
+
+    fun isNetDebugOverlayEnabled(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_NET_DEBUG_OVERLAY, false)
+    }
+
+    fun setNetDebugOverlayEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_NET_DEBUG_OVERLAY, enabled).apply()
+    }
+
+    fun getInterpDelayMs(context: Context): Int {
+        val raw = prefs(context).getInt(KEY_INTERP_DELAY_MS, 100)
+        return when (raw) {
+            50, 100, 150 -> raw
+            else -> 100
+        }
+    }
+
+    fun setInterpDelayMs(context: Context, delayMs: Int) {
+        val clean = when {
+            delayMs <= 60 -> 50
+            delayMs >= 140 -> 150
+            else -> 100
+        }
+        prefs(context).edit().putInt(KEY_INTERP_DELAY_MS, clean).apply()
     }
 
     fun sanitizeRoomName(input: String): String {

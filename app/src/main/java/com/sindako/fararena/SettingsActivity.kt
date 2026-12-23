@@ -97,6 +97,27 @@ class SettingsActivity : Activity() {
             GamePrefs.setLinearSkinFilter(this, checkedId == R.id.rb_filter_linear)
         }
 
+        val interpGroup = findViewById<RadioGroup>(R.id.rg_interp_delay)
+        when (GamePrefs.getInterpDelayMs(this)) {
+            50 -> interpGroup.check(R.id.rb_interp_50)
+            150 -> interpGroup.check(R.id.rb_interp_150)
+            else -> interpGroup.check(R.id.rb_interp_100)
+        }
+        interpGroup.setOnCheckedChangeListener { _, checkedId ->
+            val ms = when (checkedId) {
+                R.id.rb_interp_50 -> 50
+                R.id.rb_interp_150 -> 150
+                else -> 100
+            }
+            GamePrefs.setInterpDelayMs(this, ms)
+        }
+
+        val netDebugCheck = findViewById<CheckBox>(R.id.cb_net_debug)
+        netDebugCheck.isChecked = GamePrefs.isNetDebugOverlayEnabled(this)
+        netDebugCheck.setOnCheckedChangeListener { _, isChecked ->
+            GamePrefs.setNetDebugOverlayEnabled(this, isChecked)
+        }
+
         findViewById<Button>(R.id.btn_settings_back).setOnClickListener {
             finish()
         }
