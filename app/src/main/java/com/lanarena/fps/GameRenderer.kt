@@ -8,11 +8,15 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-class GameRenderer : GLSurfaceView.Renderer {
+class GameRenderer(
+    private val networkManager: NetworkManager,
+    private val inputController: InputController
+) : GLSurfaceView.Renderer {
 
     private var programHandle: Int = 0
     private var mvpMatrixHandle: Int = 0
@@ -22,13 +26,13 @@ class GameRenderer : GLSurfaceView.Renderer {
     private var positionHandle: Int = 0
     private var normalHandle: Int = 0
 
-    // Pre-allocated VBO handles: [0] floor, [1] arena walls, [2] enemy cube
+    // Pre-allocated VBO handles: [0] floor, [1] arena walls, [2] player body cube
     private val vboIds: IntArray = IntArray(3)
 
-    // Pre-allocated geometry buffers (initialized once, never in onDrawFrame)
+    // Pre-allocated geometry buffers (initialized once, never inside onDrawFrame)
     private val floorBuffer: FloatBuffer
     private val wallsBuffer: FloatBuffer
-    private val cubeBuffer: FloatBuffer
+    private val playerCubeBuffer: FloatBuffer
 
     // Pre-allocated matrices reused every frame (zero allocation in onDrawFrame)
     private val projectionMatrix: FloatArray = FloatArray(16)
@@ -37,34 +41,37 @@ class GameRenderer : GLSurfaceView.Renderer {
     private val vpMatrix: FloatArray = FloatArray(16)
     private val mvpMatrix: FloatArray = FloatArray(16)
 
+    // Reusable scratch arrays for input and respawn handoff
+    private val inputScratch: FloatArray = FloatArray(4)
+    private val respawnScratch: FloatArray = FloatArray(3)
+
+    // Pre-allocated player snapshot roster (zero allocation per frame)
+    private val renderPlayers: Array<PlayerState> = Array(PlayerState.MAX_PLAYERS) { PlayerState() }
+    private val offlineTarget: PlayerState = PlayerState().apply {
+        set(1, true, 0f, 0f, -2.5f, 0f, 0f, PlayerState.MAX_HP, false)
+    }
+
     // Pre-normalized directional light vector
     private val lightDirX: Float
     private val lightDirY: Float
     private val lightDirZ: Float
 
-    // Thread-safe look deltas written from UI thread and consumed in GL thread
-    private val inputLock: Any = Any()
-    private var pendingYawDelta: Float = 0f
-    private var pendingPitchDelta: Float = 0f
-
-    // Reusable camera state primitives
-    private var cameraX: Float = 0f
-    private var cameraY: Float = 1.65f
-    private var cameraZ: Float = 7.2f
+    // Local FPS player & camera primitives
+    private var playerX: Float = 0f
+    private var playerZ: Float = 6.5f
     private var cameraYaw: Float = 0f
-    private var cameraPitch: Float = -0.06f
+    private var cameraPitch: Float = -0.04f
     private var lookDirX: Float = 0f
     private var lookDirY: Float = 0f
     private var lookDirZ: Float = -1f
 
-    // Reusable enemy state primitives
+    // Shooting & offline target state
     private var lastFrameNanos: Long = 0L
     private var deltaTime: Float = 0f
-    private var enemyPhase: Float = 0f
-    private var enemyX: Float = 0f
-    private var enemyY: Float = 0.85f
-    private var enemyZ: Float = -1.5f
-    private var enemyYawDeg: Float = 0f
+    private var fireCooldown: Float = 0f
+    private var localMuzzleFlash: Float = 0f
+    private var hitMarkerTimer: Float = 0f
+    private var offlineTargetPhase: Float = 0f
 
     init {
         val rawLx = 0.45f
@@ -77,14 +84,9 @@ class GameRenderer : GLSurfaceView.Renderer {
 
         floorBuffer = toFloatBuffer(createFloorVertices(ARENA_HALF_SIZE))
         wallsBuffer = toFloatBuffer(createArenaWallVertices(ARENA_HALF_SIZE, WALL_HEIGHT))
-        cubeBuffer = toFloatBuffer(createCubeVertices(ENEMY_HALF_SIZE))
-    }
-
-    fun addLookDelta(yawDelta: Float, pitchDelta: Float) {
-        synchronized(inputLock) {
-            pendingYawDelta += yawDelta
-            pendingPitchDelta += pitchDelta
-        }
+        playerCubeBuffer = toFloatBuffer(
+            createPlayerBoxVertices(PlayerState.HALF_WIDTH, PlayerState.HEIGHT)
+        )
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -107,7 +109,7 @@ class GameRenderer : GLSurfaceView.Renderer {
         GLES20.glGenBuffers(3, vboIds, 0)
         uploadStaticVbo(vboIds[0], floorBuffer)
         uploadStaticVbo(vboIds[1], wallsBuffer)
-        uploadStaticVbo(vboIds[2], cubeBuffer)
+        uploadStaticVbo(vboIds[2], playerCubeBuffer)
 
         lastFrameNanos = 0L
     }
@@ -118,7 +120,7 @@ class GameRenderer : GLSurfaceView.Renderer {
         GLES20.glViewport(0, 0, safeWidth, safeHeight)
 
         val ratio = safeWidth.toFloat() / safeHeight.toFloat()
-        Matrix.perspectiveM(projectionMatrix, 0, 68f, ratio, 0.15f, 80f)
+        Matrix.perspectiveM(projectionMatrix, 0, 70f, ratio, 0.15f, 80f)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -133,42 +135,117 @@ class GameRenderer : GLSurfaceView.Renderer {
         }
         lastFrameNanos = nowNanos
 
-        var dyaw = 0f
-        var dpitch = 0f
-        synchronized(inputLock) {
-            dyaw = pendingYawDelta
-            dpitch = pendingPitchDelta
-            pendingYawDelta = 0f
-            pendingPitchDelta = 0f
+        if (fireCooldown > 0f) fireCooldown -= deltaTime
+        if (localMuzzleFlash > 0f) localMuzzleFlash -= deltaTime
+        if (hitMarkerTimer > 0f) hitMarkerTimer -= deltaTime
+
+        // Apply respawn coordinates from NetworkManager if any
+        if (networkManager.consumePendingRespawn(respawnScratch)) {
+            playerX = respawnScratch[0]
+            playerZ = respawnScratch[1]
+            cameraYaw = respawnScratch[2]
+            cameraPitch = -0.04f
         }
 
-        cameraYaw += dyaw
-        cameraPitch -= dpitch
+        // Pull joystick, look deltas, and fire event (zero allocations)
+        val wantFire = inputController.consumeInputs(inputScratch)
+        val moveX = inputScratch[0]
+        val moveY = inputScratch[1]
+        cameraYaw += inputScratch[2]
+        cameraPitch -= inputScratch[3]
         if (cameraPitch > MAX_PITCH_RAD) cameraPitch = MAX_PITCH_RAD
         if (cameraPitch < MIN_PITCH_RAD) cameraPitch = MIN_PITCH_RAD
 
-        enemyPhase += deltaTime * ENEMY_SPEED
-        if (enemyPhase > TWO_PI) {
-            enemyPhase -= TWO_PI
-        }
-        val phaseDouble = enemyPhase.toDouble()
-        enemyX = 5.2f * sin(phaseDouble).toFloat()
-        enemyZ = -1.6f + 2.4f * sin(phaseDouble * 2.0).toFloat()
-        enemyY = 0.85f + 0.18f * sin(phaseDouble * 3.0).toFloat()
-        enemyYawDeg = enemyPhase * RAD_TO_DEG
-
+        val sinYaw = sin(cameraYaw.toDouble()).toFloat()
+        val cosYaw = cos(cameraYaw.toDouble()).toFloat()
         val cosPitch = cos(cameraPitch.toDouble()).toFloat()
-        lookDirX = sin(cameraYaw.toDouble()).toFloat() * cosPitch
+        lookDirX = sinYaw * cosPitch
         lookDirY = sin(cameraPitch.toDouble()).toFloat()
-        lookDirZ = -cos(cameraYaw.toDouble()).toFloat() * cosPitch
+        lookDirZ = -cosYaw * cosPitch
 
+        // Move local player horizontally (WASD joystick) while alive
+        if (networkManager.localHp > 0) {
+            val fwdX = sinYaw
+            val fwdZ = -cosYaw
+            val rightX = cosYaw
+            val rightZ = sinYaw
+
+            var wishX = fwdX * moveY + rightX * moveX
+            var wishZ = fwdZ * moveY + rightZ * moveX
+            val wishLenSq = wishX * wishX + wishZ * wishZ
+            if (wishLenSq > 1.0f) {
+                val inv = 1.0f / sqrt(wishLenSq)
+                wishX *= inv
+                wishZ *= inv
+            }
+
+            playerX += wishX * PLAYER_MOVE_SPEED * deltaTime
+            playerZ += wishZ * PLAYER_MOVE_SPEED * deltaTime
+
+            val limit = ARENA_HALF_SIZE - PLAYER_WALL_MARGIN
+            if (playerX > limit) playerX = limit
+            if (playerX < -limit) playerX = -limit
+            if (playerZ > limit) playerZ = limit
+            if (playerZ < -limit) playerZ = -limit
+        }
+
+        // Copy remote player states from NetworkManager
+        val isOffline = networkManager.role == NetworkManager.Role.OFFLINE
+        val localId = networkManager.localPlayerId
+        if (isOffline) {
+            updateOfflineTarget(deltaTime)
+        } else {
+            networkManager.snapshotPlayers(renderPlayers)
+        }
+
+        // Raycast shooting against player AABBs
+        val eyeY = PlayerState.EYE_HEIGHT
+        if (wantFire && fireCooldown <= 0f && networkManager.localHp > 0) {
+            fireCooldown = FIRE_COOLDOWN_SEC
+            localMuzzleFlash = 0.08f
+            val hitId = performShotRaycast(
+                playerX, eyeY, playerZ,
+                lookDirX, lookDirY, lookDirZ,
+                isOffline, localId
+            )
+            if (hitId != NetworkManager.NO_TARGET) {
+                hitMarkerTimer = 0.14f
+            }
+            if (isOffline) {
+                if (hitId == offlineTarget.id) {
+                    val nextHp = offlineTarget.hp - PlayerState.DAMAGE_PER_SHOT
+                    if (nextHp <= 0) {
+                        offlineTarget.hp = 0
+                        offlineTarget.respawnTimer = PlayerState.RESPAWN_SECONDS
+                    } else {
+                        offlineTarget.hp = nextHp
+                    }
+                }
+            } else {
+                networkManager.recordLocalShot(hitId)
+            }
+        }
+
+        // Sync local player state to NetworkManager (read at 20 Hz by UDP threads)
+        networkManager.updateLocalState(playerX, 0f, playerZ, cameraYaw, cameraPitch)
+
+        // Update camera matrices
         Matrix.setLookAtM(
             viewMatrix, 0,
-            cameraX, cameraY, cameraZ,
-            cameraX + lookDirX, cameraY + lookDirY, cameraZ + lookDirZ,
+            playerX, eyeY, playerZ,
+            playerX + lookDirX, eyeY + lookDirY, playerZ + lookDirZ,
             0f, 1f, 0f
         )
         Matrix.multiplyMM(vpMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
+
+        // Subtle sky flash on shot / hit confirmation
+        if (localMuzzleFlash > 0f) {
+            GLES20.glClearColor(0.20f, 0.21f, 0.24f, 1.0f)
+        } else if (networkManager.localHp <= 0) {
+            GLES20.glClearColor(0.28f, 0.10f, 0.10f, 1.0f)
+        } else {
+            GLES20.glClearColor(0.12f, 0.16f, 0.22f, 1.0f)
+        }
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         GLES20.glUseProgram(programHandle)
@@ -176,7 +253,7 @@ class GameRenderer : GLSurfaceView.Renderer {
         GLES20.glEnableVertexAttribArray(positionHandle)
         GLES20.glEnableVertexAttribArray(normalHandle)
 
-        // Floor and arena walls share identity world matrix
+        // Floor and 4 arena walls
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
         GLES20.glUniformMatrix4fv(modelMatrixHandle, 1, false, modelMatrix, 0)
@@ -194,21 +271,175 @@ class GameRenderer : GLSurfaceView.Renderer {
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 12, 6)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 18, 6)
 
-        // Moving enemy cube
-        Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.translateM(modelMatrix, 0, enemyX, enemyY, enemyZ)
-        Matrix.rotateM(modelMatrix, 0, enemyYawDeg, 0f, 1f, 0f)
-        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(modelMatrixHandle, 1, false, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(mvpMatrixHandle, 1, false, mvpMatrix, 0)
-
+        // Render players / targets using shared player box VBO
         bindVboAttributes(vboIds[2])
-        GLES20.glUniform3f(colorHandle, 0.86f, 0.22f, 0.20f)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, CUBE_VERTEX_COUNT)
+        if (isOffline) {
+            drawPlayerCube(offlineTarget, hitMarkerTimer > 0f)
+        } else {
+            for (i in 0 until PlayerState.MAX_PLAYERS) {
+                val p = renderPlayers[i]
+                if (!p.active || p.id == localId) continue
+                drawPlayerCube(p, false)
+            }
+        }
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         GLES20.glDisableVertexAttribArray(normalHandle)
         GLES20.glDisableVertexAttribArray(positionHandle)
+    }
+
+    private fun updateOfflineTarget(dt: Float) {
+        if (offlineTarget.hp <= 0) {
+            offlineTarget.respawnTimer -= dt
+            if (offlineTarget.respawnTimer <= 0f) {
+                offlineTarget.hp = PlayerState.MAX_HP
+                offlineTarget.respawnTimer = 0f
+            }
+            return
+        }
+        offlineTargetPhase += dt * 1.0f
+        if (offlineTargetPhase > TWO_PI) {
+            offlineTargetPhase -= TWO_PI
+        }
+        val pd = offlineTargetPhase.toDouble()
+        offlineTarget.x = 4.8f * sin(pd).toFloat()
+        offlineTarget.z = -2.2f + 2.0f * sin(pd * 2.0).toFloat()
+        offlineTarget.y = 0f
+        offlineTarget.yaw = offlineTargetPhase
+    }
+
+    private fun performShotRaycast(
+        ox: Float,
+        oy: Float,
+        oz: Float,
+        dx: Float,
+        dy: Float,
+        dz: Float,
+        isOffline: Boolean,
+        localId: Int
+    ): Int {
+        var bestId = NetworkManager.NO_TARGET
+        var bestDist = MAX_RAY_DIST
+
+        if (isOffline) {
+            if (offlineTarget.hp > 0) {
+                val d = rayIntersectsAabb(
+                    ox, oy, oz, dx, dy, dz,
+                    offlineTarget.x - PlayerState.HALF_WIDTH,
+                    offlineTarget.x + PlayerState.HALF_WIDTH,
+                    offlineTarget.y,
+                    offlineTarget.y + PlayerState.HEIGHT,
+                    offlineTarget.z - PlayerState.HALF_WIDTH,
+                    offlineTarget.z + PlayerState.HALF_WIDTH
+                )
+                if (d >= 0f && d < bestDist) {
+                    bestId = offlineTarget.id
+                }
+            }
+            return bestId
+        }
+
+        for (i in 0 until PlayerState.MAX_PLAYERS) {
+            val p = renderPlayers[i]
+            if (!p.active || p.id == localId || p.hp <= 0) continue
+            val d = rayIntersectsAabb(
+                ox, oy, oz, dx, dy, dz,
+                p.x - PlayerState.HALF_WIDTH,
+                p.x + PlayerState.HALF_WIDTH,
+                p.y,
+                p.y + PlayerState.HEIGHT,
+                p.z - PlayerState.HALF_WIDTH,
+                p.z + PlayerState.HALF_WIDTH
+            )
+            if (d >= 0f && d < bestDist) {
+                bestDist = d
+                bestId = p.id
+            }
+        }
+        return bestId
+    }
+
+    private fun rayIntersectsAabb(
+        ox: Float, oy: Float, oz: Float,
+        dx: Float, dy: Float, dz: Float,
+        minX: Float, maxX: Float,
+        minY: Float, maxY: Float,
+        minZ: Float, maxZ: Float
+    ): Float {
+        var tMin = 0.0f
+        var tMax = MAX_RAY_DIST
+
+        if (abs(dx) < 1e-6f) {
+            if (ox < minX || ox > maxX) return -1f
+        } else {
+            val invD = 1.0f / dx
+            var t1 = (minX - ox) * invD
+            var t2 = (maxX - ox) * invD
+            if (t1 > t2) {
+                val tmp = t1
+                t1 = t2
+                t2 = tmp
+            }
+            if (t1 > tMin) tMin = t1
+            if (t2 < tMax) tMax = t2
+            if (tMin > tMax) return -1f
+        }
+
+        if (abs(dy) < 1e-6f) {
+            if (oy < minY || oy > maxY) return -1f
+        } else {
+            val invD = 1.0f / dy
+            var t1 = (minY - oy) * invD
+            var t2 = (maxY - oy) * invD
+            if (t1 > t2) {
+                val tmp = t1
+                t1 = t2
+                t2 = tmp
+            }
+            if (t1 > tMin) tMin = t1
+            if (t2 < tMax) tMax = t2
+            if (tMin > tMax) return -1f
+        }
+
+        if (abs(dz) < 1e-6f) {
+            if (oz < minZ || oz > maxZ) return -1f
+        } else {
+            val invD = 1.0f / dz
+            var t1 = (minZ - oz) * invD
+            var t2 = (maxZ - oz) * invD
+            if (t1 > t2) {
+                val tmp = t1
+                t1 = t2
+                t2 = tmp
+            }
+            if (t1 > tMin) tMin = t1
+            if (t2 < tMax) tMax = t2
+            if (tMin > tMax) return -1f
+        }
+
+        return if (tMin >= 0f) tMin else -1f
+    }
+
+    private fun drawPlayerCube(p: PlayerState, highlightHit: Boolean) {
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, p.x, p.y, p.z)
+        Matrix.rotateM(modelMatrix, 0, -p.yaw * RAD_TO_DEG, 0f, 1f, 0f)
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+        GLES20.glUniformMatrix4fv(modelMatrixHandle, 1, false, modelMatrix, 0)
+        GLES20.glUniformMatrix4fv(mvpMatrixHandle, 1, false, mvpMatrix, 0)
+
+        if (p.hp <= 0) {
+            GLES20.glUniform3f(colorHandle, 0.34f, 0.36f, 0.40f)
+        } else if (highlightHit) {
+            GLES20.glUniform3f(colorHandle, 1.0f, 0.96f, 0.72f)
+        } else if (p.fired) {
+            GLES20.glUniform3f(colorHandle, 1.0f, 0.72f, 0.16f)
+        } else {
+            val hpFrac = p.hp * 0.01f
+            GLES20.glUniform3f(colorHandle, 0.50f + 0.38f * hpFrac, 0.20f, 0.18f)
+        }
+
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, CUBE_VERTEX_COUNT)
     }
 
     private fun bindVboAttributes(vboId: Int) {
@@ -345,55 +576,55 @@ class GameRenderer : GLSurfaceView.Renderer {
         )
     }
 
-    private fun createCubeVertices(c: Float): FloatArray {
+    private fun createPlayerBoxVertices(hw: Float, h: Float): FloatArray {
         return floatArrayOf(
             // Cara frontal (+Z)
-            -c, -c, c, 0f, 0f, 1f,
-            c, -c, c, 0f, 0f, 1f,
-            c, c, c, 0f, 0f, 1f,
-            -c, -c, c, 0f, 0f, 1f,
-            c, c, c, 0f, 0f, 1f,
-            -c, c, c, 0f, 0f, 1f,
+            -hw, 0f, hw, 0f, 0f, 1f,
+            hw, 0f, hw, 0f, 0f, 1f,
+            hw, h, hw, 0f, 0f, 1f,
+            -hw, 0f, hw, 0f, 0f, 1f,
+            hw, h, hw, 0f, 0f, 1f,
+            -hw, h, hw, 0f, 0f, 1f,
 
             // Cara trasera (-Z)
-            c, -c, -c, 0f, 0f, -1f,
-            -c, -c, -c, 0f, 0f, -1f,
-            -c, c, -c, 0f, 0f, -1f,
-            c, -c, -c, 0f, 0f, -1f,
-            -c, c, -c, 0f, 0f, -1f,
-            c, c, -c, 0f, 0f, -1f,
+            hw, 0f, -hw, 0f, 0f, -1f,
+            -hw, 0f, -hw, 0f, 0f, -1f,
+            -hw, h, -hw, 0f, 0f, -1f,
+            hw, 0f, -hw, 0f, 0f, -1f,
+            -hw, h, -hw, 0f, 0f, -1f,
+            hw, h, -hw, 0f, 0f, -1f,
 
             // Cara izquierda (-X)
-            -c, -c, -c, -1f, 0f, 0f,
-            -c, -c, c, -1f, 0f, 0f,
-            -c, c, c, -1f, 0f, 0f,
-            -c, -c, -c, -1f, 0f, 0f,
-            -c, c, c, -1f, 0f, 0f,
-            -c, c, -c, -1f, 0f, 0f,
+            -hw, 0f, -hw, -1f, 0f, 0f,
+            -hw, 0f, hw, -1f, 0f, 0f,
+            -hw, h, hw, -1f, 0f, 0f,
+            -hw, 0f, -hw, -1f, 0f, 0f,
+            -hw, h, hw, -1f, 0f, 0f,
+            -hw, h, -hw, -1f, 0f, 0f,
 
             // Cara derecha (+X)
-            c, -c, c, 1f, 0f, 0f,
-            c, -c, -c, 1f, 0f, 0f,
-            c, c, -c, 1f, 0f, 0f,
-            c, -c, c, 1f, 0f, 0f,
-            c, c, -c, 1f, 0f, 0f,
-            c, c, c, 1f, 0f, 0f,
+            hw, 0f, hw, 1f, 0f, 0f,
+            hw, 0f, -hw, 1f, 0f, 0f,
+            hw, h, -hw, 1f, 0f, 0f,
+            hw, 0f, hw, 1f, 0f, 0f,
+            hw, h, -hw, 1f, 0f, 0f,
+            hw, h, hw, 1f, 0f, 0f,
 
             // Cara superior (+Y)
-            -c, c, c, 0f, 1f, 0f,
-            c, c, c, 0f, 1f, 0f,
-            c, c, -c, 0f, 1f, 0f,
-            -c, c, c, 0f, 1f, 0f,
-            c, c, -c, 0f, 1f, 0f,
-            -c, c, -c, 0f, 1f, 0f,
+            -hw, h, hw, 0f, 1f, 0f,
+            hw, h, hw, 0f, 1f, 0f,
+            hw, h, -hw, 0f, 1f, 0f,
+            -hw, h, hw, 0f, 1f, 0f,
+            hw, h, -hw, 0f, 1f, 0f,
+            -hw, h, -hw, 0f, 1f, 0f,
 
             // Cara inferior (-Y)
-            -c, -c, -c, 0f, -1f, 0f,
-            c, -c, -c, 0f, -1f, 0f,
-            c, -c, c, 0f, -1f, 0f,
-            -c, -c, -c, 0f, -1f, 0f,
-            c, -c, c, 0f, -1f, 0f,
-            -c, -c, c, 0f, -1f, 0f
+            -hw, 0f, -hw, 0f, -1f, 0f,
+            hw, 0f, -hw, 0f, -1f, 0f,
+            hw, 0f, hw, 0f, -1f, 0f,
+            -hw, 0f, -hw, 0f, -1f, 0f,
+            hw, 0f, hw, 0f, -1f, 0f,
+            -hw, 0f, hw, 0f, -1f, 0f
         )
     }
 
@@ -405,15 +636,17 @@ class GameRenderer : GLSurfaceView.Renderer {
 
         const val ARENA_HALF_SIZE: Float = 10.0f
         const val WALL_HEIGHT: Float = 3.5f
-        const val ENEMY_HALF_SIZE: Float = 0.6f
+        const val PLAYER_WALL_MARGIN: Float = 0.7f
+        const val PLAYER_MOVE_SPEED: Float = 5.5f
 
         const val FLOOR_VERTEX_COUNT: Int = 6
         const val CUBE_VERTEX_COUNT: Int = 36
 
-        const val ENEMY_SPEED: Float = 1.05f
         const val MAX_DELTA_TIME: Float = 0.05f
-        const val MIN_PITCH_RAD: Float = -0.85f
-        const val MAX_PITCH_RAD: Float = 0.85f
+        const val FIRE_COOLDOWN_SEC: Float = 0.22f
+        const val MAX_RAY_DIST: Float = 40.0f
+        const val MIN_PITCH_RAD: Float = -1.15f
+        const val MAX_PITCH_RAD: Float = 1.15f
         const val TWO_PI: Float = 6.2831855f
         const val RAD_TO_DEG: Float = 57.29578f
 

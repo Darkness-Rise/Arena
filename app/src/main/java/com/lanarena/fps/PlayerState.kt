@@ -1,0 +1,83 @@
+package com.lanarena.fps
+
+class PlayerState {
+    var id: Int = -1
+    var active: Boolean = false
+
+    // Foot position on arena floor (camera eye is at y + EYE_HEIGHT)
+    var x: Float = 0f
+    var y: Float = 0f
+    var z: Float = 0f
+
+    var yaw: Float = 0f
+    var pitch: Float = 0f
+    var hp: Int = MAX_HP
+    var fired: Boolean = false
+
+    var lastSeenMs: Long = 0L
+    var firedUntilMs: Long = 0L
+    var respawnTimer: Float = 0f
+
+    fun reset() {
+        id = -1
+        active = false
+        x = 0f
+        y = 0f
+        z = 0f
+        yaw = 0f
+        pitch = 0f
+        hp = MAX_HP
+        fired = false
+        lastSeenMs = 0L
+        firedUntilMs = 0L
+        respawnTimer = 0f
+    }
+
+    fun set(
+        id: Int,
+        active: Boolean,
+        x: Float,
+        y: Float,
+        z: Float,
+        yaw: Float,
+        pitch: Float,
+        hp: Int,
+        fired: Boolean
+    ) {
+        this.id = id
+        this.active = active
+        this.x = x
+        this.y = y
+        this.z = z
+        this.yaw = yaw
+        this.pitch = pitch
+        this.hp = hp
+        this.fired = fired
+    }
+
+    fun copyFrom(other: PlayerState) {
+        id = other.id
+        active = other.active
+        x = other.x
+        y = other.y
+        z = other.z
+        yaw = other.yaw
+        pitch = other.pitch
+        hp = other.hp
+        fired = other.fired
+        lastSeenMs = other.lastSeenMs
+        firedUntilMs = other.firedUntilMs
+        respawnTimer = other.respawnTimer
+    }
+
+    companion object {
+        const val MAX_PLAYERS: Int = 8
+        const val MAX_HP: Int = 100
+        const val DAMAGE_PER_SHOT: Int = 25
+        const val RESPAWN_SECONDS: Float = 1.5f
+
+        const val EYE_HEIGHT: Float = 1.65f
+        const val HALF_WIDTH: Float = 0.45f
+        const val HEIGHT: Float = 1.85f
+    }
+}
