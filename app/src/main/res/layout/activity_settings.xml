@@ -147,5 +147,55 @@
                 android:textSize="14sp" />
         </RadioGroup>
 
+        <CheckBox
+            android:id="@+id/cb_skin_overlay"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Capa exterior de skin (casco / chaqueta)"
+            android:textColor="#F2F4F8"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Desactívala en equipos de gama baja para ahorrar relleno de píxeles."
+            android:textColor="#9CA8C2"
+            android:textSize="11sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Filtro de textura de skins"
+            android:textColor="#9CA8C2"
+            android:textSize="12sp" />
+
+        <RadioGroup
+            android:id="@+id/rg_skin_filter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/rb_filter_nearest"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginRight="18dp"
+                android:text="Nítido (GL_NEAREST)"
+                android:textColor="#F2F4F8"
+                android:textSize="14sp" />
+
+            <RadioButton
+                android:id="@+id/rb_filter_linear"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Suavizado (GL_LINEAR)"
+                android:textColor="#F2F4F8"
+                android:textSize="14sp" />
+        </RadioGroup>
+
     </LinearLayout>
 </ScrollView>

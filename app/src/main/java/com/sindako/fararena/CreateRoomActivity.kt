@@ -49,6 +49,7 @@ class CreateRoomActivity : Activity() {
             val hasPassword = rawPassword.isNotEmpty()
             val passwordHash = if (hasPassword) GamePrefs.sha256Hex(rawPassword) else ""
 
+            val snapshot = LoadoutPrefs.LoadoutSnapshot.fromIntent(this@CreateRoomActivity.intent, this@CreateRoomActivity)
             val intent = Intent(this, MainActivity::class.java).apply {
                 putExtra(GamePrefs.EXTRA_ROLE, NetworkManager.Role.HOST.name)
                 putExtra(GamePrefs.EXTRA_IS_HOST, true)
@@ -57,9 +58,10 @@ class CreateRoomActivity : Activity() {
                 putExtra(GamePrefs.EXTRA_ROUND_MINUTES, roundMinutes)
                 putExtra(GamePrefs.EXTRA_HAS_PASSWORD, hasPassword)
                 putExtra(GamePrefs.EXTRA_PASSWORD_HASH, passwordHash)
-                putExtra(GamePrefs.EXTRA_WEAPON_ID, GamePrefs.getWeaponId(this@CreateRoomActivity))
-                putExtra(GamePrefs.EXTRA_SKIN_ID, GamePrefs.getSkinId(this@CreateRoomActivity))
+                putExtra(GamePrefs.EXTRA_CUSTOM_SKIN_PATH, snapshot.resolveCustomSkinPath(this@CreateRoomActivity))
+                putExtra(GamePrefs.EXTRA_LINEAR_FILTER, GamePrefs.isLinearSkinFilter(this@CreateRoomActivity))
             }
+            snapshot.writeToIntent(intent)
             startActivity(intent)
         }
 

@@ -18,21 +18,26 @@ class PlayModeActivity : Activity() {
 
         setContentView(R.layout.activity_play_mode)
 
+        val snapshot = LoadoutPrefs.LoadoutSnapshot.fromIntent(intent, this)
+
         findViewById<Button>(R.id.btn_mode_create).setOnClickListener {
-            startActivity(Intent(this, CreateRoomActivity::class.java))
+            val next = Intent(this, CreateRoomActivity::class.java)
+            snapshot.writeToIntent(next)
+            startActivity(next)
         }
         findViewById<Button>(R.id.btn_mode_join).setOnClickListener {
-            startActivity(Intent(this, JoinRoomActivity::class.java))
+            val next = Intent(this, JoinRoomActivity::class.java)
+            snapshot.writeToIntent(next)
+            startActivity(next)
         }
         findViewById<Button>(R.id.btn_mode_offline).setOnClickListener {
-            val intent = Intent(this, MainActivity::class.java).apply {
+            val next = Intent(this, MainActivity::class.java).apply {
                 putExtra(GamePrefs.EXTRA_ROLE, NetworkManager.Role.OFFLINE.name)
                 putExtra(GamePrefs.EXTRA_IS_HOST, false)
                 putExtra(GamePrefs.EXTRA_ROUND_MINUTES, GamePrefs.DEFAULT_ROUND_MINUTES)
-                putExtra(GamePrefs.EXTRA_WEAPON_ID, GamePrefs.getWeaponId(this@PlayModeActivity))
-                putExtra(GamePrefs.EXTRA_SKIN_ID, GamePrefs.getSkinId(this@PlayModeActivity))
             }
-            startActivity(intent)
+            snapshot.writeToIntent(next)
+            startActivity(next)
         }
         findViewById<Button>(R.id.btn_mode_back).setOnClickListener {
             finish()

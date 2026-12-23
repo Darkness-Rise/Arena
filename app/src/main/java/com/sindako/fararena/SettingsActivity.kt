@@ -6,6 +6,7 @@ import android.view.View
 import android.view.Window
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.TextView
@@ -78,6 +79,22 @@ class SettingsActivity : Activity() {
         fpsGroup.setOnCheckedChangeListener { _, checkedId ->
             val fps = if (checkedId == R.id.rb_fps_30) 30 else 60
             GamePrefs.setTargetFps(this, fps)
+        }
+
+        val overlayCheck = findViewById<CheckBox>(R.id.cb_skin_overlay)
+        overlayCheck.isChecked = LoadoutPrefs.isOverlayEnabled(this)
+        overlayCheck.setOnCheckedChangeListener { _, isChecked ->
+            LoadoutPrefs.setOverlayEnabled(this, isChecked)
+        }
+
+        val filterGroup = findViewById<RadioGroup>(R.id.rg_skin_filter)
+        if (GamePrefs.isLinearSkinFilter(this)) {
+            filterGroup.check(R.id.rb_filter_linear)
+        } else {
+            filterGroup.check(R.id.rb_filter_nearest)
+        }
+        filterGroup.setOnCheckedChangeListener { _, checkedId ->
+            GamePrefs.setLinearSkinFilter(this, checkedId == R.id.rb_filter_linear)
         }
 
         findViewById<Button>(R.id.btn_settings_back).setOnClickListener {

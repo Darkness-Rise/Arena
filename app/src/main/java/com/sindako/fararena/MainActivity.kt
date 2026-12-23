@@ -68,18 +68,33 @@ class MainActivity : Activity() {
         }
         val passwordHash = intent.getStringExtra(GamePrefs.EXTRA_PASSWORD_HASH) ?: ""
 
-        val rawWeaponId = if (intent.hasExtra(GamePrefs.EXTRA_WEAPON_ID)) {
-            intent.getIntExtra(GamePrefs.EXTRA_WEAPON_ID, GamePrefs.getWeaponId(this))
+        val snapshot = LoadoutPrefs.LoadoutSnapshot.fromIntent(intent, this)
+        val rawWeaponId = if (intent.hasExtra(LoadoutPrefs.EXTRA_LOADOUT_WEAPON_ID)) {
+            snapshot.weaponIndex
+        } else if (intent.hasExtra(GamePrefs.EXTRA_WEAPON_ID)) {
+            intent.getIntExtra(GamePrefs.EXTRA_WEAPON_ID, snapshot.weaponIndex)
         } else {
-            intent.getIntExtra("weaponId", GamePrefs.getWeaponId(this))
+            intent.getIntExtra("weaponId", snapshot.weaponIndex)
         }
-        val rawSkinId = if (intent.hasExtra(GamePrefs.EXTRA_SKIN_ID)) {
-            intent.getIntExtra(GamePrefs.EXTRA_SKIN_ID, GamePrefs.getSkinId(this))
+        val rawSkinId = if (intent.hasExtra(LoadoutPrefs.EXTRA_LOADOUT_SKIN_ID)) {
+            snapshot.presetSkinIndex
+        } else if (intent.hasExtra(GamePrefs.EXTRA_SKIN_ID)) {
+            intent.getIntExtra(GamePrefs.EXTRA_SKIN_ID, snapshot.presetSkinIndex)
         } else {
-            intent.getIntExtra("skinId", GamePrefs.getSkinId(this))
+            intent.getIntExtra("skinId", snapshot.presetSkinIndex)
         }
         val weaponId = rawWeaponId.coerceIn(0, GamePrefs.WEAPON_NAMES.size - 1)
         val skinId = rawSkinId.coerceIn(0, GamePrefs.SKIN_NAMES.size - 1)
+        val customSkinPath = intent.getStringExtra(GamePrefs.EXTRA_CUSTOM_SKIN_PATH)
+            ?.takeIf { it.isNotEmpty() }
+            ?: snapshot.resolveCustomSkinPath(this)
+        val armModel = snapshot.armModelCode
+        val overlayEnabled = snapshot.overlayEnabled
+        val linearFilter = if (intent.hasExtra(GamePrefs.EXTRA_LINEAR_FILTER)) {
+            intent.getBooleanExtra(GamePrefs.EXTRA_LINEAR_FILTER, GamePrefs.isLinearSkinFilter(this))
+        } else {
+            GamePrefs.isLinearSkinFilter(this)
+        }
         val weaponDamage = GamePrefs.WEAPON_DAMAGES[weaponId]
         val sensitivity = GamePrefs.getSensitivityRadians(this)
         val quality = GamePrefs.getQuality(this)
@@ -87,6 +102,7 @@ class MainActivity : Activity() {
         currentWeaponId = weaponId
         deniedShown = false
 
+        networkManager.setLocalLoadout(snapshot)
         when (role) {
             NetworkManager.Role.HOST -> networkManager.startHost(
                 name = roomName,
@@ -114,7 +130,16 @@ class MainActivity : Activity() {
             setLookSensitivity(sensitivity)
         }
         val renderer = GameRenderer(networkManager, inputController).apply {
-            configure(weaponId, skinId, quality, targetFps)
+            configure(
+                weaponId = weaponId,
+                skinId = skinId,
+                quality = quality,
+                targetFps = targetFps,
+                customSkinPath = customSkinPath,
+                armModelCode = armModel,
+                overlayEnabled = overlayEnabled,
+                linearSkinFilter = linearFilter
+            )
         }
         val glView = GameSurfaceView(this, renderer)
         gameSurfaceView = glView
@@ -215,8 +240,33 @@ class MainActivity : Activity() {
                 leftMargin = dpToPx(8f)
             }
         )
+        val camToggleBtn = Button(this).apply {
+            text = "1P"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setBackgroundColor(Color.argb(190, 45, 43, 140))
+            val padH = dpToPx(10f)
+            val padV = dpToPx(6f)
+            setPadding(padH, padV, padH, padV)
+            setOnClickListener {
+                val next = !renderer.isThirdPersonView()
+                renderer.setThirdPersonView(next)
+                text = if (next) "3P" else "1P"
+            }
+        }
+
         topBar.addView(
             statusBadge,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                leftMargin = dpToPx(8f)
+            }
+        )
+        topBar.addView(
+            camToggleBtn,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT

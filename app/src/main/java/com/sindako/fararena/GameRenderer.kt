@@ -3,6 +3,9 @@ package com.sindako.fararena
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import com.sindako.fararena.render.MinecraftSkinMapper.ArmModel
+import com.sindako.fararena.render.PlayerAnimator
+import com.sindako.fararena.render.PlayerRig
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -18,76 +21,137 @@ class GameRenderer(
     private val inputController: InputController
 ) : GLSurfaceView.Renderer {
 
-    private var programHandle: Int = 0
-    private var mvpMatrixHandle: Int = 0
-    private var modelMatrixHandle: Int = 0
-    private var colorHandle: Int = 0
-    private var lightDirHandle: Int = 0
-    private var positionHandle: Int = 0
-    private var normalHandle: Int = 0
+    // Shader sólido para escenario (suelo, paredes, sombras, arma)
+    private var solidProgramHandle: Int = 0
+    private var solidMvpHandle: Int = 0
+    private var solidModelHandle: Int = 0
+    private var solidColorHandle: Int = 0
+    private var solidAlphaHandle: Int = 0
+    private var solidLightDirHandle: Int = 0
+    private var solidPosHandle: Int = 0
+    private var solidNormalHandle: Int = 0
 
-    // Pre-allocated VBO handles: [0] floor, [1] arena walls, [2] player body cube
-    private val vboIds: IntArray = IntArray(3)
+    // Shader texturizado para modelos Minecraft (64x64 / 128x128 + alpha discard para overlay)
+    private var rigProgramHandle: Int = 0
+    private var rigMvpHandle: Int = 0
+    private var rigModelHandle: Int = 0
+    private var rigLightDirHandle: Int = 0
+    private var rigTextureHandle: Int = 0
+    private var rigTintHandle: Int = 0
+    private var rigPosHandle: Int = 0
+    private var rigNormalHandle: Int = 0
+    private var rigTexCoordHandle: Int = 0
 
-    // Pre-allocated geometry buffers (initialized once, never inside onDrawFrame)
+    // VBOs estáticos: [0] floor, [1] walls, [2] weapon, [3] contact shadow disc
+    private val vboIds: IntArray = IntArray(4)
+
+    // Geometría preasignada fuera de onDrawFrame
     private val floorBuffer: FloatBuffer
     private val wallsBuffer: FloatBuffer
-    private val playerCubeBuffer: FloatBuffer
+    private val weaponBuffer: FloatBuffer
+    private val shadowBuffer: FloatBuffer
 
-    // Pre-allocated matrices reused every frame (zero allocation in onDrawFrame)
+    // Rig articulado tipo Minecraft y animadores preasignados
+    private val playerRig: PlayerRig = PlayerRig()
+    private val localAnimator: PlayerAnimator = PlayerAnimator()
+    private val offlineAnimator: PlayerAnimator = PlayerAnimator()
+    private val remoteAnimators: Array<PlayerAnimator> =
+        Array(PlayerState.MAX_PLAYERS) { PlayerAnimator() }
+
+    // Texturas cacheadas en GPU (cargadas solo en onSurfaceCreated)
+    private val builtInSkinTexIds: IntArray = IntArray(GamePrefs.SKIN_NAMES.size)
+    private var localCustomSkinTexId: Int = 0
+
+    // Matrices preasignadas reutilizadas cada frame (cero allocations en onDrawFrame)
     private val projectionMatrix: FloatArray = FloatArray(16)
     private val viewMatrix: FloatArray = FloatArray(16)
     private val modelMatrix: FloatArray = FloatArray(16)
     private val vpMatrix: FloatArray = FloatArray(16)
     private val mvpMatrix: FloatArray = FloatArray(16)
+    private val vmArmMatrix: FloatArray = FloatArray(16)
+    private val vmWeaponMatrix: FloatArray = FloatArray(16)
+    private val vmScratchMatrix: FloatArray = FloatArray(16)
 
-    // Reusable scratch arrays for input and respawn handoff
+    // Scratch arrays reutilizables
     private val inputScratch: FloatArray = FloatArray(4)
     private val respawnScratch: FloatArray = FloatArray(3)
 
-    // Pre-allocated player snapshot roster (zero allocation per frame)
+    // Roster preasignado para snapshots UDP
     private val renderPlayers: Array<PlayerState> = Array(PlayerState.MAX_PLAYERS) { PlayerState() }
     private val offlineTarget: PlayerState = PlayerState().apply {
         set(1, true, 0f, 0f, -2.5f, 0f, 0f, PlayerState.MAX_HP, false)
     }
 
-    // Pre-normalized directional light vector
+    // Luz direccional normalizada
     private val lightDirX: Float
     private val lightDirY: Float
     private val lightDirZ: Float
 
-    // Local FPS player & camera primitives
+    // Estado físico y cámara local
     private var playerX: Float = 0f
+    private var playerY: Float = 0f
     private var playerZ: Float = 6.5f
+    private var playerVelY: Float = 0f
+    private var isGrounded: Boolean = true
+    private var isCrouching: Boolean = false
     private var cameraYaw: Float = 0f
     private var cameraPitch: Float = -0.04f
     private var lookDirX: Float = 0f
     private var lookDirY: Float = 0f
     private var lookDirZ: Float = -1f
 
-    // Shooting & offline target state
+    // Temporizadores y disparo
     private var lastFrameNanos: Long = 0L
     private var deltaTime: Float = 0f
     private var fireCooldown: Float = 0f
     private var localMuzzleFlash: Float = 0f
     private var hitMarkerTimer: Float = 0f
     private var offlineTargetPhase: Float = 0f
+    private var offlineFireTimer: Float = 0f
 
-    // Loadout & graphics configuration (set once before GL loop; zero allocations per frame)
+    // Configuración recibida desde Intent/Ajustes
+    private var weaponId: Int = 0
     private var weaponCooldownSec: Float = GamePrefs.WEAPON_COOLDOWNS[0]
     private var weaponDamage: Int = GamePrefs.WEAPON_DAMAGES[0]
     private var localSkinId: Int = 0
+    private var localCustomSkinPath: String = ""
+    private var localArmModel: ArmModel = ArmModel.CLASSIC
+    private var overlayEnabled: Boolean = true
+    private var useLinearSkinFilter: Boolean = false
     private var qualityLevel: Int = GamePrefs.QUALITY_MEDIUM
     private var minFrameTimeNanos: Long = 0L
 
-    fun configure(weaponId: Int, skinId: Int, quality: Int, targetFps: Int) {
+    @Volatile
+    private var thirdPersonView: Boolean = false
+
+    fun configure(
+        weaponId: Int,
+        skinId: Int,
+        quality: Int,
+        targetFps: Int,
+        customSkinPath: String = "",
+        armModelCode: Int = GamePrefs.ARM_CLASSIC,
+        overlayEnabled: Boolean = true,
+        linearSkinFilter: Boolean = false
+    ) {
         val wIdx = weaponId.coerceIn(0, GamePrefs.WEAPON_DAMAGES.size - 1)
+        this.weaponId = wIdx
         weaponCooldownSec = GamePrefs.WEAPON_COOLDOWNS[wIdx]
         weaponDamage = GamePrefs.WEAPON_DAMAGES[wIdx]
         localSkinId = skinId.coerceIn(0, GamePrefs.SKIN_NAMES.size - 1)
+        localCustomSkinPath = customSkinPath
+        localArmModel = ArmModel.fromCode(armModelCode)
+        this.overlayEnabled = overlayEnabled
+        useLinearSkinFilter = linearSkinFilter
         qualityLevel = quality.coerceIn(GamePrefs.QUALITY_LOW, GamePrefs.QUALITY_HIGH)
         minFrameTimeNanos = if (targetFps == 30) 33_333_333L else 0L
     }
+
+    fun setThirdPersonView(enabled: Boolean) {
+        thirdPersonView = enabled
+    }
+
+    fun isThirdPersonView(): Boolean = thirdPersonView
 
     init {
         val rawLx = 0.45f
@@ -100,34 +164,63 @@ class GameRenderer(
 
         floorBuffer = toFloatBuffer(createFloorVertices(ARENA_HALF_SIZE))
         wallsBuffer = toFloatBuffer(createArenaWallVertices(ARENA_HALF_SIZE, WALL_HEIGHT))
-        playerCubeBuffer = toFloatBuffer(
-            createPlayerBoxVertices(PlayerState.HALF_WIDTH, PlayerState.HEIGHT)
-        )
+        weaponBuffer = toFloatBuffer(createWeaponBoxVertices())
+        shadowBuffer = toFloatBuffer(createShadowDiscVertices(0.46f, 10))
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glClearColor(0.12f, 0.16f, 0.22f, 1.0f)
+        GLES20.glClearColor(0.08f, 0.09f, 0.13f, 1.0f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthFunc(GLES20.GL_LEQUAL)
         GLES20.glEnable(GLES20.GL_CULL_FACE)
         GLES20.glCullFace(GLES20.GL_BACK)
         GLES20.glFrontFace(GLES20.GL_CCW)
 
-        programHandle = buildProgram(VERTEX_SHADER_CODE, FRAGMENT_SHADER_CODE)
+        solidProgramHandle = buildProgram(SOLID_VERTEX_SHADER, SOLID_FRAGMENT_SHADER)
+        solidMvpHandle = GLES20.glGetUniformLocation(solidProgramHandle, "uMvpMatrix")
+        solidModelHandle = GLES20.glGetUniformLocation(solidProgramHandle, "uModelMatrix")
+        solidColorHandle = GLES20.glGetUniformLocation(solidProgramHandle, "uColor")
+        solidAlphaHandle = GLES20.glGetUniformLocation(solidProgramHandle, "uAlpha")
+        solidLightDirHandle = GLES20.glGetUniformLocation(solidProgramHandle, "uLightDir")
+        solidPosHandle = GLES20.glGetAttribLocation(solidProgramHandle, "aPosition")
+        solidNormalHandle = GLES20.glGetAttribLocation(solidProgramHandle, "aNormal")
 
-        mvpMatrixHandle = GLES20.glGetUniformLocation(programHandle, "uMvpMatrix")
-        modelMatrixHandle = GLES20.glGetUniformLocation(programHandle, "uModelMatrix")
-        colorHandle = GLES20.glGetUniformLocation(programHandle, "uColor")
-        lightDirHandle = GLES20.glGetUniformLocation(programHandle, "uLightDir")
-        positionHandle = GLES20.glGetAttribLocation(programHandle, "aPosition")
-        normalHandle = GLES20.glGetAttribLocation(programHandle, "aNormal")
+        rigProgramHandle = buildProgram(RIG_VERTEX_SHADER, RIG_FRAGMENT_SHADER)
+        rigMvpHandle = GLES20.glGetUniformLocation(rigProgramHandle, "uMvpMatrix")
+        rigModelHandle = GLES20.glGetUniformLocation(rigProgramHandle, "uModelMatrix")
+        rigLightDirHandle = GLES20.glGetUniformLocation(rigProgramHandle, "uLightDir")
+        rigTextureHandle = GLES20.glGetUniformLocation(rigProgramHandle, "uTexture")
+        rigTintHandle = GLES20.glGetUniformLocation(rigProgramHandle, "uTint")
+        rigPosHandle = GLES20.glGetAttribLocation(rigProgramHandle, "aPosition")
+        rigNormalHandle = GLES20.glGetAttribLocation(rigProgramHandle, "aNormal")
+        rigTexCoordHandle = GLES20.glGetAttribLocation(rigProgramHandle, "aTexCoord")
 
-        GLES20.glGenBuffers(3, vboIds, 0)
+        GLES20.glGenBuffers(4, vboIds, 0)
         uploadStaticVbo(vboIds[0], floorBuffer)
         uploadStaticVbo(vboIds[1], wallsBuffer)
-        uploadStaticVbo(vboIds[2], playerCubeBuffer)
+        uploadStaticVbo(vboIds[2], weaponBuffer)
+        uploadStaticVbo(vboIds[3], shadowBuffer)
 
+        playerRig.uploadToGpu()
+        uploadCachedSkinTextures()
+
+        localAnimator.reset()
+        offlineAnimator.reset()
+        for (i in 0 until remoteAnimators.size) {
+            remoteAnimators[i].reset()
+        }
         lastFrameNanos = 0L
+    }
+
+    private fun uploadCachedSkinTextures() {
+        for (i in 0 until builtInSkinTexIds.size) {
+            builtInSkinTexIds[i] = SkinRepository.loadBuiltInSkinTexture(i, useLinearSkinFilter)
+        }
+        localCustomSkinTexId = if (localCustomSkinPath.isNotEmpty()) {
+            SkinRepository.loadSkinTexture(localCustomSkinPath, localSkinId, useLinearSkinFilter)
+        } else {
+            0
+        }
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -136,7 +229,7 @@ class GameRenderer(
         GLES20.glViewport(0, 0, safeWidth, safeHeight)
 
         val ratio = safeWidth.toFloat() / safeHeight.toFloat()
-        Matrix.perspectiveM(projectionMatrix, 0, 70f, ratio, 0.15f, 80f)
+        Matrix.perspectiveM(projectionMatrix, 0, 70f, ratio, 0.12f, 80f)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -155,16 +248,23 @@ class GameRenderer(
         if (localMuzzleFlash > 0f) localMuzzleFlash -= deltaTime
         if (hitMarkerTimer > 0f) hitMarkerTimer -= deltaTime
 
-        // Apply respawn coordinates from NetworkManager if any
         if (networkManager.consumePendingRespawn(respawnScratch)) {
             playerX = respawnScratch[0]
             playerZ = respawnScratch[1]
+            playerY = 0f
+            playerVelY = 0f
+            isGrounded = true
             cameraYaw = respawnScratch[2]
             cameraPitch = -0.04f
+            localAnimator.reset()
         }
 
-        // Pull joystick, look deltas, and fire event (zero allocations)
+        // Entradas (cero allocations)
         val wantFire = inputController.consumeInputs(inputScratch)
+        val actionFlags = inputController.consumeActionFlags()
+        val wantJump = (actionFlags and InputController.FLAG_JUMP) != 0
+        isCrouching = (actionFlags and InputController.FLAG_CROUCH) != 0
+
         val moveX = inputScratch[0]
         val moveY = inputScratch[1]
         cameraYaw += inputScratch[2]
@@ -179,7 +279,8 @@ class GameRenderer(
         lookDirY = sin(cameraPitch.toDouble()).toFloat()
         lookDirZ = -cosYaw * cosPitch
 
-        // Move local player horizontally (WASD joystick) while alive
+        // Movimiento horizontal + salto/gravedad
+        var localSpeed = 0f
         if (networkManager.localHp > 0) {
             val fwdX = sinYaw
             val fwdZ = -cosYaw
@@ -195,17 +296,35 @@ class GameRenderer(
                 wishZ *= inv
             }
 
-            playerX += wishX * PLAYER_MOVE_SPEED * deltaTime
-            playerZ += wishZ * PLAYER_MOVE_SPEED * deltaTime
+            val speedLimit = if (isCrouching) PLAYER_CROUCH_SPEED else PLAYER_MOVE_SPEED
+            val vx = wishX * speedLimit
+            val vz = wishZ * speedLimit
+            localSpeed = sqrt(vx * vx + vz * vz)
+
+            playerX += vx * deltaTime
+            playerZ += vz * deltaTime
 
             val limit = ARENA_HALF_SIZE - PLAYER_WALL_MARGIN
             if (playerX > limit) playerX = limit
             if (playerX < -limit) playerX = -limit
             if (playerZ > limit) playerZ = limit
             if (playerZ < -limit) playerZ = -limit
+
+            if (wantJump && isGrounded) {
+                playerVelY = JUMP_VELOCITY
+                isGrounded = false
+            }
+            if (!isGrounded) {
+                playerVelY -= GRAVITY * deltaTime
+                playerY += playerVelY * deltaTime
+                if (playerY <= 0f) {
+                    playerY = 0f
+                    playerVelY = 0f
+                    isGrounded = true
+                }
+            }
         }
 
-        // Copy remote player states from NetworkManager
         val isOffline = networkManager.role == NetworkManager.Role.OFFLINE
         val localId = networkManager.localPlayerId
         if (isOffline) {
@@ -214,11 +333,15 @@ class GameRenderer(
             networkManager.snapshotPlayers(renderPlayers)
         }
 
-        // Raycast shooting against player AABBs
-        val eyeY = PlayerState.EYE_HEIGHT
+        // Disparo raycast desde posición de ojo real
+        val eyeHeightOffset = if (isCrouching) CROUCH_EYE_OFFSET else 0f
+        val eyeY = playerY + PlayerState.EYE_HEIGHT + eyeHeightOffset
+        var didShootThisFrame = false
         if (wantFire && fireCooldown <= 0f && networkManager.localHp > 0) {
             fireCooldown = weaponCooldownSec
             localMuzzleFlash = 0.08f
+            didShootThisFrame = true
+            localAnimator.triggerShot()
             val hitId = performShotRaycast(
                 playerX, eyeY, playerZ,
                 lookDirX, lookDirY, lookDirZ,
@@ -242,21 +365,54 @@ class GameRenderer(
             }
         }
 
-        // Sync local player state to NetworkManager (read at 20 Hz by UDP threads)
-        networkManager.updateLocalState(playerX, 0f, playerZ, cameraYaw, cameraPitch)
-
-        // Update camera matrices
-        Matrix.setLookAtM(
-            viewMatrix, 0,
-            playerX, eyeY, playerZ,
-            playerX + lookDirX, eyeY + lookDirY, playerZ + lookDirZ,
-            0f, 1f, 0f
+        // Actualizar animador local
+        localAnimator.update(
+            horizontalSpeed = localSpeed,
+            verticalVelocity = playerVelY,
+            grounded = isGrounded,
+            crouching = isCrouching,
+            firing = didShootThisFrame,
+            dt = deltaTime
         )
+        localAnimator.computeMatrices(
+            playerX, playerY, playerZ,
+            cameraYaw, cameraPitch,
+            localArmModel
+        )
+
+        // Sincronizar con NetworkManager (20 Hz UDP)
+        networkManager.updateLocalState(playerX, playerY, playerZ, cameraYaw, cameraPitch)
+
+        // Cámara: 1P (ojos) o 3P (detrás del jugador para ver el rig completo)
+        if (thirdPersonView) {
+            val camDist = 2.9f
+            var camX = playerX - sinYaw * camDist
+            var camZ = playerZ + cosYaw * camDist
+            val camLimit = ARENA_HALF_SIZE - 0.35f
+            if (camX > camLimit) camX = camLimit
+            if (camX < -camLimit) camX = -camLimit
+            if (camZ > camLimit) camZ = camLimit
+            if (camZ < -camLimit) camZ = -camLimit
+            val camY = eyeY + 0.55f
+            Matrix.setLookAtM(
+                viewMatrix, 0,
+                camX, camY, camZ,
+                playerX + lookDirX * 1.6f, eyeY + lookDirY * 0.5f, playerZ + lookDirZ * 1.6f,
+                0f, 1f, 0f
+            )
+        } else {
+            Matrix.setLookAtM(
+                viewMatrix, 0,
+                playerX, eyeY, playerZ,
+                playerX + lookDirX, eyeY + lookDirY, playerZ + lookDirZ,
+                0f, 1f, 0f
+            )
+        }
         Matrix.multiplyMM(vpMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
 
-        // Subtle sky flash on shot / death; dark #0B0B0A palette for Low quality
+        // Fondo de arena
         if (localMuzzleFlash > 0f) {
-            GLES20.glClearColor(0.20f, 0.21f, 0.24f, 1.0f)
+            GLES20.glClearColor(0.18f, 0.19f, 0.23f, 1.0f)
         } else if (networkManager.localHp <= 0) {
             GLES20.glClearColor(0.28f, 0.10f, 0.10f, 1.0f)
         } else if (qualityLevel == GamePrefs.QUALITY_LOW) {
@@ -266,48 +422,166 @@ class GameRenderer(
         } else {
             GLES20.glClearColor(0.08f, 0.09f, 0.13f, 1.0f)
         }
-
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-        GLES20.glUseProgram(programHandle)
-        GLES20.glUniform3f(lightDirHandle, lightDirX, lightDirY, lightDirZ)
-        GLES20.glEnableVertexAttribArray(positionHandle)
-        GLES20.glEnableVertexAttribArray(normalHandle)
 
-        // Floor and 4 arena walls
+        // --- PASADA 1: Escenario sólido (suelo, paredes) ---
+        GLES20.glUseProgram(solidProgramHandle)
+        GLES20.glUniform3f(solidLightDirHandle, lightDirX, lightDirY, lightDirZ)
+        GLES20.glUniform1f(solidAlphaHandle, 1.0f)
+        GLES20.glEnableVertexAttribArray(solidPosHandle)
+        GLES20.glEnableVertexAttribArray(solidNormalHandle)
+
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(modelMatrixHandle, 1, false, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(mvpMatrixHandle, 1, false, mvpMatrix, 0)
+        GLES20.glUniformMatrix4fv(solidModelHandle, 1, false, modelMatrix, 0)
+        GLES20.glUniformMatrix4fv(solidMvpHandle, 1, false, mvpMatrix, 0)
 
-        bindVboAttributes(vboIds[0])
-        GLES20.glUniform3f(colorHandle, 0.25f, 0.28f, 0.31f)
+        bindSolidVbo(vboIds[0])
+        GLES20.glUniform3f(solidColorHandle, 0.23f, 0.26f, 0.30f)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, FLOOR_VERTEX_COUNT)
 
-        bindVboAttributes(vboIds[1])
-        GLES20.glUniform3f(colorHandle, 0.36f, 0.42f, 0.50f)
+        bindSolidVbo(vboIds[1])
+        GLES20.glUniform3f(solidColorHandle, 0.32f, 0.37f, 0.46f)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 6, 6)
-        GLES20.glUniform3f(colorHandle, 0.45f, 0.48f, 0.54f)
+        GLES20.glUniform3f(solidColorHandle, 0.40f, 0.43f, 0.50f)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 12, 6)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 18, 6)
 
-        // Render players / targets using shared player box VBO
-        bindVboAttributes(vboIds[2])
+        // Sombras de contacto circulares en el suelo (bajo coste en API 19)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glDepthMask(false)
+        bindSolidVbo(vboIds[3])
+        GLES20.glUniform3f(solidColorHandle, 0.02f, 0.02f, 0.03f)
+        GLES20.glUniform1f(solidAlphaHandle, 0.45f)
+        drawShadowAt(playerX, playerZ)
         if (isOffline) {
-            drawPlayerCube(offlineTarget, hitMarkerTimer > 0f)
+            if (offlineTarget.hp > 0) drawShadowAt(offlineTarget.x, offlineTarget.z)
         } else {
             for (i in 0 until PlayerState.MAX_PLAYERS) {
                 val p = renderPlayers[i]
-                if (!p.active || p.id == localId) continue
-                drawPlayerCube(p, false)
+                if (!p.active || p.id == localId || p.hp <= 0) continue
+                drawShadowAt(p.x, p.z)
+            }
+        }
+        GLES20.glDepthMask(true)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glDisableVertexAttribArray(solidNormalHandle)
+        GLES20.glDisableVertexAttribArray(solidPosHandle)
+
+        // --- PASADA 2: Jugadores articulados tipo Minecraft (texturizados) ---
+        val localTexId = if (localCustomSkinTexId != 0) {
+            localCustomSkinTexId
+        } else {
+            builtInSkinTexIds[localSkinId]
+        }
+
+        GLES20.glUseProgram(rigProgramHandle)
+        GLES20.glUniform3f(rigLightDirHandle, lightDirX, lightDirY, lightDirZ)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glUniform1i(rigTextureHandle, 0)
+        GLES20.glEnableVertexAttribArray(rigPosHandle)
+        GLES20.glEnableVertexAttribArray(rigNormalHandle)
+        GLES20.glEnableVertexAttribArray(rigTexCoordHandle)
+
+        // Render de jugadores remotos / blanco offline
+        if (isOffline) {
+            if (offlineTarget.hp > 0) {
+                offlineAnimator.updateFromWorldPos(
+                    offlineTarget.x, offlineTarget.y, offlineTarget.z,
+                    crouching = false,
+                    firing = offlineTarget.fired,
+                    dt = deltaTime
+                )
+                offlineAnimator.computeMatrices(
+                    offlineTarget.x, offlineTarget.y, offlineTarget.z,
+                    offlineTarget.yaw, 0f,
+                    ArmModel.CLASSIC
+                )
+                val targetTex = builtInSkinTexIds[offlineTarget.skinId.coerceIn(0, builtInSkinTexIds.size - 1)]
+                val hitFlash = hitMarkerTimer > 0f
+                drawMinecraftCharacter(
+                    offlineAnimator,
+                    ArmModel.CLASSIC,
+                    targetTex,
+                    overlayEnabled,
+                    if (hitFlash) 1.45f else 1.0f,
+                    if (hitFlash) 1.35f else 1.0f,
+                    if (hitFlash) 0.90f else 1.0f
+                )
+            }
+        } else {
+            for (i in 0 until PlayerState.MAX_PLAYERS) {
+                val p = renderPlayers[i]
+                if (!p.active || p.id == localId || p.hp <= 0) continue
+                val anim = remoteAnimators[i]
+                val remoteArmModel = ArmModel.fromCode(p.armModel)
+                anim.updateFromWorldPos(p.x, p.y, p.z, false, p.fired, deltaTime)
+                anim.computeMatrices(p.x, p.y, p.z, p.yaw, p.pitch, remoteArmModel)
+                val sIdx = p.skinId.coerceIn(0, builtInSkinTexIds.size - 1)
+                // Si el cliente remoto no tiene la skin personalizada localmente, usa fallback base sin bloqueo
+                val remoteTexId = builtInSkinTexIds[sIdx]
+                val hpTint = 0.65f + 0.35f * (p.hp * 0.01f)
+                drawMinecraftCharacter(
+                    anim,
+                    remoteArmModel,
+                    remoteTexId,
+                    overlayEnabled,
+                    if (p.fired) 1.35f else hpTint,
+                    if (p.fired) 1.15f else hpTint,
+                    if (p.fired) 0.85f else hpTint
+                )
             }
         }
 
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
-        GLES20.glDisableVertexAttribArray(normalHandle)
-        GLES20.glDisableVertexAttribArray(positionHandle)
+        // Jugador local completo en tercera persona
+        if (thirdPersonView && networkManager.localHp > 0) {
+            drawMinecraftCharacter(
+                localAnimator,
+                localArmModel,
+                localTexId,
+                overlayEnabled,
+                1.0f, 1.0f, 1.0f
+            )
+        }
 
-        // Optional 30 FPS limiter for cooler thermals on Android 4.4.2 devices
+        GLES20.glDisableVertexAttribArray(rigTexCoordHandle)
+        GLES20.glDisableVertexAttribArray(rigNormalHandle)
+        GLES20.glDisableVertexAttribArray(rigPosHandle)
+
+        // --- PASADA 3: Armas en tercera persona ---
+        GLES20.glUseProgram(solidProgramHandle)
+        GLES20.glUniform3f(solidLightDirHandle, lightDirX, lightDirY, lightDirZ)
+        GLES20.glUniform1f(solidAlphaHandle, 1.0f)
+        GLES20.glEnableVertexAttribArray(solidPosHandle)
+        GLES20.glEnableVertexAttribArray(solidNormalHandle)
+        bindSolidVbo(vboIds[2])
+
+        if (isOffline && offlineTarget.hp > 0) {
+            drawWeaponWithMatrix(offlineAnimator.weaponMatrix, 0, false)
+        } else {
+            for (i in 0 until PlayerState.MAX_PLAYERS) {
+                val p = renderPlayers[i]
+                if (!p.active || p.id == localId || p.hp <= 0) continue
+                drawWeaponWithMatrix(remoteAnimators[i].weaponMatrix, 0, p.fired)
+            }
+        }
+        if (thirdPersonView && networkManager.localHp > 0) {
+            drawWeaponWithMatrix(localAnimator.weaponMatrix, weaponId, localMuzzleFlash > 0f)
+        }
+
+        GLES20.glDisableVertexAttribArray(solidNormalHandle)
+        GLES20.glDisableVertexAttribArray(solidPosHandle)
+
+        // --- PASADA 4: Viewmodel FPS (brazo derecho Minecraft + arma equipada) ---
+        if (!thirdPersonView && networkManager.localHp > 0) {
+            drawFirstPersonArmAndWeapon(localTexId)
+        }
+
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+
+        // Limitador opcional 30 FPS para Android 4.4.2
         if (minFrameTimeNanos > 0L) {
             val frameElapsedNanos = System.nanoTime() - nowNanos
             val remainNanos = minFrameTimeNanos - frameElapsedNanos
@@ -320,33 +594,156 @@ class GameRenderer(
         }
     }
 
+    private fun drawShadowAt(x: Float, z: Float) {
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, x, 0.015f, z)
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+        GLES20.glUniformMatrix4fv(solidModelHandle, 1, false, modelMatrix, 0)
+        GLES20.glUniformMatrix4fv(solidMvpHandle, 1, false, mvpMatrix, 0)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, SHADOW_VERTEX_COUNT)
+    }
+
+    private fun drawMinecraftCharacter(
+        animator: PlayerAnimator,
+        armModel: ArmModel,
+        textureId: Int,
+        drawOverlay: Boolean,
+        tintR: Float,
+        tintG: Float,
+        tintB: Float
+    ) {
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+        GLES20.glUniform3f(rigTintHandle, tintR, tintG, tintB)
+        playerRig.bind(armModel, rigPosHandle, rigNormalHandle, rigTexCoordHandle)
+
+        drawRigPart(animator.headMatrix, PlayerRig.IDX_HEAD, drawOverlay)
+        drawRigPart(animator.torsoMatrix, PlayerRig.IDX_TORSO, drawOverlay)
+        drawRigPart(animator.armLeftMatrix, PlayerRig.IDX_ARM_LEFT, drawOverlay)
+        drawRigPart(animator.armRightMatrix, PlayerRig.IDX_ARM_RIGHT, drawOverlay)
+        drawRigPart(animator.legLeftMatrix, PlayerRig.IDX_LEG_LEFT, drawOverlay)
+        drawRigPart(animator.legRightMatrix, PlayerRig.IDX_LEG_RIGHT, drawOverlay)
+    }
+
+    private fun drawRigPart(partMatrix: FloatArray, partIndex: Int, drawOverlay: Boolean) {
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, partMatrix, 0)
+        GLES20.glUniformMatrix4fv(rigModelHandle, 1, false, partMatrix, 0)
+        GLES20.glUniformMatrix4fv(rigMvpHandle, 1, false, mvpMatrix, 0)
+        playerRig.drawPart(partIndex, drawOverlay)
+    }
+
+    private fun drawWeaponWithMatrix(worldMatrix: FloatArray, wId: Int, muzzleFlash: Boolean) {
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, worldMatrix, 0)
+        GLES20.glUniformMatrix4fv(solidModelHandle, 1, false, worldMatrix, 0)
+        GLES20.glUniformMatrix4fv(solidMvpHandle, 1, false, mvpMatrix, 0)
+        applyWeaponColor(wId, muzzleFlash)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, WEAPON_VERTEX_COUNT)
+    }
+
+    private fun drawFirstPersonArmAndWeapon(localTexId: Int) {
+        // Limpiar buffer de profundidad para evitar clipping con paredes cercanas
+        GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
+
+        val bob = localAnimator.bobY * 0.45f
+        val recoilZ = localAnimator.recoilZ * 0.9f
+        val recoilPitch = localAnimator.recoilPitchDeg * 0.7f
+
+        // Matriz del brazo derecho en espacio de vista (cámara fija en origen mirando -Z)
+        Matrix.setIdentityM(vmArmMatrix, 0)
+        Matrix.translateM(vmArmMatrix, 0, 0.34f, -0.34f + bob, -0.46f + recoilZ)
+        Matrix.rotateM(vmArmMatrix, 0, 68f + recoilPitch, 1f, 0f, 0f)
+        Matrix.rotateM(vmArmMatrix, 0, -10f, 0f, 1f, 0f)
+        Matrix.rotateM(vmArmMatrix, 0, 8f, 0f, 0f, 1f)
+
+        GLES20.glUseProgram(rigProgramHandle)
+        GLES20.glUniform3f(rigLightDirHandle, 0.25f, 0.78f, 0.58f)
+        GLES20.glUniform3f(rigTintHandle, 1.0f, 1.0f, 1.0f)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, localTexId)
+        GLES20.glUniform1i(rigTextureHandle, 0)
+
+        GLES20.glEnableVertexAttribArray(rigPosHandle)
+        GLES20.glEnableVertexAttribArray(rigNormalHandle)
+        GLES20.glEnableVertexAttribArray(rigTexCoordHandle)
+        playerRig.bind(localArmModel, rigPosHandle, rigNormalHandle, rigTexCoordHandle)
+
+        Matrix.multiplyMM(mvpMatrix, 0, projectionMatrix, 0, vmArmMatrix, 0)
+        GLES20.glUniformMatrix4fv(rigModelHandle, 1, false, vmArmMatrix, 0)
+        GLES20.glUniformMatrix4fv(rigMvpHandle, 1, false, mvpMatrix, 0)
+        playerRig.drawPart(PlayerRig.IDX_ARM_RIGHT, overlayEnabled)
+
+        GLES20.glDisableVertexAttribArray(rigTexCoordHandle)
+        GLES20.glDisableVertexAttribArray(rigNormalHandle)
+        GLES20.glDisableVertexAttribArray(rigPosHandle)
+
+        // Arma anclada a la mano derecha
+        Matrix.setIdentityM(vmScratchMatrix, 0)
+        Matrix.translateM(vmScratchMatrix, 0, -0.02f, PlayerRig.HAND_OFFSET_Y + 0.04f, -0.14f)
+        Matrix.rotateM(vmScratchMatrix, 0, -68f, 1f, 0f, 0f)
+        Matrix.multiplyMM(vmWeaponMatrix, 0, vmArmMatrix, 0, vmScratchMatrix, 0)
+
+        GLES20.glUseProgram(solidProgramHandle)
+        GLES20.glUniform3f(solidLightDirHandle, 0.25f, 0.78f, 0.58f)
+        GLES20.glUniform1f(solidAlphaHandle, 1.0f)
+        GLES20.glEnableVertexAttribArray(solidPosHandle)
+        GLES20.glEnableVertexAttribArray(solidNormalHandle)
+        bindSolidVbo(vboIds[2])
+
+        Matrix.multiplyMM(mvpMatrix, 0, projectionMatrix, 0, vmWeaponMatrix, 0)
+        GLES20.glUniformMatrix4fv(solidModelHandle, 1, false, vmWeaponMatrix, 0)
+        GLES20.glUniformMatrix4fv(solidMvpHandle, 1, false, mvpMatrix, 0)
+        applyWeaponColor(weaponId, localMuzzleFlash > 0f)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, WEAPON_VERTEX_COUNT)
+
+        GLES20.glDisableVertexAttribArray(solidNormalHandle)
+        GLES20.glDisableVertexAttribArray(solidPosHandle)
+    }
+
+    private fun applyWeaponColor(wId: Int, muzzleFlash: Boolean) {
+        if (muzzleFlash) {
+            GLES20.glUniform3f(solidColorHandle, 0.96f, 0.78f, 0.30f)
+        } else {
+            when (wId) {
+                1 -> GLES20.glUniform3f(solidColorHandle, 0.30f, 0.32f, 0.42f) // Subfusil
+                2 -> GLES20.glUniform3f(solidColorHandle, 0.42f, 0.34f, 0.28f) // Escopeta
+                else -> GLES20.glUniform3f(solidColorHandle, 0.22f, 0.24f, 0.30f) // Rifle táctico
+            }
+        }
+    }
+
     private fun updateOfflineTarget(dt: Float) {
         if (offlineTarget.hp <= 0) {
             offlineTarget.respawnTimer -= dt
             if (offlineTarget.respawnTimer <= 0f) {
                 offlineTarget.hp = PlayerState.MAX_HP
                 offlineTarget.respawnTimer = 0f
+                offlineAnimator.reset()
             }
             return
         }
-        offlineTargetPhase += dt * 1.0f
+        offlineTargetPhase += dt * 0.95f
         if (offlineTargetPhase > TWO_PI) {
             offlineTargetPhase -= TWO_PI
         }
+        offlineFireTimer += dt
+        offlineTarget.fired = offlineFireTimer > 2.8f
+        if (offlineFireTimer > 3.05f) offlineFireTimer = 0f
+
         val pd = offlineTargetPhase.toDouble()
-        offlineTarget.x = 4.8f * sin(pd).toFloat()
-        offlineTarget.z = -2.2f + 2.0f * sin(pd * 2.0).toFloat()
+        val nextX = 4.6f * sin(pd).toFloat()
+        val nextZ = -2.2f + 1.8f * sin(pd * 2.0).toFloat()
+        val dx = nextX - offlineTarget.x
+        val dz = nextZ - offlineTarget.z
+        offlineTarget.x = nextX
+        offlineTarget.z = nextZ
         offlineTarget.y = 0f
-        offlineTarget.yaw = offlineTargetPhase
+        if (dx * dx + dz * dz > 1e-6f) {
+            offlineTarget.yaw = kotlin.math.atan2(dx.toDouble(), (-dz).toDouble()).toFloat()
+        }
     }
 
     private fun performShotRaycast(
-        ox: Float,
-        oy: Float,
-        oz: Float,
-        dx: Float,
-        dy: Float,
-        dz: Float,
+        ox: Float, oy: Float, oz: Float,
+        dx: Float, dy: Float, dz: Float,
         isOffline: Boolean,
         localId: Int
     ): Int {
@@ -407,108 +804,46 @@ class GameRenderer(
             val invD = 1.0f / dx
             var t1 = (minX - ox) * invD
             var t2 = (maxX - ox) * invD
-            if (t1 > t2) {
-                val tmp = t1
-                t1 = t2
-                t2 = tmp
-            }
+            if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
             if (t1 > tMin) tMin = t1
             if (t2 < tMax) tMax = t2
             if (tMin > tMax) return -1f
         }
-
         if (abs(dy) < 1e-6f) {
             if (oy < minY || oy > maxY) return -1f
         } else {
             val invD = 1.0f / dy
             var t1 = (minY - oy) * invD
             var t2 = (maxY - oy) * invD
-            if (t1 > t2) {
-                val tmp = t1
-                t1 = t2
-                t2 = tmp
-            }
+            if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
             if (t1 > tMin) tMin = t1
             if (t2 < tMax) tMax = t2
             if (tMin > tMax) return -1f
         }
-
         if (abs(dz) < 1e-6f) {
             if (oz < minZ || oz > maxZ) return -1f
         } else {
             val invD = 1.0f / dz
             var t1 = (minZ - oz) * invD
             var t2 = (maxZ - oz) * invD
-            if (t1 > t2) {
-                val tmp = t1
-                t1 = t2
-                t2 = tmp
-            }
+            if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
             if (t1 > tMin) tMin = t1
             if (t2 < tMax) tMax = t2
             if (tMin > tMax) return -1f
         }
-
         return if (tMin >= 0f) tMin else -1f
     }
 
-    private fun drawPlayerCube(p: PlayerState, highlightHit: Boolean) {
-        Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.translateM(modelMatrix, 0, p.x, p.y, p.z)
-        Matrix.rotateM(modelMatrix, 0, -p.yaw * RAD_TO_DEG, 0f, 1f, 0f)
-        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(modelMatrixHandle, 1, false, modelMatrix, 0)
-        GLES20.glUniformMatrix4fv(mvpMatrixHandle, 1, false, mvpMatrix, 0)
-
-        if (p.hp <= 0) {
-            GLES20.glUniform3f(colorHandle, 0.34f, 0.36f, 0.40f)
-        } else if (highlightHit) {
-            GLES20.glUniform3f(colorHandle, 1.0f, 0.96f, 0.72f)
-        } else if (p.fired) {
-            GLES20.glUniform3f(colorHandle, 1.0f, 0.72f, 0.16f)
-        } else {
-            val sIdx = p.skinId.coerceIn(0, GamePrefs.SKIN_R.size - 1)
-            val hpScale = 0.52f + 0.48f * (p.hp * 0.01f)
-            GLES20.glUniform3f(
-                colorHandle,
-                GamePrefs.SKIN_R[sIdx] * hpScale + 0.18f * hpScale,
-                GamePrefs.SKIN_G[sIdx] * hpScale,
-                GamePrefs.SKIN_B[sIdx] * hpScale
-            )
-        }
-
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, CUBE_VERTEX_COUNT)
-    }
-
-    private fun bindVboAttributes(vboId: Int) {
+    private fun bindSolidVbo(vboId: Int) {
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
-        GLES20.glVertexAttribPointer(
-            positionHandle,
-            3,
-            GLES20.GL_FLOAT,
-            false,
-            STRIDE_BYTES,
-            0
-        )
-        GLES20.glVertexAttribPointer(
-            normalHandle,
-            3,
-            GLES20.GL_FLOAT,
-            false,
-            STRIDE_BYTES,
-            NORMAL_OFFSET_BYTES
-        )
+        GLES20.glVertexAttribPointer(solidPosHandle, 3, GLES20.GL_FLOAT, false, SOLID_STRIDE_BYTES, 0)
+        GLES20.glVertexAttribPointer(solidNormalHandle, 3, GLES20.GL_FLOAT, false, SOLID_STRIDE_BYTES, SOLID_NORMAL_OFFSET_BYTES)
     }
 
     private fun uploadStaticVbo(vboId: Int, data: FloatBuffer) {
         data.position(0)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
-        GLES20.glBufferData(
-            GLES20.GL_ARRAY_BUFFER,
-            data.capacity() * BYTES_PER_FLOAT,
-            data,
-            GLES20.GL_STATIC_DRAW
-        )
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, data.capacity() * BYTES_PER_FLOAT, data, GLES20.GL_STATIC_DRAW)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
     }
 
@@ -522,44 +857,35 @@ class GameRenderer(
     }
 
     private fun buildProgram(vertexSource: String, fragmentSource: String): Int {
-        val vertexShader = compileShader(GLES20.GL_VERTEX_SHADER, vertexSource)
-        val fragmentShader = compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentSource)
-
+        val vs = compileShader(GLES20.GL_VERTEX_SHADER, vertexSource)
+        val fs = compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentSource)
         val program = GLES20.glCreateProgram()
-        if (program == 0) {
-            throw RuntimeException("No se pudo crear el programa OpenGL ES 2.0")
-        }
-
-        GLES20.glAttachShader(program, vertexShader)
-        GLES20.glAttachShader(program, fragmentShader)
+        if (program == 0) throw RuntimeException("No se pudo crear el programa OpenGL ES 2.0")
+        GLES20.glAttachShader(program, vs)
+        GLES20.glAttachShader(program, fs)
         GLES20.glLinkProgram(program)
-
-        val linkStatus = IntArray(1)
-        GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, linkStatus, 0)
-        if (linkStatus[0] == 0) {
+        val status = IntArray(1)
+        GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, status, 0)
+        if (status[0] == 0) {
             val log = GLES20.glGetProgramInfoLog(program)
             GLES20.glDeleteProgram(program)
-            GLES20.glDeleteShader(vertexShader)
-            GLES20.glDeleteShader(fragmentShader)
+            GLES20.glDeleteShader(vs)
+            GLES20.glDeleteShader(fs)
             throw RuntimeException("Error al enlazar programa GLSL: $log")
         }
-
-        GLES20.glDeleteShader(vertexShader)
-        GLES20.glDeleteShader(fragmentShader)
+        GLES20.glDeleteShader(vs)
+        GLES20.glDeleteShader(fs)
         return program
     }
 
     private fun compileShader(type: Int, source: String): Int {
         val shader = GLES20.glCreateShader(type)
-        if (shader == 0) {
-            throw RuntimeException("No se pudo crear el shader tipo $type")
-        }
+        if (shader == 0) throw RuntimeException("No se pudo crear el shader tipo $type")
         GLES20.glShaderSource(shader, source)
         GLES20.glCompileShader(shader)
-
-        val compileStatus = IntArray(1)
-        GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, compileStatus, 0)
-        if (compileStatus[0] == 0) {
+        val status = IntArray(1)
+        GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
+        if (status[0] == 0) {
             val log = GLES20.glGetShaderInfoLog(shader)
             GLES20.glDeleteShader(shader)
             throw RuntimeException("Error al compilar shader tipo $type: $log")
@@ -567,128 +893,111 @@ class GameRenderer(
         return shader
     }
 
-    private fun createFloorVertices(s: Float): FloatArray {
-        return floatArrayOf(
-            -s, 0f, -s, 0f, 1f, 0f,
-            -s, 0f, s, 0f, 1f, 0f,
-            s, 0f, s, 0f, 1f, 0f,
-            -s, 0f, -s, 0f, 1f, 0f,
-            s, 0f, s, 0f, 1f, 0f,
-            s, 0f, -s, 0f, 1f, 0f
-        )
+    private fun createFloorVertices(s: Float): FloatArray = floatArrayOf(
+        -s, 0f, -s, 0f, 1f, 0f,
+        -s, 0f, s, 0f, 1f, 0f,
+        s, 0f, s, 0f, 1f, 0f,
+        -s, 0f, -s, 0f, 1f, 0f,
+        s, 0f, s, 0f, 1f, 0f,
+        s, 0f, -s, 0f, 1f, 0f
+    )
+
+    private fun createArenaWallVertices(s: Float, h: Float): FloatArray = floatArrayOf(
+        -s, 0f, -s, 0f, 0f, 1f, s, 0f, -s, 0f, 0f, 1f, s, h, -s, 0f, 0f, 1f,
+        -s, 0f, -s, 0f, 0f, 1f, s, h, -s, 0f, 0f, 1f, -s, h, -s, 0f, 0f, 1f,
+        s, 0f, s, 0f, 0f, -1f, -s, 0f, s, 0f, 0f, -1f, -s, h, s, 0f, 0f, -1f,
+        s, 0f, s, 0f, 0f, -1f, -s, h, s, 0f, 0f, -1f, s, h, s, 0f, 0f, -1f,
+        -s, 0f, s, 1f, 0f, 0f, -s, 0f, -s, 1f, 0f, 0f, -s, h, -s, 1f, 0f, 0f,
+        -s, 0f, s, 1f, 0f, 0f, -s, h, -s, 1f, 0f, 0f, -s, h, s, 1f, 0f, 0f,
+        s, 0f, -s, -1f, 0f, 0f, s, 0f, s, -1f, 0f, 0f, s, h, s, -1f, 0f, 0f,
+        s, 0f, -s, -1f, 0f, 0f, s, h, s, -1f, 0f, 0f, s, h, -s, -1f, 0f, 0f
+    )
+
+    private fun createWeaponBoxVertices(): FloatArray {
+        val out = FloatArray(WEAPON_VERTEX_COUNT * 6)
+        var i = 0
+        // Cuerpo / cañón compacto apuntando hacia -Z
+        i = appendSolidBox(out, i, -0.045f, 0.045f, -0.03f, 0.075f, -0.46f, 0.14f)
+        // Empuñadura / cargador hacia abajo
+        appendSolidBox(out, i, -0.032f, 0.032f, -0.17f, -0.02f, -0.18f, -0.04f)
+        return out
     }
 
-    private fun createArenaWallVertices(s: Float, h: Float): FloatArray {
-        return floatArrayOf(
-            // Pared Norte (z = -s, normal +Z hacia el interior)
-            -s, 0f, -s, 0f, 0f, 1f,
-            s, 0f, -s, 0f, 0f, 1f,
-            s, h, -s, 0f, 0f, 1f,
-            -s, 0f, -s, 0f, 0f, 1f,
-            s, h, -s, 0f, 0f, 1f,
-            -s, h, -s, 0f, 0f, 1f,
-
-            // Pared Sur (z = +s, normal -Z hacia el interior)
-            s, 0f, s, 0f, 0f, -1f,
-            -s, 0f, s, 0f, 0f, -1f,
-            -s, h, s, 0f, 0f, -1f,
-            s, 0f, s, 0f, 0f, -1f,
-            -s, h, s, 0f, 0f, -1f,
-            s, h, s, 0f, 0f, -1f,
-
-            // Pared Oeste (x = -s, normal +X hacia el interior)
-            -s, 0f, s, 1f, 0f, 0f,
-            -s, 0f, -s, 1f, 0f, 0f,
-            -s, h, -s, 1f, 0f, 0f,
-            -s, 0f, s, 1f, 0f, 0f,
-            -s, h, -s, 1f, 0f, 0f,
-            -s, h, s, 1f, 0f, 0f,
-
-            // Pared Este (x = +s, normal -X hacia el interior)
-            s, 0f, -s, -1f, 0f, 0f,
-            s, 0f, s, -1f, 0f, 0f,
-            s, h, s, -1f, 0f, 0f,
-            s, 0f, -s, -1f, 0f, 0f,
-            s, h, s, -1f, 0f, 0f,
-            s, h, -s, -1f, 0f, 0f
-        )
+    private fun appendSolidBox(
+        out: FloatArray, start: Int,
+        minX: Float, maxX: Float, minY: Float, maxY: Float, minZ: Float, maxZ: Float
+    ): Int {
+        var i = start
+        fun v(x: Float, y: Float, z: Float, nx: Float, ny: Float, nz: Float) {
+            out[i++] = x; out[i++] = y; out[i++] = z
+            out[i++] = nx; out[i++] = ny; out[i++] = nz
+        }
+        // -Z front
+        v(maxX, maxY, minZ, 0f, 0f, -1f); v(maxX, minY, minZ, 0f, 0f, -1f); v(minX, minY, minZ, 0f, 0f, -1f)
+        v(maxX, maxY, minZ, 0f, 0f, -1f); v(minX, minY, minZ, 0f, 0f, -1f); v(minX, maxY, minZ, 0f, 0f, -1f)
+        // +Z back
+        v(minX, maxY, maxZ, 0f, 0f, 1f); v(minX, minY, maxZ, 0f, 0f, 1f); v(maxX, minY, maxZ, 0f, 0f, 1f)
+        v(minX, maxY, maxZ, 0f, 0f, 1f); v(maxX, minY, maxZ, 0f, 0f, 1f); v(maxX, maxY, maxZ, 0f, 0f, 1f)
+        // +X right
+        v(maxX, maxY, maxZ, 1f, 0f, 0f); v(maxX, minY, maxZ, 1f, 0f, 0f); v(maxX, minY, minZ, 1f, 0f, 0f)
+        v(maxX, maxY, maxZ, 1f, 0f, 0f); v(maxX, minY, minZ, 1f, 0f, 0f); v(maxX, maxY, minZ, 1f, 0f, 0f)
+        // -X left
+        v(minX, maxY, minZ, -1f, 0f, 0f); v(minX, minY, minZ, -1f, 0f, 0f); v(minX, minY, maxZ, -1f, 0f, 0f)
+        v(minX, maxY, minZ, -1f, 0f, 0f); v(minX, minY, maxZ, -1f, 0f, 0f); v(minX, maxY, maxZ, -1f, 0f, 0f)
+        // +Y top
+        v(maxX, maxY, maxZ, 0f, 1f, 0f); v(maxX, maxY, minZ, 0f, 1f, 0f); v(minX, maxY, minZ, 0f, 1f, 0f)
+        v(maxX, maxY, maxZ, 0f, 1f, 0f); v(minX, maxY, minZ, 0f, 1f, 0f); v(minX, maxY, maxZ, 0f, 1f, 0f)
+        // -Y bottom
+        v(maxX, minY, minZ, 0f, -1f, 0f); v(maxX, minY, maxZ, 0f, -1f, 0f); v(minX, minY, maxZ, 0f, -1f, 0f)
+        v(maxX, minY, minZ, 0f, -1f, 0f); v(minX, minY, maxZ, 0f, -1f, 0f); v(minX, minY, minZ, 0f, -1f, 0f)
+        return i
     }
 
-    private fun createPlayerBoxVertices(hw: Float, h: Float): FloatArray {
-        return floatArrayOf(
-            // Cara frontal (+Z)
-            -hw, 0f, hw, 0f, 0f, 1f,
-            hw, 0f, hw, 0f, 0f, 1f,
-            hw, h, hw, 0f, 0f, 1f,
-            -hw, 0f, hw, 0f, 0f, 1f,
-            hw, h, hw, 0f, 0f, 1f,
-            -hw, h, hw, 0f, 0f, 1f,
-
-            // Cara trasera (-Z)
-            hw, 0f, -hw, 0f, 0f, -1f,
-            -hw, 0f, -hw, 0f, 0f, -1f,
-            -hw, h, -hw, 0f, 0f, -1f,
-            hw, 0f, -hw, 0f, 0f, -1f,
-            -hw, h, -hw, 0f, 0f, -1f,
-            hw, h, -hw, 0f, 0f, -1f,
-
-            // Cara izquierda (-X)
-            -hw, 0f, -hw, -1f, 0f, 0f,
-            -hw, 0f, hw, -1f, 0f, 0f,
-            -hw, h, hw, -1f, 0f, 0f,
-            -hw, 0f, -hw, -1f, 0f, 0f,
-            -hw, h, hw, -1f, 0f, 0f,
-            -hw, h, -hw, -1f, 0f, 0f,
-
-            // Cara derecha (+X)
-            hw, 0f, hw, 1f, 0f, 0f,
-            hw, 0f, -hw, 1f, 0f, 0f,
-            hw, h, -hw, 1f, 0f, 0f,
-            hw, 0f, hw, 1f, 0f, 0f,
-            hw, h, -hw, 1f, 0f, 0f,
-            hw, h, hw, 1f, 0f, 0f,
-
-            // Cara superior (+Y)
-            -hw, h, hw, 0f, 1f, 0f,
-            hw, h, hw, 0f, 1f, 0f,
-            hw, h, -hw, 0f, 1f, 0f,
-            -hw, h, hw, 0f, 1f, 0f,
-            hw, h, -hw, 0f, 1f, 0f,
-            -hw, h, -hw, 0f, 1f, 0f,
-
-            // Cara inferior (-Y)
-            -hw, 0f, -hw, 0f, -1f, 0f,
-            hw, 0f, -hw, 0f, -1f, 0f,
-            hw, 0f, hw, 0f, -1f, 0f,
-            -hw, 0f, -hw, 0f, -1f, 0f,
-            hw, 0f, hw, 0f, -1f, 0f,
-            -hw, 0f, hw, 0f, -1f, 0f
-        )
+    private fun createShadowDiscVertices(radius: Float, segments: Int): FloatArray {
+        val out = FloatArray(segments * 3 * 6)
+        var i = 0
+        for (s in 0 until segments) {
+            val a0 = (s.toDouble() / segments.toDouble()) * TWO_PI
+            val a1 = ((s + 1).toDouble() / segments.toDouble()) * TWO_PI
+            val x0 = cos(a0).toFloat() * radius
+            val z0 = sin(a0).toFloat() * radius
+            val x1 = cos(a1).toFloat() * radius
+            val z1 = sin(a1).toFloat() * radius
+            // Centro
+            out[i++] = 0f; out[i++] = 0f; out[i++] = 0f; out[i++] = 0f; out[i++] = 1f; out[i++] = 0f
+            // Vértice 1 (CCW mirando desde +Y)
+            out[i++] = x1; out[i++] = 0f; out[i++] = z1; out[i++] = 0f; out[i++] = 1f; out[i++] = 0f
+            // Vértice 0
+            out[i++] = x0; out[i++] = 0f; out[i++] = z0; out[i++] = 0f; out[i++] = 1f; out[i++] = 0f
+        }
+        return out
     }
 
     private companion object {
         const val BYTES_PER_FLOAT: Int = 4
-        const val FLOATS_PER_VERTEX: Int = 6
-        const val STRIDE_BYTES: Int = FLOATS_PER_VERTEX * BYTES_PER_FLOAT
-        const val NORMAL_OFFSET_BYTES: Int = 3 * BYTES_PER_FLOAT
+        const val SOLID_STRIDE_BYTES: Int = 6 * BYTES_PER_FLOAT
+        const val SOLID_NORMAL_OFFSET_BYTES: Int = 3 * BYTES_PER_FLOAT
 
         const val ARENA_HALF_SIZE: Float = 10.0f
         const val WALL_HEIGHT: Float = 3.5f
         const val PLAYER_WALL_MARGIN: Float = 0.7f
         const val PLAYER_MOVE_SPEED: Float = 5.5f
+        const val PLAYER_CROUCH_SPEED: Float = 2.8f
+        const val JUMP_VELOCITY: Float = 6.2f
+        const val GRAVITY: Float = 16.5f
+        const val CROUCH_EYE_OFFSET: Float = -0.34f
 
         const val FLOOR_VERTEX_COUNT: Int = 6
-        const val CUBE_VERTEX_COUNT: Int = 36
+        const val WEAPON_VERTEX_COUNT: Int = 72 // 2 cajas * 36
+        const val SHADOW_VERTEX_COUNT: Int = 30 // 10 triángulos
 
         const val MAX_DELTA_TIME: Float = 0.05f
-        const val FIRE_COOLDOWN_SEC: Float = 0.22f
         const val MAX_RAY_DIST: Float = 40.0f
         const val MIN_PITCH_RAD: Float = -1.15f
         const val MAX_PITCH_RAD: Float = 1.15f
         const val TWO_PI: Float = 6.2831855f
-        const val RAD_TO_DEG: Float = 57.29578f
 
-        const val VERTEX_SHADER_CODE: String = """
+        const val SOLID_VERTEX_SHADER: String = """
             uniform mat4 uMvpMatrix;
             uniform mat4 uModelMatrix;
             attribute vec3 aPosition;
@@ -700,16 +1009,49 @@ class GameRenderer(
             }
         """
 
-        const val FRAGMENT_SHADER_CODE: String = """
+        const val SOLID_FRAGMENT_SHADER: String = """
             precision mediump float;
             uniform vec3 uColor;
+            uniform float uAlpha;
             uniform vec3 uLightDir;
             varying mediump vec3 vNormal;
             void main() {
                 vec3 n = normalize(vNormal);
                 float diffuse = max(dot(n, uLightDir), 0.0);
-                float lighting = 0.42 + 0.58 * diffuse;
-                gl_FragColor = vec4(uColor * lighting, 1.0);
+                float lighting = 0.44 + 0.56 * diffuse;
+                gl_FragColor = vec4(uColor * lighting, uAlpha);
+            }
+        """
+
+        const val RIG_VERTEX_SHADER: String = """
+            uniform mat4 uMvpMatrix;
+            uniform mat4 uModelMatrix;
+            attribute vec3 aPosition;
+            attribute vec3 aNormal;
+            attribute vec2 aTexCoord;
+            varying mediump vec3 vNormal;
+            varying mediump vec2 vTexCoord;
+            void main() {
+                vNormal = (uModelMatrix * vec4(aNormal, 0.0)).xyz;
+                vTexCoord = aTexCoord;
+                gl_Position = uMvpMatrix * vec4(aPosition, 1.0);
+            }
+        """
+
+        const val RIG_FRAGMENT_SHADER: String = """
+            precision mediump float;
+            uniform sampler2D uTexture;
+            uniform vec3 uLightDir;
+            uniform vec3 uTint;
+            varying mediump vec3 vNormal;
+            varying mediump vec2 vTexCoord;
+            void main() {
+                vec4 texel = texture2D(uTexture, vTexCoord);
+                if (texel.a < 0.1) discard;
+                vec3 n = normalize(vNormal);
+                float diffuse = max(dot(n, uLightDir), 0.0);
+                float lighting = 0.48 + 0.52 * diffuse;
+                gl_FragColor = vec4(texel.rgb * uTint * lighting, 1.0);
             }
         """
     }

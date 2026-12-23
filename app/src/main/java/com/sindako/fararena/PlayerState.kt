@@ -14,6 +14,10 @@ class PlayerState {
     var hp: Int = MAX_HP
     var fired: Boolean = false
     var skinId: Int = 0
+    var weaponIndex: Int = 0
+    var armModel: Int = 0 // 0 = CLASSIC, 1 = SLIM
+    var customSkinHash: String = ""
+    var localSkinSlot: Int = -1 // -1 => usar fallback de skin base predefinida
 
     var lastSeenMs: Long = 0L
     var firedUntilMs: Long = 0L
@@ -30,6 +34,10 @@ class PlayerState {
         hp = MAX_HP
         fired = false
         skinId = 0
+        weaponIndex = 0
+        armModel = 0
+        customSkinHash = ""
+        localSkinSlot = -1
         lastSeenMs = 0L
         firedUntilMs = 0L
         respawnTimer = 0f
@@ -45,7 +53,8 @@ class PlayerState {
         pitch: Float,
         hp: Int,
         fired: Boolean,
-        skinId: Int = 0
+        skinId: Int = 0,
+        armModel: Int = 0
     ) {
         this.id = id
         this.active = active
@@ -57,6 +66,7 @@ class PlayerState {
         this.hp = hp
         this.fired = fired
         this.skinId = skinId
+        this.armModel = armModel
     }
 
     fun copyFrom(other: PlayerState) {
@@ -70,6 +80,10 @@ class PlayerState {
         hp = other.hp
         fired = other.fired
         skinId = other.skinId
+        weaponIndex = other.weaponIndex
+        armModel = other.armModel
+        customSkinHash = other.customSkinHash
+        localSkinSlot = other.localSkinSlot
         lastSeenMs = other.lastSeenMs
         firedUntilMs = other.firedUntilMs
         respawnTimer = other.respawnTimer

@@ -23,7 +23,9 @@ class MenuActivity : Activity() {
         summaryView = findViewById(R.id.tv_menu_summary)
 
         findViewById<Button>(R.id.btn_menu_play).setOnClickListener {
-            startActivity(Intent(this, PlayModeActivity::class.java))
+            val playIntent = Intent(this, PlayModeActivity::class.java)
+            LoadoutPrefs.loadSnapshot(this).writeToIntent(playIntent)
+            startActivity(playIntent)
         }
         findViewById<Button>(R.id.btn_menu_loadout).setOnClickListener {
             startActivity(Intent(this, LoadoutActivity::class.java))
@@ -38,10 +40,12 @@ class MenuActivity : Activity() {
     override fun onResume() {
         super.onResume()
         applyImmersiveFullscreen()
-        val weaponName = GamePrefs.WEAPON_NAMES[GamePrefs.getWeaponId(this)]
-        val skinName = GamePrefs.SKIN_NAMES[GamePrefs.getSkinId(this)]
+        val snapshot = LoadoutPrefs.loadSnapshot(this)
+        val weaponName = GamePrefs.WEAPON_NAMES[snapshot.weaponIndex]
+        val skinName = SkinRepository.getSkinLabel(this)
+        val armLabel = if (snapshot.armModel == LoadoutPrefs.ARM_MODEL_SLIM) "SLIM" else "CLASSIC"
         val fps = GamePrefs.getTargetFps(this)
-        summaryView?.text = "$weaponName · $skinName · ${fps} FPS"
+        summaryView?.text = "$weaponName · $skinName ($armLabel) · ${fps} FPS"
     }
 
     @Suppress("DEPRECATION")

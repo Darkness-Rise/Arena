@@ -8,6 +8,10 @@ object LanProtocol {
     const val DISCOVERY_PORT: Int = 45455
     const val SHA256_BYTES: Int = 32
     const val MAX_ROOM_NAME_BYTES: Int = 32
+    const val MAX_PROFILE_ID_BYTES: Int = 32
+    const val MAX_SKIN_HASH_BYTES: Int = 16
+    const val ARM_CLASSIC: Int = 0
+    const val ARM_SLIM: Int = 1
     const val MAGIC_BYTE_0: Byte = 'F'.code.toByte()
     const val MAGIC_BYTE_1: Byte = 'A'.code.toByte()
     const val MAGIC_BYTE_2: Byte = 'R'.code.toByte()
@@ -45,9 +49,16 @@ object LanProtocol {
 
     class JoinReqMessage {
         var skinId: Int = 0
+        var armModel: Int = ARM_CLASSIC
         var hasPassword: Boolean = false
         val passwordHash: ByteArray = ByteArray(SHA256_BYTES)
         var passwordHashLength: Int = 0
+        val weaponIdBytes: ByteArray = ByteArray(MAX_PROFILE_ID_BYTES)
+        var weaponIdLength: Int = 0
+        val skinIdBytes: ByteArray = ByteArray(MAX_PROFILE_ID_BYTES)
+        var skinIdLength: Int = 0
+        val customSkinHashBytes: ByteArray = ByteArray(MAX_SKIN_HASH_BYTES)
+        var customSkinHashLength: Int = 0
     }
 
     class AuthReqMessage {
@@ -122,7 +133,14 @@ object LanProtocol {
         out: ByteBuffer,
         skinId: Int,
         hasPassword: Boolean,
-        passwordHash: ByteArray
+        passwordHash: ByteArray,
+        weaponIdBytes: ByteArray = EMPTY_BYTES,
+        weaponIdLength: Int = 0,
+        skinIdBytes: ByteArray = EMPTY_BYTES,
+        skinIdLength: Int = 0,
+        armModel: Int = ARM_CLASSIC,
+        customSkinHashBytes: ByteArray = EMPTY_BYTES,
+        customSkinHashLength: Int = 0
     ): Int {
         writeHeader(out, MSG_JOIN_REQ)
         out.put(skinId.coerceIn(0, 255).toByte())
@@ -132,6 +150,11 @@ object LanProtocol {
         if (sendHash) {
             out.put(passwordHash, 0, SHA256_BYTES)
         }
+        // Bloque opcional de perfil de equipamiento (compatible con lectores antiguos)
+        out.put(if (armModel == ARM_SLIM) ARM_SLIM.toByte() else ARM_CLASSIC.toByte())
+        writeBoundedBytes(out, weaponIdBytes, weaponIdLength, MAX_PROFILE_ID_BYTES)
+        writeBoundedBytes(out, skinIdBytes, skinIdLength, MAX_PROFILE_ID_BYTES)
+        writeBoundedBytes(out, customSkinHashBytes, customSkinHashLength, MAX_SKIN_HASH_BYTES)
         return out.position()
     }
 
@@ -149,8 +172,43 @@ object LanProtocol {
         if (hashLen > 0) {
             buf.get(dst.passwordHash, 0, hashLen)
         }
+
+        // Perfil extendido opcional
+        dst.armModel = ARM_CLASSIC
+        dst.weaponIdLength = 0
+        dst.skinIdLength = 0
+        dst.customSkinHashLength = 0
+        if (buf.remaining() >= 4) {
+            dst.armModel = if ((buf.get().toInt() and 0xFF) == ARM_SLIM) ARM_SLIM else ARM_CLASSIC
+            dst.weaponIdLength = readBoundedBytes(buf, dst.weaponIdBytes, MAX_PROFILE_ID_BYTES)
+            if (dst.weaponIdLength < 0) return false
+            dst.skinIdLength = readBoundedBytes(buf, dst.skinIdBytes, MAX_PROFILE_ID_BYTES)
+            if (dst.skinIdLength < 0) return false
+            dst.customSkinHashLength = readBoundedBytes(buf, dst.customSkinHashBytes, MAX_SKIN_HASH_BYTES)
+            if (dst.customSkinHashLength < 0) return false
+        }
         return true
     }
+
+    private fun writeBoundedBytes(out: ByteBuffer, src: ByteArray, len: Int, maxLen: Int) {
+        val safeLen = len.coerceIn(0, minOf(maxLen, src.size))
+        out.put(safeLen.toByte())
+        if (safeLen > 0) {
+            out.put(src, 0, safeLen)
+        }
+    }
+
+    private fun readBoundedBytes(buf: ByteBuffer, dst: ByteArray, maxLen: Int): Int {
+        if (buf.remaining() < 1) return -1
+        val len = buf.get().toInt() and 0xFF
+        if (len > maxLen || buf.remaining() < len) return -1
+        if (len > 0) {
+            buf.get(dst, 0, len)
+        }
+        return len
+    }
+
+    private val EMPTY_BYTES: ByteArray = ByteArray(0)
 
     fun writeAuthReq(
         out: ByteBuffer,

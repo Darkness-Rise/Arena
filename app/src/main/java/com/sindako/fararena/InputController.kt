@@ -28,13 +28,25 @@ class InputController(context: Context) : View(context) {
     private var fireCy: Float = 0f
     private var fireRadius: Float = 60f
 
+    private var jumpCx: Float = 0f
+    private var jumpCy: Float = 0f
+    private var jumpRadius: Float = 42f
+
+    private var crouchCx: Float = 0f
+    private var crouchCy: Float = 0f
+    private var crouchRadius: Float = 38f
+
     // Multi-touch pointer tracking
     private var movePointerId: Int = MotionEvent.INVALID_POINTER_ID
     private var lookPointerId: Int = MotionEvent.INVALID_POINTER_ID
     private var firePointerId: Int = MotionEvent.INVALID_POINTER_ID
+    private var jumpPointerId: Int = MotionEvent.INVALID_POINTER_ID
+    private var crouchPointerId: Int = MotionEvent.INVALID_POINTER_ID
     private var lastLookX: Float = 0f
     private var lastLookY: Float = 0f
     private var firePressed: Boolean = false
+    private var jumpPressed: Boolean = false
+    private var crouchToggled: Boolean = false
 
     // Thread-safe input state consumed by GL thread (zero allocation)
     private val inputLock: Any = Any()
@@ -43,6 +55,8 @@ class InputController(context: Context) : View(context) {
     private var pendingYawDelta: Float = 0f
     private var pendingPitchDelta: Float = 0f
     private var pendingFire: Boolean = false
+    private var pendingJump: Boolean = false
+    private var crouchState: Boolean = false
 
     // Pre-allocated paints
     private val stickBasePaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -66,10 +80,23 @@ class InputController(context: Context) : View(context) {
         color = Color.argb(230, 242, 148, 38)
         style = Paint.Style.FILL
     }
+    private val auxIdlePaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(145, 22, 24, 34)
+        style = Paint.Style.FILL
+    }
+    private val auxActivePaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(215, 45, 43, 140)
+        style = Paint.Style.FILL
+    }
     private val fireTextPaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
         textSize = 22f
+    }
+    private val auxTextPaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textAlign = Paint.Align.CENTER
+        textSize = 18f
     }
     private val crosshairPaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(220, 240, 255, 240)
@@ -104,6 +131,23 @@ class InputController(context: Context) : View(context) {
         return didFire
     }
 
+    /**
+     * Devuelve bitmask sin asignaciones: bit 0 = salto, bit 1 = agachado.
+     */
+    fun consumeActionFlags(): Int {
+        var flags = 0
+        synchronized(inputLock) {
+            if (pendingJump) {
+                flags = flags or FLAG_JUMP
+                pendingJump = false
+            }
+            if (crouchState) {
+                flags = flags or FLAG_CROUCH
+            }
+        }
+        return flags
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         viewWidth = w.toFloat()
@@ -123,7 +167,16 @@ class InputController(context: Context) : View(context) {
         fireCx = viewWidth * 0.87f
         fireCy = viewHeight * 0.73f
 
+        jumpRadius = ref * 0.075f
+        jumpCx = fireCx - fireRadius * 1.48f
+        jumpCy = fireCy - fireRadius * 0.92f
+
+        crouchRadius = ref * 0.07f
+        crouchCx = fireCx - fireRadius * 1.85f
+        crouchCy = fireCy + fireRadius * 0.36f
+
         fireTextPaint.textSize = ref * 0.042f
+        auxTextPaint.textSize = ref * 0.028f
         stickRingPaint.strokeWidth = ref * 0.006f
         crosshairPaint.strokeWidth = ref * 0.005f
     }
@@ -142,6 +195,19 @@ class InputController(context: Context) : View(context) {
         canvas.drawCircle(fireCx, fireCy, fireRadius, stickRingPaint)
         val textOffsetY = (fireTextPaint.descent() + fireTextPaint.ascent()) * 0.5f
         canvas.drawText("DISPARAR", fireCx, fireCy - textOffsetY, fireTextPaint)
+
+        // SALTAR button
+        val jPaint = if (jumpPressed) auxActivePaint else auxIdlePaint
+        canvas.drawCircle(jumpCx, jumpCy, jumpRadius, jPaint)
+        canvas.drawCircle(jumpCx, jumpCy, jumpRadius, stickRingPaint)
+        val auxOffsetY = (auxTextPaint.descent() + auxTextPaint.ascent()) * 0.5f
+        canvas.drawText("SALTAR", jumpCx, jumpCy - auxOffsetY, auxTextPaint)
+
+        // AGACHAR toggle button
+        val cPaint = if (crouchToggled) auxActivePaint else auxIdlePaint
+        canvas.drawCircle(crouchCx, crouchCy, crouchRadius, cPaint)
+        canvas.drawCircle(crouchCx, crouchCy, crouchRadius, stickRingPaint)
+        canvas.drawText("AGACH", crouchCx, crouchCy - auxOffsetY, auxTextPaint)
 
         // Center crosshair
         val cx = viewWidth * 0.5f
@@ -175,12 +241,30 @@ class InputController(context: Context) : View(context) {
                         updateMoveVector(0f, 0f)
                         invalidate()
                     }
-                } else if (isInsideFireButton(x, y)) {
+                } else if (isInsideCircle(x, y, fireCx, fireCy, fireRadius * 1.18f)) {
                     if (firePointerId == MotionEvent.INVALID_POINTER_ID) {
                         firePointerId = pid
                         firePressed = true
                         synchronized(inputLock) {
                             pendingFire = true
+                        }
+                        invalidate()
+                    }
+                } else if (isInsideCircle(x, y, jumpCx, jumpCy, jumpRadius * 1.25f)) {
+                    if (jumpPointerId == MotionEvent.INVALID_POINTER_ID) {
+                        jumpPointerId = pid
+                        jumpPressed = true
+                        synchronized(inputLock) {
+                            pendingJump = true
+                        }
+                        invalidate()
+                    }
+                } else if (isInsideCircle(x, y, crouchCx, crouchCy, crouchRadius * 1.25f)) {
+                    if (crouchPointerId == MotionEvent.INVALID_POINTER_ID) {
+                        crouchPointerId = pid
+                        crouchToggled = !crouchToggled
+                        synchronized(inputLock) {
+                            crouchState = crouchToggled
                         }
                         invalidate()
                     }
@@ -250,6 +334,8 @@ class InputController(context: Context) : View(context) {
                 releasePointer(movePointerId)
                 releasePointer(lookPointerId)
                 releasePointer(firePointerId)
+                releasePointer(jumpPointerId)
+                releasePointer(crouchPointerId)
                 return true
             }
         }
@@ -279,6 +365,14 @@ class InputController(context: Context) : View(context) {
             firePressed = false
             needsRedraw = true
         }
+        if (pid != MotionEvent.INVALID_POINTER_ID && pid == jumpPointerId) {
+            jumpPointerId = MotionEvent.INVALID_POINTER_ID
+            jumpPressed = false
+            needsRedraw = true
+        }
+        if (pid != MotionEvent.INVALID_POINTER_ID && pid == crouchPointerId) {
+            crouchPointerId = MotionEvent.INVALID_POINTER_ID
+        }
         if (needsRedraw) {
             invalidate()
         }
@@ -291,10 +385,14 @@ class InputController(context: Context) : View(context) {
         }
     }
 
-    private fun isInsideFireButton(x: Float, y: Float): Boolean {
-        val dx = x - fireCx
-        val dy = y - fireCy
-        val hitR = fireRadius * 1.18f
+    private fun isInsideCircle(x: Float, y: Float, cx: Float, cy: Float, hitR: Float): Boolean {
+        val dx = x - cx
+        val dy = y - cy
         return (dx * dx + dy * dy) <= (hitR * hitR)
+    }
+
+    companion object {
+        const val FLAG_JUMP: Int = 1
+        const val FLAG_CROUCH: Int = 2
     }
 }

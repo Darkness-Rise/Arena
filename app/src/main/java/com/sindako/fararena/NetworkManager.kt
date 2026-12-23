@@ -77,6 +77,53 @@ class NetworkManager(context: Context) {
     private var clientPasswordHash: ByteArray = ByteArray(0)
     private var localSkinId: Int = 0
     private var localWeaponDamage: Int = PlayerState.DAMAGE_PER_SHOT
+    private var localWeaponIndex: Int = 0
+    private var localArmModel: Int = LanProtocol.ARM_CLASSIC
+    private val localWeaponIdBytes: ByteArray = ByteArray(LanProtocol.MAX_PROFILE_ID_BYTES)
+    private var localWeaponIdLen: Int = 0
+    private val localSkinIdBytes: ByteArray = ByteArray(LanProtocol.MAX_PROFILE_ID_BYTES)
+    private var localSkinIdLen: Int = 0
+    private val localCustomHashBytes: ByteArray = ByteArray(LanProtocol.MAX_SKIN_HASH_BYTES)
+    private var localCustomHashLen: Int = 0
+    private val profileScratchBytes: ByteArray = ByteArray(LanProtocol.MAX_PROFILE_ID_BYTES)
+    // Índice en memoria de hashes cortos locales (se llena al iniciar sala para no bloquear UDP)
+    @Volatile
+    private var knownLocalSkinHashes: HashSet<String> = HashSet()
+
+    private fun refreshLocalSkinHashIndex() {
+        val set = HashSet<String>()
+        val saved = SkinRepository.listSavedSkins(appContext)
+        for (i in 0 until saved.size) {
+            val h = LoadoutPrefs.shortHash(SkinRepository.computeFileSha256Hex(saved[i].file))
+            if (h.length >= 8) {
+                set.add(h.lowercase())
+            }
+        }
+        knownLocalSkinHashes = set
+    }
+
+    fun setLocalLoadout(snapshot: LoadoutPrefs.LoadoutSnapshot) {
+        localSkinId = snapshot.presetSkinIndex
+        localWeaponIndex = snapshot.weaponIndex
+        localArmModel = if (snapshot.armModel == LoadoutPrefs.ARM_MODEL_SLIM) {
+            LanProtocol.ARM_SLIM
+        } else {
+            LanProtocol.ARM_CLASSIC
+        }
+        localWeaponIdLen = encodeBoundedUtf8(snapshot.weaponId, localWeaponIdBytes, LanProtocol.MAX_PROFILE_ID_BYTES)
+        localSkinIdLen = encodeBoundedUtf8(snapshot.skinId, localSkinIdBytes, LanProtocol.MAX_PROFILE_ID_BYTES)
+        val shortHash = LoadoutPrefs.shortHash(snapshot.customSkinHash)
+        localCustomHashLen = encodeBoundedUtf8(shortHash, localCustomHashBytes, LanProtocol.MAX_SKIN_HASH_BYTES)
+    }
+
+    private fun encodeBoundedUtf8(value: String, dst: ByteArray, maxLen: Int): Int {
+        val raw = value.toByteArray(Charsets.UTF_8)
+        val len = raw.size.coerceAtMost(maxLen)
+        if (len > 0) {
+            System.arraycopy(raw, 0, dst, 0, len)
+        }
+        return len
+    }
 
     // Respawn handoff from network thread to GL thread (primitive fields only)
     private var pendingRespawn: Boolean = false
@@ -216,7 +263,8 @@ class NetworkManager(context: Context) {
         synchronized(stateLock) {
             resetRosterLocked()
             val p0 = players[0]
-            p0.set(0, true, SPAWN_X[0], 0f, SPAWN_Z[0], SPAWN_YAW[0], 0f, PlayerState.MAX_HP, false, skinId)
+            p0.set(0, true, SPAWN_X[0], 0f, SPAWN_Z[0], SPAWN_YAW[0], 0f, PlayerState.MAX_HP, false, skinId, localArmModel)
+            p0.weaponIndex = localWeaponIndex
             p0.lastSeenMs = System.currentTimeMillis()
             localX = SPAWN_X[0]
             localY = 0f
@@ -231,6 +279,7 @@ class NetworkManager(context: Context) {
             respawnYaw = SPAWN_YAW[0]
         }
 
+        refreshLocalSkinHashIndex()
         recvThread = Thread({ runHostReceiveLoop() }, "FarArena-HostRecv").apply {
             isDaemon = true
             start()
@@ -521,6 +570,48 @@ class NetworkManager(context: Context) {
             0
         }
 
+        // Perfil extendido opcional: armModel, weaponId, skinId, customSkinHash
+        var remoteArmModel = LanProtocol.ARM_CLASSIC
+        var remoteWeaponIdx = 0
+        var remoteSkinHash = ""
+        if (recvBuffer.remaining() >= 4) {
+            remoteArmModel = if ((recvBuffer.get().toInt() and 0xFF) == LanProtocol.ARM_SLIM) {
+                LanProtocol.ARM_SLIM
+            } else {
+                LanProtocol.ARM_CLASSIC
+            }
+            val wLen = recvBuffer.get().toInt() and 0xFF
+            if (wLen <= LanProtocol.MAX_PROFILE_ID_BYTES && recvBuffer.remaining() >= wLen) {
+                if (wLen > 0) {
+                    recvBuffer.get(profileScratchBytes, 0, wLen)
+                    val wId = String(profileScratchBytes, 0, wLen, Charsets.UTF_8)
+                    remoteWeaponIdx = LoadoutPrefs.weaponIndexOf(wId)
+                }
+            }
+            if (recvBuffer.remaining() >= 1) {
+                val sLen = recvBuffer.get().toInt() and 0xFF
+                if (sLen <= LanProtocol.MAX_PROFILE_ID_BYTES && recvBuffer.remaining() >= sLen) {
+                    if (sLen > 0) {
+                        recvBuffer.position(recvBuffer.position() + sLen)
+                    }
+                }
+            }
+            if (recvBuffer.remaining() >= 1) {
+                val hLen = recvBuffer.get().toInt() and 0xFF
+                if (hLen <= LanProtocol.MAX_SKIN_HASH_BYTES && recvBuffer.remaining() >= hLen) {
+                    if (hLen > 0) {
+                        recvBuffer.get(profileScratchBytes, 0, hLen)
+                        remoteSkinHash = String(profileScratchBytes, 0, hLen, Charsets.UTF_8)
+                    }
+                }
+            }
+        }
+
+        // Verificación local O(1) no bloqueante de skin remota por hash (fallback seguro a skinId base)
+        val hasLocalRemoteSkin = remoteSkinHash.length >= 8 &&
+            knownLocalSkinHashes.contains(remoteSkinHash.lowercase())
+        val safeFallbackSlot = if (hasLocalRemoteSkin) 0 else -1
+
         var assignedId = -1
         synchronized(stateLock) {
             for (i in 1 until PlayerState.MAX_PLAYERS) {
@@ -531,6 +622,10 @@ class NetworkManager(context: Context) {
                     assignedId = i
                     players[i].lastSeenMs = now
                     players[i].skinId = skinId
+                    players[i].armModel = remoteArmModel
+                    players[i].weaponIndex = remoteWeaponIdx
+                    players[i].customSkinHash = remoteSkinHash
+                    players[i].localSkinSlot = safeFallbackSlot
                     break
                 }
             }
@@ -550,8 +645,12 @@ class NetworkManager(context: Context) {
                             pitch = 0f,
                             hp = PlayerState.MAX_HP,
                             fired = false,
-                            skinId = skinId
+                            skinId = skinId,
+                            armModel = remoteArmModel
                         )
+                        players[i].weaponIndex = remoteWeaponIdx
+                        players[i].customSkinHash = remoteSkinHash
+                        players[i].localSkinSlot = safeFallbackSlot
                         players[i].lastSeenMs = now
                         players[i].respawnTimer = 0f
                         players[i].firedUntilMs = 0L
@@ -765,7 +864,9 @@ class NetworkManager(context: Context) {
                         sendBuffer.putFloat(p.yaw)
                         sendBuffer.putFloat(p.pitch)
                         sendBuffer.put(p.hp.coerceIn(0, PlayerState.MAX_HP).toByte())
-                        val flags = (if (p.fired) 0x80 else 0) or (p.skinId and 0x7F)
+                        val flags = (if (p.fired) 0x80 else 0) or
+                            (if (p.armModel == LanProtocol.ARM_SLIM) 0x40 else 0) or
+                            (p.skinId and 0x3F)
                         sendBuffer.put(flags.toByte())
                     }
                     payloadLen = sendBuffer.position()
@@ -969,6 +1070,20 @@ class NetworkManager(context: Context) {
                 sendBuffer.put(clientPasswordHash, 0, SHA256_BYTES)
             }
             sendBuffer.put(localSkinId.toByte())
+            // Bloque de perfil de equipamiento: armModel, weaponId, skinId, customSkinHash
+            sendBuffer.put(if (localArmModel == LanProtocol.ARM_SLIM) 1.toByte() else 0.toByte())
+            sendBuffer.put(localWeaponIdLen.toByte())
+            if (localWeaponIdLen > 0) {
+                sendBuffer.put(localWeaponIdBytes, 0, localWeaponIdLen)
+            }
+            sendBuffer.put(localSkinIdLen.toByte())
+            if (localSkinIdLen > 0) {
+                sendBuffer.put(localSkinIdBytes, 0, localSkinIdLen)
+            }
+            sendBuffer.put(localCustomHashLen.toByte())
+            if (localCustomHashLen > 0) {
+                sendBuffer.put(localCustomHashBytes, 0, localCustomHashLen)
+            }
             sendPacket.address = addr
             sendPacket.port = port
             sendPacket.length = sendBuffer.position()
@@ -1053,11 +1168,12 @@ class NetworkManager(context: Context) {
                 val hp = recvBuffer.get().toInt() and 0xFF
                 val flags = recvBuffer.get().toInt() and 0xFF
                 val fired = (flags and 0x80) != 0
-                val skinId = (flags and 0x7F).coerceIn(0, GamePrefs.SKIN_NAMES.size - 1)
+                val armModel = if ((flags and 0x40) != 0) LanProtocol.ARM_SLIM else LanProtocol.ARM_CLASSIC
+                val skinId = (flags and 0x3F).coerceIn(0, GamePrefs.SKIN_NAMES.size - 1)
 
                 if (id in 0 until PlayerState.MAX_PLAYERS) {
                     val p = players[id]
-                    p.set(id, true, x, y, z, yaw, pitch, hp, fired, skinId)
+                    p.set(id, true, x, y, z, yaw, pitch, hp, fired, skinId, armModel)
                     active++
                     if (id == myId) {
                         localHp = hp

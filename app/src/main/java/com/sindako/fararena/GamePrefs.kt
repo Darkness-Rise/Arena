@@ -14,6 +14,10 @@ object GamePrefs {
     private const val KEY_QUALITY: String = "quality"
     private const val KEY_TARGET_FPS: String = "target_fps"
     private const val KEY_LAST_ROOM_NAME: String = "last_room_name"
+    private const val KEY_CUSTOM_SKIN_PATH: String = "custom_skin_path"
+    private const val KEY_SKIN_ARM_MODEL: String = "skin_arm_model"
+    private const val KEY_SKIN_OVERLAY_ENABLED: String = "skin_overlay_enabled"
+    private const val KEY_SKIN_LINEAR_FILTER: String = "skin_linear_filter"
 
     // Intent extras passed from menus into MainActivity
     const val EXTRA_ROLE: String = "extra_role"
@@ -26,6 +30,13 @@ object GamePrefs {
     const val EXTRA_PASSWORD_HASH: String = "extra_password_hash"
     const val EXTRA_WEAPON_ID: String = "extra_weapon_id"
     const val EXTRA_SKIN_ID: String = "extra_skin_id"
+    const val EXTRA_CUSTOM_SKIN_PATH: String = "extra_custom_skin_path"
+    const val EXTRA_ARM_MODEL: String = "extra_arm_model"
+    const val EXTRA_OVERLAY_ENABLED: String = "extra_overlay_enabled"
+    const val EXTRA_LINEAR_FILTER: String = "extra_linear_filter"
+
+    const val ARM_CLASSIC: Int = 0
+    const val ARM_SLIM: Int = 1
 
     const val DEFAULT_HOST_PORT: Int = 45454
     const val DEFAULT_ROUND_MINUTES: Int = 5
@@ -130,6 +141,42 @@ object GamePrefs {
     fun setLastRoomName(context: Context, name: String) {
         val clean = sanitizeRoomName(name)
         prefs(context).edit().putString(KEY_LAST_ROOM_NAME, clean).apply()
+    }
+
+    fun getCustomSkinPath(context: Context): String {
+        return prefs(context).getString(KEY_CUSTOM_SKIN_PATH, "") ?: ""
+    }
+
+    fun setCustomSkinPath(context: Context, path: String) {
+        prefs(context).edit().putString(KEY_CUSTOM_SKIN_PATH, path).apply()
+    }
+
+    fun getArmModel(context: Context): Int {
+        val v = prefs(context).getInt(KEY_SKIN_ARM_MODEL, ARM_CLASSIC)
+        return if (v == ARM_SLIM) ARM_SLIM else ARM_CLASSIC
+    }
+
+    fun setArmModel(context: Context, armModel: Int) {
+        prefs(context).edit().putInt(
+            KEY_SKIN_ARM_MODEL,
+            if (armModel == ARM_SLIM) ARM_SLIM else ARM_CLASSIC
+        ).apply()
+    }
+
+    fun isOverlayEnabled(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_SKIN_OVERLAY_ENABLED, true)
+    }
+
+    fun setOverlayEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SKIN_OVERLAY_ENABLED, enabled).apply()
+    }
+
+    fun isLinearSkinFilter(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_SKIN_LINEAR_FILTER, false)
+    }
+
+    fun setLinearSkinFilter(context: Context, linear: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SKIN_LINEAR_FILTER, linear).apply()
     }
 
     fun sanitizeRoomName(input: String): String {
