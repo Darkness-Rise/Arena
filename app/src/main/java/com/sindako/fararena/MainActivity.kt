@@ -6,17 +6,14 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.util.TypedValue
-import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.sindako.fararena.network.LanProtocol
 
 class MainActivity : Activity() {
 
@@ -24,7 +21,7 @@ class MainActivity : Activity() {
     private var gameSurfaceView: GameSurfaceView? = null
     private var hudOverlayView: HudOverlayView? = null
     private var gameRendererRef: GameRenderer? = null
-    private var pauseOverlayView: View? = null
+    private var pauseMenuController: PauseMenuController? = null
     private var hpTextView: TextView? = null
     private var ammoTextView: TextView? = null
     private var timerTextView: TextView? = null
@@ -32,8 +29,8 @@ class MainActivity : Activity() {
     private var netDebugTextView: TextView? = null
     private var showNetDebug: Boolean = false
     private var inGameView: Boolean = false
-    private var isPausedOverlayOpen: Boolean = false
     private var currentWeaponId: Int = 0
+    private val slotDisplayNames: Array<String> = arrayOf("", "", "")
     private var deniedShown: Boolean = false
 
     private val hudHandler: Handler = Handler(Looper.getMainLooper())
@@ -76,45 +73,54 @@ class MainActivity : Activity() {
         }
         val passwordHash = intent.getStringExtra(GamePrefs.EXTRA_PASSWORD_HASH) ?: ""
 
-        val snapshot = LoadoutPrefs.LoadoutSnapshot.fromIntent(intent, this)
+        val weapons = LoadoutPrefs.WeaponsSnapshot.fromIntent(intent, this)
+        val skin = SkinPrefs.SkinSnapshot.fromIntent(intent, this)
+        val snapshot = LoadoutPrefs.LoadoutSnapshot.compose(weapons, skin)
         val rawWeaponId = if (intent.hasExtra(LoadoutPrefs.EXTRA_LOADOUT_WEAPON_ID)) {
-            snapshot.weaponIndex
+            weapons.weaponIndex
         } else if (intent.hasExtra(GamePrefs.EXTRA_WEAPON_ID)) {
-            intent.getIntExtra(GamePrefs.EXTRA_WEAPON_ID, snapshot.weaponIndex)
+            intent.getIntExtra(GamePrefs.EXTRA_WEAPON_ID, weapons.weaponIndex)
         } else {
-            intent.getIntExtra("weaponId", snapshot.weaponIndex)
+            intent.getIntExtra("weaponId", weapons.weaponIndex)
         }
-        val rawSkinId = if (intent.hasExtra(LoadoutPrefs.EXTRA_LOADOUT_SKIN_ID)) {
-            snapshot.presetSkinIndex
+        val rawSkinId = if (intent.hasExtra(SkinPrefs.EXTRA_SKIN_ID) || intent.hasExtra(LoadoutPrefs.EXTRA_LOADOUT_SKIN_ID)) {
+            skin.presetSkinIndex
         } else if (intent.hasExtra(GamePrefs.EXTRA_SKIN_ID)) {
-            intent.getIntExtra(GamePrefs.EXTRA_SKIN_ID, snapshot.presetSkinIndex)
+            intent.getIntExtra(GamePrefs.EXTRA_SKIN_ID, skin.presetSkinIndex)
         } else {
-            intent.getIntExtra("skinId", snapshot.presetSkinIndex)
+            intent.getIntExtra("skinId", skin.presetSkinIndex)
         }
         val weaponId = rawWeaponId.coerceIn(0, GamePrefs.WEAPON_NAMES.size - 1)
         val skinId = rawSkinId.coerceIn(0, GamePrefs.SKIN_NAMES.size - 1)
         val customSkinPath = intent.getStringExtra(GamePrefs.EXTRA_CUSTOM_SKIN_PATH)
             ?.takeIf { it.isNotEmpty() }
-            ?: snapshot.resolveCustomSkinPath(this)
-        val armModel = snapshot.armModelCode
-        val overlayEnabled = snapshot.overlayEnabled
-        val linearFilter = if (intent.hasExtra(GamePrefs.EXTRA_LINEAR_FILTER)) {
-            intent.getBooleanExtra(GamePrefs.EXTRA_LINEAR_FILTER, GamePrefs.isLinearSkinFilter(this))
+            ?: skin.resolveCustomSkinPath(this)
+        val armModel = skin.armModelCode
+        val overlayEnabled = if (intent.hasExtra(SkinPrefs.EXTRA_SKIN_OVERLAY) || intent.hasExtra(LoadoutPrefs.EXTRA_LOADOUT_OVERLAY)) {
+            skin.overlayEnabled
         } else {
-            GamePrefs.isLinearSkinFilter(this)
+            SettingsPrefs.isOverlayEnabled(this)
         }
-        val weaponDamage = GamePrefs.WEAPON_DAMAGES[weaponId]
-        val sensitivity = GamePrefs.getSensitivityRadians(this)
-        val adsSensitivity = HudPrefs.getAdsSensitivityRadians(this)
-        val quality = GamePrefs.getQuality(this)
-        val targetFps = GamePrefs.getTargetFps(this)
-        val interpDelayMs = GamePrefs.getInterpDelayMs(this).toLong()
-        showNetDebug = GamePrefs.isNetDebugOverlayEnabled(this)
+        val linearFilter = if (intent.hasExtra(GamePrefs.EXTRA_LINEAR_FILTER)) {
+            intent.getBooleanExtra(GamePrefs.EXTRA_LINEAR_FILTER, SettingsPrefs.isLinearTextureFilter(this))
+        } else {
+            SettingsPrefs.isLinearTextureFilter(this)
+        }
+        val weaponDamage = weapons.activeWeapon().damage
+        slotDisplayNames[0] = weapons.weaponForSlot(0).displayName
+        slotDisplayNames[1] = weapons.weaponForSlot(1).displayName
+        slotDisplayNames[2] = weapons.weaponForSlot(2).displayName
+        val sensitivity = SettingsPrefs.getGeneralSensitivityRadians(this)
+        val adsSensitivity = SettingsPrefs.getAdsSensitivityRadians(this)
+        val quality = SettingsPrefs.getQuality(this)
+        val targetFps = SettingsPrefs.getTargetFps(this)
+        val interpDelayMs = SettingsPrefs.getInterpDelayMs(this).toLong()
+        showNetDebug = SettingsPrefs.isNetStatsOverlayEnabled(this)
         currentWeaponId = weaponId
         deniedShown = false
 
         networkManager.setInterpDelayMs(interpDelayMs)
-        networkManager.setLocalLoadout(snapshot)
+        networkManager.setLocalProfile(weapons, skin)
         when (role) {
             NetworkManager.Role.HOST -> networkManager.startHost(
                 name = roomName,
@@ -138,12 +144,16 @@ class MainActivity : Activity() {
             )
         }
 
+        setContentView(R.layout.activity_game)
+
+        val glContainer = findViewById<FrameLayout>(R.id.game_gl_container)
         val hudOverlay = HudOverlayView(this).apply {
             setLookSensitivity(sensitivity)
             setAdsSensitivity(adsSensitivity)
         }
         hudOverlayView = hudOverlay
 
+        val debugHitboxes = SettingsPrefs.isHitboxDebugWireframeEnabled(this)
         val renderer = GameRenderer(networkManager, hudOverlay).apply {
             configure(
                 weaponId = weaponId,
@@ -154,31 +164,27 @@ class MainActivity : Activity() {
                 armModelCode = armModel,
                 overlayEnabled = overlayEnabled,
                 linearSkinFilter = linearFilter,
-                secondaryWeaponIndex = snapshot.secondaryIndex
+                secondaryWeaponIndex = snapshot.secondaryIndex,
+                debugHitboxes = debugHitboxes,
+                primaryWeaponIdStr = weapons.primaryWeaponId,
+                secondaryWeaponIdStr = weapons.secondaryWeaponId,
+                meleeOrPistolIdStr = weapons.meleeOrPistolId,
+                initialActiveSlot = weapons.activeSlot
             )
         }
         gameRendererRef = renderer
         val glView = GameSurfaceView(this, renderer)
         gameSurfaceView = glView
         inGameView = true
-        isPausedOverlayOpen = false
 
-        val container = FrameLayout(this).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        }
-
-        container.addView(
+        glContainer.addView(
             glView,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
-
-        container.addView(
+        glContainer.addView(
             hudOverlay,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -186,259 +192,80 @@ class MainActivity : Activity() {
             )
         )
 
-        val topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            val pad = dpToPx(10f)
-            setPadding(pad, pad, pad, pad)
-        }
+        hpTextView = findViewById(R.id.tv_hud_hp)
+        ammoTextView = findViewById(R.id.tv_hud_ammo)
+        timerTextView = findViewById(R.id.tv_hud_timer)
+        netStatusTextView = findViewById(R.id.tv_hud_status)
+        netStatusTextView?.text = networkManager.statusText
 
-        val backButton = Button(this).apply {
-            text = "PAUSA"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setBackgroundColor(Color.argb(195, 11, 11, 10))
-            val padH = dpToPx(12f)
-            val padV = dpToPx(6f)
-            setPadding(padH, padV, padH, padV)
-            setOnClickListener { setPauseOverlayVisible(true) }
-        }
-
-        val hpBadge = TextView(this).apply {
-            text = "HP: 100"
-            setTextColor(Color.rgb(122, 232, 148))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setBackgroundColor(Color.argb(175, 11, 11, 10))
-            val padH = dpToPx(10f)
-            val padV = dpToPx(6f)
-            setPadding(padH, padV, padH, padV)
-        }
-
-        val ammoBadge = TextView(this).apply {
-            text = "30/30"
-            setTextColor(Color.rgb(228, 236, 255))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setBackgroundColor(Color.argb(175, 11, 11, 10))
-            val padH = dpToPx(10f)
-            val padV = dpToPx(6f)
-            setPadding(padH, padV, padH, padV)
-        }
-
-        val timerBadge = TextView(this).apply {
-            text = "05:00"
-            setTextColor(Color.rgb(242, 244, 248))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setBackgroundColor(Color.argb(175, 45, 43, 140))
-            val padH = dpToPx(10f)
-            val padV = dpToPx(6f)
-            setPadding(padH, padV, padH, padV)
-        }
-
-        val statusBadge = TextView(this).apply {
-            text = networkManager.statusText
-            setTextColor(Color.rgb(225, 232, 240))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setBackgroundColor(Color.argb(175, 11, 11, 10))
-            val padH = dpToPx(10f)
-            val padV = dpToPx(6f)
-            setPadding(padH, padV, padH, padV)
-        }
-
-        hpTextView = hpBadge
-        ammoTextView = ammoBadge
-        timerTextView = timerBadge
-        netStatusTextView = statusBadge
-
-        topBar.addView(backButton)
-        topBar.addView(
-            hpBadge,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                leftMargin = dpToPx(8f)
-            }
-        )
-        topBar.addView(
-            ammoBadge,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                leftMargin = dpToPx(8f)
-            }
-        )
-        topBar.addView(
-            timerBadge,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                leftMargin = dpToPx(8f)
-            }
-        )
-        val camToggleBtn = Button(this).apply {
-            text = "1P"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setBackgroundColor(Color.argb(190, 45, 43, 140))
-            val padH = dpToPx(10f)
-            val padV = dpToPx(6f)
-            setPadding(padH, padV, padH, padV)
-            setOnClickListener {
-                val next = !renderer.isThirdPersonView()
-                renderer.setThirdPersonView(next)
-                text = if (next) "3P" else "1P"
-            }
-        }
-
-        topBar.addView(
-            statusBadge,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                leftMargin = dpToPx(8f)
-            }
-        )
-        topBar.addView(
-            camToggleBtn,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                leftMargin = dpToPx(8f)
-            }
-        )
-
-        container.addView(
-            topBar,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.START
-            )
-        )
-
-        val debugBadge = TextView(this).apply {
-            text = ""
-            setTextColor(Color.rgb(168, 224, 255))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            setBackgroundColor(Color.argb(170, 11, 11, 10))
-            val padH = dpToPx(8f)
-            val padV = dpToPx(4f)
-            setPadding(padH, padV, padH, padV)
-            visibility = if (showNetDebug) View.VISIBLE else View.GONE
-        }
+        val debugBadge = findViewById<TextView>(R.id.tv_hud_net_debug)
+        debugBadge.visibility = if (showNetDebug) View.VISIBLE else View.GONE
         netDebugTextView = debugBadge
-        container.addView(
-            debugBadge,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.END
-            ).apply {
-                topMargin = dpToPx(10f)
-                rightMargin = dpToPx(10f)
+
+        val pauseOverlay = findViewById<View>(R.id.pause_menu_overlay)
+        pauseMenuController = PauseMenuController(
+            activity = this,
+            overlayView = pauseOverlay,
+            onResume = {
+                hudOverlayView?.onHostResume()
+                applyImmersiveFullscreen()
+            },
+            onOpenSettings = {
+                startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
+            },
+            onOpenHudEditor = {
+                startActivity(Intent(this@MainActivity, HudEditorActivity::class.java))
+            },
+            onConfirmExit = {
+                exitMatchToMenu()
             }
         )
 
-        val pauseOverlay = buildPauseOverlay()
-        pauseOverlayView = pauseOverlay
-        container.addView(
-            pauseOverlay,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
+        findViewById<Button>(R.id.btn_game_pause).setOnClickListener {
+            openPauseMenu()
+        }
 
-        setContentView(container)
+        val camToggleBtn = findViewById<Button>(R.id.btn_game_cam)
+        camToggleBtn.setOnClickListener {
+            val next = !renderer.isThirdPersonView()
+            renderer.setThirdPersonView(next)
+            camToggleBtn.text = if (next) "3P" else "1P"
+        }
+
         applyImmersiveFullscreen()
         startHudUpdates()
     }
 
-    private fun buildPauseOverlay(): View {
-        val backdrop = FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(190, 11, 11, 10))
-            visibility = View.GONE
-            isClickable = true
-        }
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setBackgroundColor(Color.rgb(20, 21, 28))
-            val pad = dpToPx(22f)
-            setPadding(pad, pad, pad, pad)
-        }
-        val title = TextView(this).apply {
-            text = "PAUSA"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            gravity = Gravity.CENTER
-        }
-        val resumeBtn = Button(this).apply {
-            text = "Reanudar"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.rgb(45, 43, 140))
-            setOnClickListener { setPauseOverlayVisible(false) }
-        }
-        val hudBtn = Button(this).apply {
-            text = "Personalizar HUD"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.rgb(34, 36, 48))
-            setOnClickListener {
-                startActivity(Intent(this@MainActivity, HudEditorActivity::class.java))
-            }
-        }
-        val exitBtn = Button(this).apply {
-            text = "Salir de la partida"
-            isAllCaps = false
-            setTextColor(Color.rgb(245, 130, 125))
-            setBackgroundColor(Color.rgb(28, 22, 24))
-            setOnClickListener { exitMatchToMenu() }
-        }
-
-        val btnW = dpToPx(220f)
-        val btnH = dpToPx(42f)
-        val gap = dpToPx(10f)
-        card.addView(title)
-        card.addView(resumeBtn, LinearLayout.LayoutParams(btnW, btnH).apply { topMargin = gap + dpToPx(4f) })
-        card.addView(hudBtn, LinearLayout.LayoutParams(btnW, btnH).apply { topMargin = gap })
-        card.addView(exitBtn, LinearLayout.LayoutParams(btnW, btnH).apply { topMargin = gap })
-
-        backdrop.addView(
-            card,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
-            )
-        )
-        return backdrop
+    private fun openPauseMenu() {
+        pauseMenuController?.show()
+        hudOverlayView?.onHostPause()
     }
 
-    private fun setPauseOverlayVisible(visible: Boolean) {
-        isPausedOverlayOpen = visible
-        pauseOverlayView?.visibility = if (visible) View.VISIBLE else View.GONE
-        if (visible) {
-            hudOverlayView?.onHostPause()
-        } else {
-            hudOverlayView?.onHostResume()
-            applyImmersiveFullscreen()
-        }
+    /**
+     * Recarga en vivo los valores de [SettingsPrefs] al volver de Ajustes o del Editor de HUD
+     * sin destruir ni recrear el `GLSurfaceView`.
+     */
+    private fun applyLiveSettingsFromPrefs() {
+        hudOverlayView?.reloadConfig(this)
+        networkManager.setInterpDelayMs(SettingsPrefs.getInterpDelayMs(this).toLong())
+        showNetDebug = SettingsPrefs.isNetStatsOverlayEnabled(this)
+        netDebugTextView?.visibility = if (showNetDebug) View.VISIBLE else View.GONE
+        gameRendererRef?.applyLiveSettings(
+            quality = SettingsPrefs.getQuality(this),
+            targetFps = SettingsPrefs.getTargetFps(this),
+            overlayEnabled = SettingsPrefs.isOverlayEnabled(this),
+            linearSkinFilter = SettingsPrefs.isLinearTextureFilter(this),
+            debugHitboxes = SettingsPrefs.isHitboxDebugWireframeEnabled(this)
+        )
     }
 
     private fun updateHudOverlay() {
-        val denied = networkManager.joinDeniedMessage
-        if (denied != null && !deniedShown) {
+        val endedMsg = networkManager.sessionEndedMessage ?: networkManager.joinDeniedMessage
+        if (endedMsg != null && !deniedShown) {
             deniedShown = true
-            Toast.makeText(this, denied, Toast.LENGTH_LONG).show()
-            exitMatchToMenu()
+            gameRendererRef?.stopNetworkSnapshots()
+            Toast.makeText(this, endedMsg, Toast.LENGTH_LONG).show()
+            exitMatchToMenu(LanProtocol.REASON_TIMEOUT)
             return
         }
 
@@ -449,11 +276,14 @@ class MainActivity : Activity() {
 
         val r = gameRendererRef
         if (ammoView != null && r != null) {
-            if (r.hudIsReloading) {
+            val slotTag = WeaponSlot.fromIndex(r.hudActiveSlot).shortTag
+            if (r.hudIsMelee) {
+                ammoView.text = "$slotTag · MELEE"
+                ammoView.setTextColor(Color.rgb(168, 178, 255))
+            } else if (r.hudIsReloading) {
                 ammoView.text = "RECARGANDO..."
                 ammoView.setTextColor(Color.rgb(168, 212, 255))
             } else {
-                val slotTag = if (r.hudUsingSecondary) "S" else "P"
                 ammoView.text = "$slotTag · ${r.hudAmmoCurrent}/${r.hudAmmoMax}"
                 ammoView.setTextColor(
                     if (r.hudAmmoCurrent <= 4) Color.rgb(245, 152, 86) else Color.rgb(228, 236, 255)
@@ -484,7 +314,8 @@ class MainActivity : Activity() {
             NetworkManager.Role.CLIENT -> "CLIENT"
             NetworkManager.Role.OFFLINE -> "OFFLINE"
         }
-        val weaponName = GamePrefs.WEAPON_NAMES[currentWeaponId]
+        val activeSlotIdx = (r?.hudActiveSlot ?: 0).coerceIn(0, 2)
+        val weaponName = slotDisplayNames[activeSlotIdx].ifEmpty { WeaponCatalog.defaultForSlot(WeaponSlot.fromIndex(activeSlotIdx)).displayName }
         val playersText = "${networkManager.connectedCount}/${PlayerState.MAX_PLAYERS}"
         statusView.text = "$roleLabel · ${networkManager.statusText} · $weaponName · $playersText"
 
@@ -499,11 +330,19 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun exitMatchToMenu() {
+    private fun exitMatchToMenu(
+        reason: Int = if (networkManager.role == NetworkManager.Role.HOST) {
+            LanProtocol.REASON_HOST_LEFT
+        } else {
+            LanProtocol.REASON_VOLUNTARY
+        }
+    ) {
         stopHudUpdates()
         inGameView = false
+        gameRendererRef?.stopNetworkSnapshots()
+        hudOverlayView?.onHostPause()
         gameSurfaceView?.onPause()
-        networkManager.stop()
+        networkManager.closeSession(reason)
         finish()
     }
 
@@ -515,14 +354,6 @@ class MainActivity : Activity() {
 
     private fun stopHudUpdates() {
         hudHandler.removeCallbacks(hudRunnable)
-    }
-
-    private fun dpToPx(dp: Float): Int {
-        return TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            dp,
-            resources.displayMetrics
-        ).toInt()
     }
 
     @Suppress("DEPRECATION")
@@ -547,10 +378,10 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         applyImmersiveFullscreen()
-        hudOverlayView?.reloadConfig(this)
+        applyLiveSettingsFromPrefs()
         gameSurfaceView?.onResume()
         if (inGameView) {
-            if (!isPausedOverlayOpen) {
+            if (pauseMenuController?.isVisible != true) {
                 hudOverlayView?.onHostResume()
             }
             startHudUpdates()
@@ -566,15 +397,27 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         stopHudUpdates()
+        inGameView = false
+        gameRendererRef?.stopNetworkSnapshots()
         hudOverlayView?.onHostPause()
-        networkManager.stop()
+        val reason = if (networkManager.role == NetworkManager.Role.HOST) {
+            LanProtocol.REASON_HOST_LEFT
+        } else {
+            LanProtocol.REASON_VOLUNTARY
+        }
+        networkManager.closeSession(reason)
         super.onDestroy()
     }
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (inGameView && !isPausedOverlayOpen) {
-            setPauseOverlayVisible(true)
+        val controller = pauseMenuController
+        if (inGameView && controller != null) {
+            if (!controller.isVisible) {
+                openPauseMenu()
+            } else {
+                controller.showExitMatchConfirmation()
+            }
         } else {
             exitMatchToMenu()
         }

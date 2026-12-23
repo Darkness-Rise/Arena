@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0B0B0A"
+    android:orientation="vertical"
+    android:paddingLeft="24dp"
+    android:paddingTop="14dp"
+    android:paddingRight="24dp"
+    android:paddingBottom="14dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/title_skins"
+            android:textColor="#F2F4F8"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btn_skin_import"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:layout_marginRight="8dp"
+            android:background="#2D2B8C"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:text="Importar PNG (64/128)"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btn_skin_back"
+            android:layout_width="86dp"
+            android:layout_height="38dp"
+            android:background="#1A1B18"
+            android:text="@string/btn_back"
+            android:textAllCaps="false"
+            android:textColor="#D0D6E4"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tv_skin_current"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:layout_marginBottom="10dp"
+        android:textColor="#9CA8C2"
+        android:textSize="12sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <!-- Columna izquierda: Vista previa del rig Minecraft + controles CLASSIC/SLIM/overlay -->
+        <LinearLayout
+            android:layout_width="210dp"
+            android:layout_height="match_parent"
+            android:layout_marginRight="14dp"
+            android:background="#14151C"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Vista previa del Rig"
+                android:textColor="#9CA8C2"
+                android:textSize="11sp" />
+
+            <ImageView
+                android:id="@+id/iv_skin_rig_preview"
+                android:layout_width="116dp"
+                android:layout_height="0dp"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="8dp"
+                android:layout_weight="1"
+                android:background="#0E0F12"
+                android:contentDescription="Vista previa de skin Minecraft"
+                android:padding="6dp"
+                android:scaleType="fitCenter" />
+
+            <TextView
+                android:id="@+id/tv_skin_preview_meta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:gravity="center"
+                android:textColor="#D0D6E4"
+                android:textSize="11sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_arm_classic"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_marginRight="4dp"
+                    android:layout_weight="1"
+                    android:background="#2C6044"
+                    android:text="CLASSIC 4px"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp" />
+
+                <Button
+                    android:id="@+id/btn_arm_slim"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_marginLeft="4dp"
+                    android:layout_weight="1"
+                    android:background="#1A1B18"
+                    android:text="SLIM 3px"
+                    android:textAllCaps="false"
+                    android:textColor="#D0D6E4"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <CheckBox
+                android:id="@+id/cb_skin_screen_overlay"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Capa overlay (API 19)"
+                android:textColor="#D0D6E4"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- Columna derecha: Lista de skins importadas y predefinidas -->
+        <ScrollView
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1">
+
+            <LinearLayout
+                android:id="@+id/layout_skin_items"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </ScrollView>
+    </LinearLayout>
+
+</LinearLayout>

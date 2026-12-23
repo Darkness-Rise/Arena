@@ -168,14 +168,14 @@ object SkinRepository {
     }
 
     fun getSkinLabel(context: Context): String {
-        val customPath = GamePrefs.getCustomSkinPath(context)
-        if (customPath.isNotEmpty()) {
-            val f = File(customPath)
-            if (f.exists()) {
-                return formatDisplayName(f.name)
+        val snap = SkinPrefs.loadSnapshot(context)
+        if (snap.isCustomSkin) {
+            val path = snap.resolveCustomSkinPath(context)
+            if (path.isNotEmpty()) {
+                return formatDisplayName(File(path).name)
             }
         }
-        return GamePrefs.SKIN_NAMES[GamePrefs.getSkinId(context)]
+        return GamePrefs.SKIN_NAMES[snap.presetSkinIndex]
     }
 
     fun readPngDimensions(path: String): IntArray? {
@@ -325,6 +325,102 @@ object SkinRepository {
         val scaled = Bitmap.createScaledBitmap(composite, outSizePx, outSizePx, false)
         if (scaled != composite) {
             composite.recycle()
+        }
+        return scaled
+    }
+
+    /**
+     * Crea una vista previa frontal del rig completo tipo Minecraft (cabeza, torso,
+     * brazos CLASSIC 4px / SLIM 3px y piernas) con capa overlay opcional.
+     * Solo se llama desde la UI (`SkinActivity`), nunca dentro de `onDrawFrame`.
+     */
+    fun createRigPreviewBitmap(
+        customSkinPath: String?,
+        fallbackSkinId: Int,
+        slimArms: Boolean,
+        overlayEnabled: Boolean,
+        pixelScale: Int = 8
+    ): Bitmap {
+        var source: Bitmap? = null
+        if (!customSkinPath.isNullOrEmpty()) {
+            val f = File(customSkinPath)
+            if (f.exists() && f.isFile) {
+                val opts = BitmapFactory.Options().apply {
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                    inScaled = false
+                }
+                val decoded = BitmapFactory.decodeFile(customSkinPath, opts)
+                if (decoded != null && MinecraftSkinMapper.isValidSkinSize(decoded.width, decoded.height)) {
+                    source = decoded
+                } else {
+                    decoded?.recycle()
+                }
+            }
+        }
+        if (source == null) {
+            source = createBuiltInSkinBitmap(fallbackSkinId)
+        }
+
+        val scale = (source.width / 64).coerceAtLeast(1)
+        val armW = if (slimArms) 3 else 4
+        val canvasW = 16
+        val canvasH = 32
+        val torsoX = 4
+        val rightArmX = torsoX - armW
+        val leftArmX = torsoX + 8
+        val model = Bitmap.createBitmap(canvasW, canvasH, Bitmap.Config.ARGB_8888)
+        model.eraseColor(Color.TRANSPARENT)
+
+        fun blitFront(srcU: Int, srcV: Int, w: Int, h: Int, dstX: Int, dstY: Int, isOverlay: Boolean) {
+            for (py in 0 until h) {
+                for (px in 0 until w) {
+                    val sx = (srcU + px) * scale
+                    val sy = (srcV + py) * scale
+                    if (sx >= source.width || sy >= source.height) continue
+                    val col = source.getPixel(sx, sy)
+                    val a = Color.alpha(col)
+                    if (a == 0) continue
+                    if (isOverlay && a < 24) continue
+                    val tx = dstX + px
+                    val ty = dstY + py
+                    if (tx !in 0 until canvasW || ty !in 0 until canvasH) continue
+                    if (!isOverlay || a >= 250) {
+                        model.setPixel(tx, ty, col)
+                    } else {
+                        val dst = model.getPixel(tx, ty)
+                        val inv = 255 - a
+                        val r = (Color.red(col) * a + Color.red(dst) * inv) / 255
+                        val g = (Color.green(col) * a + Color.green(dst) * inv) / 255
+                        val b = (Color.blue(col) * a + Color.blue(dst) * inv) / 255
+                        model.setPixel(tx, ty, Color.argb(255, r, g, b))
+                    }
+                }
+            }
+        }
+
+        // Base del rig frontal (coordenadas UV estándar Minecraft 64x64)
+        blitFront(8, 8, 8, 8, 4, 0, false)          // Cabeza
+        blitFront(20, 20, 8, 12, torsoX, 8, false)  // Torso
+        blitFront(44, 20, armW, 12, rightArmX, 8, false) // Brazo derecho
+        blitFront(36, 52, armW, 12, leftArmX, 8, false)  // Brazo izquierdo
+        blitFront(4, 20, 4, 12, 4, 20, false)       // Pierna derecha
+        blitFront(20, 52, 4, 12, 8, 20, false)      // Pierna izquierda
+
+        // Capa exterior opcional (hat / jacket / sleeves / pants)
+        if (overlayEnabled) {
+            blitFront(40, 8, 8, 8, 4, 0, true)
+            blitFront(20, 36, 8, 12, torsoX, 8, true)
+            blitFront(44, 36, armW, 12, rightArmX, 8, true)
+            blitFront(52, 52, armW, 12, leftArmX, 8, true)
+            blitFront(4, 36, 4, 12, 4, 20, true)
+            blitFront(4, 52, 4, 12, 8, 20, true)
+        }
+        source.recycle()
+
+        val safeScale = pixelScale.coerceIn(4, 12)
+        val scaled = Bitmap.createScaledBitmap(model, canvasW * safeScale, canvasH * safeScale, false)
+        if (scaled != model) {
+            model.recycle()
         }
         return scaled
     }

@@ -84,7 +84,13 @@ class HudOverlayView(context: Context) : View(context), SensorEventListener {
     private var feedbackHitActive: Boolean = false
 
     @Volatile
+    private var feedbackHeadshotActive: Boolean = false
+
+    @Volatile
     private var feedbackSecondaryActive: Boolean = false
+
+    @Volatile
+    private var feedbackActiveSlot: Int = 0
 
     @Volatile
     private var feedbackSprintReady: Boolean = false
@@ -190,6 +196,10 @@ class HudOverlayView(context: Context) : View(context), SensorEventListener {
         color = Color.argb(240, 126, 214, 255)
         strokeWidth = 2.6f
     }
+    private val headshotMarkerPaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(255, 255, 58, 92)
+        strokeWidth = 3.4f
+    }
     private val iconPaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(220, 228, 248)
         style = Paint.Style.STROKE
@@ -204,11 +214,13 @@ class HudOverlayView(context: Context) : View(context), SensorEventListener {
 
     fun reloadConfig(context: Context) {
         HudPrefs.loadInto(context, layout)
-        deadZone = layout.joystickDeadZone
-        generalSensitivity = GamePrefs.getSensitivityRadians(context)
-        adsSensitivity = HudPrefs.getAdsSensitivityRadians(context)
-        gyroEnabled = layout.gyroEnabled
-        gyroScale = HudPrefs.getGyroSensitivityScale(context)
+        deadZone = SettingsPrefs.getJoystickDeadZone(context)
+        layout.joystickDeadZone = deadZone
+        generalSensitivity = SettingsPrefs.getGeneralSensitivityRadians(context)
+        adsSensitivity = SettingsPrefs.getAdsSensitivityRadians(context)
+        gyroEnabled = SettingsPrefs.isGyroEnabled(context)
+        layout.gyroEnabled = gyroEnabled
+        gyroScale = SettingsPrefs.getGyroSensitivityScale(context)
         if (viewWidth > 1f && viewHeight > 1f) {
             layout.resolvePixels(viewWidth, viewHeight)
             syncJoystickRestGeometry()
@@ -273,12 +285,16 @@ class HudOverlayView(context: Context) : View(context), SensorEventListener {
         reloadProgress: Float,
         hitActive: Boolean,
         secondaryActive: Boolean,
-        sprinting: Boolean
+        sprinting: Boolean,
+        headshotActive: Boolean = false,
+        activeSlot: Int = if (secondaryActive) 1 else 0
     ) {
         feedbackPosture = posture
         feedbackReloadProgress = reloadProgress
         feedbackHitActive = hitActive
+        feedbackHeadshotActive = headshotActive
         feedbackSecondaryActive = secondaryActive
+        feedbackActiveSlot = activeSlot.coerceIn(0, 2)
         feedbackSprintReady = sprinting
     }
 
@@ -359,6 +375,7 @@ class HudOverlayView(context: Context) : View(context), SensorEventListener {
         progressArcPaint.strokeWidth = ref * 0.0075f
         crosshairPaint.strokeWidth = ref * 0.0045f
         hitMarkerPaint.strokeWidth = ref * 0.0048f
+        headshotMarkerPaint.strokeWidth = ref * 0.0064f
         iconPaint.strokeWidth = ref * 0.0042f
     }
 
@@ -560,7 +577,11 @@ class HudOverlayView(context: Context) : View(context), SensorEventListener {
 
         val offsetY = (auxTextPaint.descent() + auxTextPaint.ascent()) * 0.5f
         canvas.drawText(LABEL_SWAP, x, y - r * 0.12f - offsetY, auxTextPaint)
-        val slotLabel = if (feedbackSecondaryActive) LABEL_SLOT_2 else LABEL_SLOT_1
+        val slotLabel = when (feedbackActiveSlot) {
+            1 -> LABEL_SLOT_2
+            2 -> LABEL_SLOT_3
+            else -> if (feedbackSecondaryActive) LABEL_SLOT_2 else LABEL_SLOT_1
+        }
         val subOffsetY = (subTextPaint.descent() + subTextPaint.ascent()) * 0.5f
         canvas.drawText(slotLabel, x, y + r * 0.32f - subOffsetY, subTextPaint)
         if (ref < 0f) return
@@ -585,12 +606,23 @@ class HudOverlayView(context: Context) : View(context), SensorEventListener {
         canvas.drawPoint(cx, cy, crosshairPaint)
 
         if (feedbackHitActive) {
-            val hOuter = ref * 0.024f
-            val hInner = ref * 0.010f
-            canvas.drawLine(cx - hOuter, cy - hOuter, cx - hInner, cy - hInner, hitMarkerPaint)
-            canvas.drawLine(cx + hInner, cy - hInner, cx + hOuter, cy - hOuter, hitMarkerPaint)
-            canvas.drawLine(cx - hOuter, cy + hOuter, cx - hInner, cy + hInner, hitMarkerPaint)
-            canvas.drawLine(cx + hInner, cy + hInner, cx + hOuter, cy + hOuter, hitMarkerPaint)
+            val isHs = feedbackHeadshotActive
+            val p = if (isHs) headshotMarkerPaint else hitMarkerPaint
+            val hOuter = ref * (if (isHs) 0.032f else 0.024f)
+            val hInner = ref * (if (isHs) 0.011f else 0.010f)
+            canvas.drawLine(cx - hOuter, cy - hOuter, cx - hInner, cy - hInner, p)
+            canvas.drawLine(cx + hInner, cy - hInner, cx + hOuter, cy - hOuter, p)
+            canvas.drawLine(cx - hOuter, cy + hOuter, cx - hInner, cy + hInner, p)
+            canvas.drawLine(cx + hInner, cy + hInner, cx + hOuter, cy + hOuter, p)
+            if (isHs) {
+                // Doble chevron exterior carmesí para confirmar headshot (estilo Blood Strike)
+                val hOuter2 = ref * 0.044f
+                val hInner2 = ref * 0.036f
+                canvas.drawLine(cx - hOuter2, cy - hOuter2, cx - hInner2, cy - hInner2, p)
+                canvas.drawLine(cx + hInner2, cy - hInner2, cx + hOuter2, cy - hOuter2, p)
+                canvas.drawLine(cx - hOuter2, cy + hOuter2, cx - hInner2, cy + hInner2, p)
+                canvas.drawLine(cx + hInner2, cy + hInner2, cx + hOuter2, cy + hOuter2, p)
+            }
         }
 
         if (feedbackReloadProgress > 0.001f) {
@@ -884,5 +916,6 @@ class HudOverlayView(context: Context) : View(context), SensorEventListener {
         private const val LABEL_SWAP: String = "ARMA"
         private const val LABEL_SLOT_1: String = "1 / P"
         private const val LABEL_SLOT_2: String = "2 / S"
+        private const val LABEL_SLOT_3: String = "3 / C"
     }
 }

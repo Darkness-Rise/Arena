@@ -61,6 +61,10 @@ class NetworkManager(context: Context) {
     var joinDeniedMessage: String? = null
         private set
 
+    @Volatile
+    var sessionEndedMessage: String? = null
+        private set
+
     // Room configuration
     @Volatile
     private var roomName: String = "Sala FAR"
@@ -82,6 +86,11 @@ class NetworkManager(context: Context) {
     private var localArmModel: Int = LanProtocol.ARM_CLASSIC
     private val localWeaponIdBytes: ByteArray = ByteArray(LanProtocol.MAX_PROFILE_ID_BYTES)
     private var localWeaponIdLen: Int = 0
+    private val localSecondaryIdBytes: ByteArray = ByteArray(LanProtocol.MAX_PROFILE_ID_BYTES)
+    private var localSecondaryIdLen: Int = 0
+    private val localMeleeIdBytes: ByteArray = ByteArray(LanProtocol.MAX_PROFILE_ID_BYTES)
+    private var localMeleeIdLen: Int = 0
+    private var localActiveSlot: Int = 0
     private val localSkinIdBytes: ByteArray = ByteArray(LanProtocol.MAX_PROFILE_ID_BYTES)
     private var localSkinIdLen: Int = 0
     private val localCustomHashBytes: ByteArray = ByteArray(LanProtocol.MAX_SKIN_HASH_BYTES)
@@ -95,7 +104,7 @@ class NetworkManager(context: Context) {
         val set = HashSet<String>()
         val saved = SkinRepository.listSavedSkins(appContext)
         for (i in 0 until saved.size) {
-            val h = LoadoutPrefs.shortHash(SkinRepository.computeFileSha256Hex(saved[i].file))
+            val h = SkinPrefs.shortHash(SkinRepository.computeFileSha256Hex(saved[i].file))
             if (h.length >= 8) {
                 set.add(h.lowercase())
             }
@@ -103,18 +112,28 @@ class NetworkManager(context: Context) {
         knownLocalSkinHashes = set
     }
 
-    fun setLocalLoadout(snapshot: LoadoutPrefs.LoadoutSnapshot) {
-        localSkinId = snapshot.presetSkinIndex
-        localWeaponIndex = snapshot.weaponIndex
-        localArmModel = if (snapshot.armModel == LoadoutPrefs.ARM_MODEL_SLIM) {
+    fun setLocalProfile(
+        weapons: LoadoutPrefs.WeaponsSnapshot,
+        skin: SkinPrefs.SkinSnapshot
+    ) {
+        localSkinId = skin.presetSkinIndex
+        localWeaponIndex = weapons.weaponIndex
+        localActiveSlot = weapons.activeSlot.coerceIn(0, 2)
+        localArmModel = if (skin.armModel == SkinPrefs.ARM_MODEL_SLIM) {
             LanProtocol.ARM_SLIM
         } else {
             LanProtocol.ARM_CLASSIC
         }
-        localWeaponIdLen = encodeBoundedUtf8(snapshot.weaponId, localWeaponIdBytes, LanProtocol.MAX_PROFILE_ID_BYTES)
-        localSkinIdLen = encodeBoundedUtf8(snapshot.skinId, localSkinIdBytes, LanProtocol.MAX_PROFILE_ID_BYTES)
-        val shortHash = LoadoutPrefs.shortHash(snapshot.customSkinHash)
+        localWeaponIdLen = encodeBoundedUtf8(weapons.primaryWeaponId, localWeaponIdBytes, LanProtocol.MAX_PROFILE_ID_BYTES)
+        localSecondaryIdLen = encodeBoundedUtf8(weapons.secondaryWeaponId, localSecondaryIdBytes, LanProtocol.MAX_PROFILE_ID_BYTES)
+        localMeleeIdLen = encodeBoundedUtf8(weapons.meleeOrPistolId, localMeleeIdBytes, LanProtocol.MAX_PROFILE_ID_BYTES)
+        localSkinIdLen = encodeBoundedUtf8(skin.skinId, localSkinIdBytes, LanProtocol.MAX_PROFILE_ID_BYTES)
+        val shortHash = SkinPrefs.shortHash(skin.customSkinHash)
         localCustomHashLen = encodeBoundedUtf8(shortHash, localCustomHashBytes, LanProtocol.MAX_SKIN_HASH_BYTES)
+    }
+
+    fun setLocalLoadout(snapshot: LoadoutPrefs.LoadoutSnapshot) {
+        setLocalProfile(snapshot.toWeaponsSnapshot(), snapshot.toSkinSnapshot())
     }
 
     private fun encodeBoundedUtf8(value: String, dst: ByteArray, maxLen: Int): Int {
@@ -175,16 +194,43 @@ class NetworkManager(context: Context) {
     private val ctrlRespBuffer: ByteBuffer = ByteBuffer.wrap(ctrlRespBytes).order(ByteOrder.BIG_ENDIAN)
     private val ctrlRespPacket: DatagramPacket = DatagramPacket(ctrlRespBytes, 0)
 
-    private val leaveBytes: ByteArray = ByteArray(2)
-    private val leavePacket: DatagramPacket = DatagramPacket(leaveBytes, leaveBytes.size)
+    // Buffers dedicados para eventos de sesión (LEAVE_REQ / PLAYER_LEFT / ROOM_CLOSED), cero allocs
+    private val recvEventMsg: LanProtocol.SessionEventMessage = LanProtocol.SessionEventMessage()
+    private val sessionEventBytes: ByteArray = ByteArray(LanProtocol.SESSION_EVENT_BYTES)
+    private val sessionEventBuffer: ByteBuffer = ByteBuffer.wrap(sessionEventBytes).order(ByteOrder.BIG_ENDIAN)
+    private val sessionEventPacket: DatagramPacket = DatagramPacket(sessionEventBytes, LanProtocol.SESSION_EVENT_BYTES)
+    private val closeBurstBytes: ByteArray = ByteArray(LanProtocol.SESSION_EVENT_BYTES)
+    private val closeBurstBuffer: ByteBuffer = ByteBuffer.wrap(closeBurstBytes).order(ByteOrder.BIG_ENDIAN)
+    private val closeBurstPacket: DatagramPacket = DatagramPacket(closeBurstBytes, LanProtocol.SESSION_EVENT_BYTES)
     private val pongBytes: ByteArray = ByteArray(LanProtocol.NET_PONG_BYTES)
     private val pongBuffer: ByteBuffer = ByteBuffer.wrap(pongBytes).order(ByteOrder.BIG_ENDIAN)
     private val pongPacket: DatagramPacket = DatagramPacket(pongBytes, LanProtocol.NET_PONG_BYTES)
+
+    private val hitReportBytes: ByteArray = ByteArray(LanProtocol.HIT_REPORT_BYTES)
+    private val hitReportBuffer: ByteBuffer = ByteBuffer.wrap(hitReportBytes).order(ByteOrder.BIG_ENDIAN)
+    private val hitReportPacket: DatagramPacket = DatagramPacket(hitReportBytes, LanProtocol.HIT_REPORT_BYTES)
+
+    private val hitConfirmBytes: ByteArray = ByteArray(LanProtocol.HIT_CONFIRM_BYTES)
+    private val hitConfirmBuffer: ByteBuffer = ByteBuffer.wrap(hitConfirmBytes).order(ByteOrder.BIG_ENDIAN)
+    private val hitConfirmPacket: DatagramPacket = DatagramPacket(hitConfirmBytes, LanProtocol.HIT_CONFIRM_BYTES)
+
+    private val lastHitSeqs: IntArray = IntArray(PlayerState.MAX_PLAYERS)
+    private val hasHitSeq: BooleanArray = BooleanArray(PlayerState.MAX_PLAYERS)
+    private var localHitSeq: Int = 0
+
+    // Confirmación ligera de impacto recibida del host (consumida por GameRenderer)
+    @Volatile
+    private var pendingConfirmZoneCode: Int = -1
+
+    @Volatile
+    private var pendingConfirmDamage: Int = 0
+
     private val candidateHashBytes: ByteArray = ByteArray(LanProtocol.SHA256_BYTES)
 
-    // Gestor de secuenciación, interpolación, RTT/jitter y reconciliación suave (cero allocations por frame)
+    // Gestor de secuenciación, interpolación, RTT/jitter y cierre idempotente (cero allocations por frame)
     private val udpLan: UdpLanManager = UdpLanManager()
 
+    val isSessionClosed: Boolean get() = udpLan.isClosed
     val rttMs: Int get() = udpLan.rttMs
     val jitterMs: Float get() = udpLan.jitterMs
     val droppedPackets: Int get() = udpLan.droppedPackets
@@ -197,11 +243,82 @@ class NetworkManager(context: Context) {
     fun getInterpDelayMs(): Long = udpLan.interpDelayMs
 
     fun sampleInterpolatedPlayers(dst: Array<PlayerState>, nowMs: Long): Int {
+        if (udpLan.isClosed) {
+            for (i in 0 until PlayerState.MAX_PLAYERS) {
+                dst[i].active = false
+            }
+            return 0
+        }
         return udpLan.sampleAll(dst, localPlayerId, nowMs)
     }
 
     fun consumeLocalCorrection(outDelta: FloatArray): Boolean {
+        if (udpLan.isClosed) return false
         return udpLan.consumeLocalCorrection(outDelta)
+    }
+
+    private fun stopWorkersAndClearEndpoints() {
+        running = false
+        gameSocket = null
+        discoverySocket = null
+        hostAddress = null
+        val rThread = recvThread
+        val tThread = tickThread
+        val dThread = discThread
+        recvThread = null
+        tickThread = null
+        discThread = null
+        rThread?.interrupt()
+        tThread?.interrupt()
+        dThread?.interrupt()
+    }
+
+    private fun broadcastRoomClosedBurst(sock: DatagramSocket, seq: Int, reason: Int) {
+        val len = LanProtocol.writeRoomClosed(closeBurstBuffer, 0, seq, reason)
+        closeBurstPacket.length = len
+        for (i in 1 until PlayerState.MAX_PLAYERS) {
+            val addr: InetAddress?
+            val port: Int
+            synchronized(stateLock) {
+                addr = clientAddresses[i]
+                port = clientPorts[i]
+            }
+            if (addr != null && port > 0) {
+                try {
+                    closeBurstPacket.address = addr
+                    closeBurstPacket.port = port
+                    sock.send(closeBurstPacket)
+                } catch (_: IOException) {
+                }
+            }
+        }
+    }
+
+    private val eventSendLock: Any = Any()
+
+    private fun broadcastPlayerLeft(sock: DatagramSocket, leftPlayerId: Int, reason: Int) {
+        val seq = udpLan.nextOutgoingSeq()
+        synchronized(eventSendLock) {
+            val len = LanProtocol.writePlayerLeft(sessionEventBuffer, leftPlayerId, seq, reason)
+            sessionEventPacket.length = len
+            for (i in 1 until PlayerState.MAX_PLAYERS) {
+                if (i == leftPlayerId) continue
+                val addr: InetAddress?
+                val port: Int
+                synchronized(stateLock) {
+                    addr = clientAddresses[i]
+                    port = clientPorts[i]
+                }
+                if (addr != null && port > 0) {
+                    try {
+                        sessionEventPacket.address = addr
+                        sessionEventPacket.port = port
+                        sock.send(sessionEventPacket)
+                    } catch (_: IOException) {
+                    }
+                }
+            }
+        }
     }
 
     private val discRecvBytes: ByteArray = ByteArray(160)
@@ -234,6 +351,7 @@ class NetworkManager(context: Context) {
 
     fun startOffline(skinId: Int = 0, weaponDamage: Int = PlayerState.DAMAGE_PER_SHOT, roundMins: Int = 5) {
         stop()
+        udpLan.beginSession(isHost = false, isClient = false)
         role = Role.OFFLINE
         localPlayerId = 0
         localSkinId = skinId
@@ -245,6 +363,7 @@ class NetworkManager(context: Context) {
         hostIpText = "Local"
         statusText = "Práctica local"
         joinDeniedMessage = null
+        sessionEndedMessage = null
 
         synchronized(stateLock) {
             resetRosterLocked()
@@ -270,6 +389,7 @@ class NetworkManager(context: Context) {
     ) {
         stop()
         acquireMulticastLock()
+        udpLan.beginSession(isHost = true, isClient = false)
         running = true
         role = Role.HOST
         localPlayerId = 0
@@ -286,6 +406,18 @@ class NetworkManager(context: Context) {
         hostIpText = resolveLocalIpv4()
         statusText = if (roomHasPassword) "Sala privada $hostIpText" else "Sala $hostIpText"
         joinDeniedMessage = null
+        sessionEndedMessage = null
+
+        udpLan.attachTransport(
+            gameSocket = null,
+            discoverySocket = null,
+            multicastLock = multicastLock,
+            localPlayerId = 0,
+            hostAddr = null,
+            hostPort = port,
+            onStopSession = { stopWorkersAndClearEndpoints() },
+            onBroadcastRoomClosed = { sock, seq, reason -> broadcastRoomClosedBurst(sock, seq, reason) }
+        )
 
         synchronized(stateLock) {
             resetRosterLocked()
@@ -326,6 +458,7 @@ class NetworkManager(context: Context) {
     ) {
         stop()
         acquireMulticastLock()
+        udpLan.beginSession(isHost = false, isClient = true)
         running = true
         role = Role.CLIENT
         localPlayerId = -1
@@ -336,7 +469,19 @@ class NetworkManager(context: Context) {
         targetHostPort = hostPort
         clientPasswordHash = GamePrefs.hexToBytes(passwordHashHex)
         joinDeniedMessage = null
+        sessionEndedMessage = null
         lastHostPacketMs = 0L
+
+        udpLan.attachTransport(
+            gameSocket = null,
+            discoverySocket = null,
+            multicastLock = multicastLock,
+            localPlayerId = -1,
+            hostAddr = null,
+            hostPort = hostPort,
+            onStopSession = { stopWorkersAndClearEndpoints() },
+            onBroadcastRoomClosed = null
+        )
 
         val cleanIp = manualHostIp?.trim().orEmpty()
         if (cleanIp.isNotEmpty()) {
@@ -372,54 +517,17 @@ class NetworkManager(context: Context) {
         }
     }
 
-    fun stop() {
-        val wasClient = role == Role.CLIENT && localPlayerId in 1 until PlayerState.MAX_PLAYERS
-        val targetHost = hostAddress
-        val targetPort = targetHostPort
-        val activeGameSock = gameSocket
-        val activeDiscSock = discoverySocket
-        val myId = localPlayerId
-
-        running = false
-        gameSocket = null
-        discoverySocket = null
-        hostAddress = null
-        recvThread = null
-        tickThread = null
-        discThread = null
-
-        try {
-            activeDiscSock?.close()
-        } catch (_: Exception) {
+    fun closeSession(reason: Int = if (role == Role.HOST) LanProtocol.REASON_HOST_LEFT else LanProtocol.REASON_VOLUNTARY) {
+        if (udpLan.isClosed) {
+            stopWorkersAndClearEndpoints()
+            releaseMulticastLock()
+            return
         }
+        udpLan.closeSession(reason)
+    }
 
-        if (wasClient && targetHost != null && activeGameSock != null && !activeGameSock.isClosed) {
-            Thread({
-                try {
-                    leaveBytes[0] = PKT_LEAVE.toByte()
-                    leaveBytes[1] = myId.toByte()
-                    leavePacket.address = targetHost
-                    leavePacket.port = targetPort
-                    leavePacket.length = 2
-                    activeGameSock.send(leavePacket)
-                } catch (_: IOException) {
-                } finally {
-                    try {
-                        activeGameSock.close()
-                    } catch (_: Exception) {
-                    }
-                }
-            }, "FarArena-Leave").apply {
-                isDaemon = true
-                start()
-            }
-        } else {
-            try {
-                activeGameSock?.close()
-            } catch (_: Exception) {
-            }
-        }
-        releaseMulticastLock()
+    fun stop(reason: Int = if (role == Role.HOST) LanProtocol.REASON_HOST_LEFT else LanProtocol.REASON_VOLUNTARY) {
+        closeSession(reason)
     }
 
     fun updateLocalState(
@@ -452,21 +560,75 @@ class NetworkManager(context: Context) {
         }
     }
 
-    fun recordLocalShot(hitTargetId: Int, damage: Int = localWeaponDamage) {
+    fun recordLocalShot(
+        hitTargetId: Int,
+        baseDamage: Int = localWeaponDamage,
+        hitZone: HitboxZone = HitboxZone.TORSO
+    ) {
         val now = System.currentTimeMillis()
         synchronized(stateLock) {
             if (role == Role.HOST) {
                 val p0 = players[0]
                 p0.fired = true
                 p0.firedUntilMs = now + MUZZLE_HOLD_MS
-                if (hitTargetId in 1 until PlayerState.MAX_PLAYERS) {
-                    applyHitLocked(hitTargetId, damage, now)
+                if (hitTargetId in 1 until PlayerState.MAX_PLAYERS && hitZone.isValidHit) {
+                    val finalDmg = CombatSystem.validateHostHit(p0, players[hitTargetId], hitZone, baseDamage)
+                    if (finalDmg > 0) {
+                        applyHitLocked(hitTargetId, finalDmg, now)
+                        pendingConfirmZoneCode = hitZone.code
+                        pendingConfirmDamage = finalDmg
+                    }
                 }
             } else if (role == Role.CLIENT) {
                 pendingLocalShot = true
                 pendingHitTargetId = hitTargetId
-                pendingDamage = damage.coerceIn(1, 100)
+                val finalClientDmg = DamageConfig.computeDamage(baseDamage, hitZone)
+                pendingDamage = if (finalClientDmg > 0) finalClientDmg else baseDamage.coerceIn(1, 100)
             }
+        }
+        if (role == Role.CLIENT && hitTargetId in 0 until PlayerState.MAX_PLAYERS && hitZone.isValidHit) {
+            sendHitReportPacket(hitTargetId, hitZone, baseDamage)
+        }
+    }
+
+    /**
+     * Consume la última confirmación de impacto recibida del host (zona + daño) sin allocs.
+     * Devuelve el código de [HitboxZone] o `-1` si no hay confirmación pendiente.
+     */
+    fun consumeHitConfirm(outDamage: IntArray): Int {
+        val z = pendingConfirmZoneCode
+        if (z < 0) return -1
+        outDamage[0] = pendingConfirmDamage
+        pendingConfirmZoneCode = -1
+        pendingConfirmDamage = 0
+        return z
+    }
+
+    private fun sendHitReportPacket(targetId: Int, zone: HitboxZone, baseDamage: Int) {
+        val sock = gameSocket ?: return
+        val targetHost = hostAddress ?: return
+        val myId = localPlayerId
+        if (myId !in 1 until PlayerState.MAX_PLAYERS || sock.isClosed) return
+
+        val seq: Int
+        synchronized(stateLock) {
+            localHitSeq++
+            seq = localHitSeq
+        }
+        try {
+            val len = LanProtocol.writeHitReport(
+                hitReportBuffer,
+                attackerId = myId,
+                targetId = targetId,
+                zoneCode = zone.code,
+                baseDamage = baseDamage.coerceIn(1, DamageConfig.MAX_ALLOWED_BASE_DAMAGE),
+                seq = seq
+            )
+            hitReportPacket.address = targetHost
+            hitReportPacket.port = targetHostPort
+            hitReportPacket.length = len
+            sock.send(hitReportPacket)
+        } catch (_: IOException) {
         }
     }
 
@@ -506,9 +668,10 @@ class NetworkManager(context: Context) {
                 bind(InetSocketAddress(hostListenPort))
             }
             gameSocket = sock
+            udpLan.updateActiveSockets(sock, null)
         } catch (_: SocketException) {
             statusText = "Error puerto UDP $hostListenPort"
-            running = false
+            udpLan.closeSession(LanProtocol.REASON_TIMEOUT)
             return
         }
 
@@ -537,10 +700,14 @@ class NetworkManager(context: Context) {
                             handleClientStatePacket(senderAddr, senderPort, now, false)
                         }
                     }
-                    PKT_LEAVE -> {
-                        if (len >= 2) {
-                            val id = recvBuffer.get().toInt() and 0xFF
-                            handleClientLeave(id, senderAddr, senderPort)
+                    PKT_HIT_REPORT -> {
+                        if (len >= LanProtocol.HIT_REPORT_BYTES) {
+                            handleHitReportPacket(senderAddr, senderPort, now)
+                        }
+                    }
+                    PKT_LEAVE_REQ -> {
+                        if (LanProtocol.readSessionEvent(recvBuffer, len, recvEventMsg)) {
+                            handleClientLeave(sock, recvEventMsg.playerId, senderAddr, senderPort, recvEventMsg.reason)
                         }
                     }
                 }
@@ -641,6 +808,26 @@ class NetworkManager(context: Context) {
                     if (hLen > 0) {
                         recvBuffer.get(profileScratchBytes, 0, hLen)
                         remoteSkinHash = String(profileScratchBytes, 0, hLen, Charsets.UTF_8)
+                    }
+                }
+            }
+            // Extensión de 3 casillas opcional (secondaryWeaponId, meleeOrPistolId, activeSlot)
+            if (recvBuffer.remaining() >= 3) {
+                val secLen = recvBuffer.get().toInt() and 0xFF
+                if (secLen <= LanProtocol.MAX_PROFILE_ID_BYTES && recvBuffer.remaining() >= secLen) {
+                    if (secLen > 0) {
+                        recvBuffer.position(recvBuffer.position() + secLen)
+                    }
+                    if (recvBuffer.remaining() >= 1) {
+                        val meleeLen = recvBuffer.get().toInt() and 0xFF
+                        if (meleeLen <= LanProtocol.MAX_PROFILE_ID_BYTES && recvBuffer.remaining() >= meleeLen) {
+                            if (meleeLen > 0) {
+                                recvBuffer.position(recvBuffer.position() + meleeLen)
+                            }
+                            if (recvBuffer.remaining() >= 1) {
+                                recvBuffer.get() // activeSlot validado (0..2)
+                            }
+                        }
                     }
                 }
             }
@@ -801,7 +988,8 @@ class NetworkManager(context: Context) {
             if (didFire) {
                 p.fired = true
                 p.firedUntilMs = now + MUZZLE_HOLD_MS
-                if (p.hp > 0 && hitTargetId in 0 until PlayerState.MAX_PLAYERS && hitTargetId != playerId) {
+                // Si el cliente envió un paquete heredado sin MSG_HIT_REPORT, mantiene compatibilidad
+                if (!hasSeqHeader && p.hp > 0 && hitTargetId in 0 until PlayerState.MAX_PLAYERS && hitTargetId != playerId) {
                     applyHitLocked(hitTargetId, damage, now)
                 }
             }
@@ -843,17 +1031,87 @@ class NetworkManager(context: Context) {
         }
     }
 
-    private fun handleClientLeave(playerId: Int, addr: InetAddress, port: Int) {
-        if (playerId !in 1 until PlayerState.MAX_PLAYERS) return
+    private fun handleHitReportPacket(addr: InetAddress, port: Int, now: Long) {
+        val attackerId = recvBuffer.get().toInt() and 0xFF
+        val targetId = recvBuffer.get().toInt() and 0xFF
+        val zoneCode = recvBuffer.get().toInt() and 0xFF
+        val baseDamage = recvBuffer.get().toInt() and 0xFF
+        val hitSeq = recvBuffer.int
+        if (attackerId !in 1 until PlayerState.MAX_PLAYERS) return
+        if (targetId !in 0 until PlayerState.MAX_PLAYERS || targetId == attackerId) return
+
+        val zone = HitboxZone.fromCode(zoneCode)
+        if (!zone.isValidHit) return
+
+        var appliedDamage = 0
+        var killed = false
         synchronized(stateLock) {
-            if (clientPorts[playerId] == port && clientAddresses[playerId] == addr) {
+            val shooter = players[attackerId]
+            val target = players[targetId]
+            if (!shooter.active) return
+            if (clientPorts[attackerId] != port || clientAddresses[attackerId] != addr) return
+
+            if (hasHitSeq[attackerId] && (hitSeq - lastHitSeqs[attackerId]) <= 0) {
+                return
+            }
+            hasHitSeq[attackerId] = true
+            lastHitSeqs[attackerId] = hitSeq
+
+            appliedDamage = CombatSystem.validateHostHit(shooter, target, zone, baseDamage)
+            if (appliedDamage > 0) {
+                val beforeHp = target.hp
+                applyHitLocked(targetId, appliedDamage, now)
+                killed = beforeHp > 0 && target.hp <= 0
+                shooter.fired = true
+                shooter.firedUntilMs = now + MUZZLE_HOLD_MS
+            }
+        }
+
+        if (appliedDamage > 0) {
+            val sock = gameSocket
+            if (sock != null && !sock.isClosed) {
+                try {
+                    val len = LanProtocol.writeHitConfirm(
+                        hitConfirmBuffer,
+                        targetId = targetId,
+                        zoneCode = zone.code,
+                        appliedDamage = appliedDamage,
+                        killed = killed
+                    )
+                    hitConfirmPacket.address = addr
+                    hitConfirmPacket.port = port
+                    hitConfirmPacket.length = len
+                    sock.send(hitConfirmPacket)
+                } catch (_: IOException) {
+                }
+            }
+        }
+    }
+
+    private fun handleClientLeave(
+        sock: DatagramSocket,
+        playerId: Int,
+        addr: InetAddress,
+        port: Int,
+        reason: Int
+    ) {
+        if (playerId !in 1 until PlayerState.MAX_PLAYERS) return
+        var evicted = false
+        synchronized(stateLock) {
+            if (players[playerId].active && clientPorts[playerId] == port && clientAddresses[playerId] == addr) {
                 players[playerId].reset()
                 clientAddresses[playerId] = null
                 clientPorts[playerId] = 0
+                hasHitSeq[playerId] = false
+                lastHitSeqs[playerId] = 0
                 connectedCount = countActiveLocked()
+                evicted = true
             }
         }
-        udpLan.clearClientSeq(playerId)
+        if (evicted) {
+            udpLan.evictRemotePlayer(playerId)
+            broadcastPlayerLeft(sock, playerId, reason)
+        }
     }
 
     private fun applyHitLocked(targetId: Int, damage: Int, now: Long) {
@@ -893,7 +1151,7 @@ class NetworkManager(context: Context) {
 
             val sock = gameSocket
             if (sock != null && !sock.isClosed) {
-                if (now - lastBroadcastMs >= DISCOVERY_INTERVAL_MS) {
+                if (udpLan.isAnnounceEnabled && now - lastBroadcastMs >= DISCOVERY_INTERVAL_MS) {
                     lastBroadcastMs = now
                     updateBeaconPayload()
                     sendDiscoveryBeacon(sock)
@@ -911,6 +1169,8 @@ class NetworkManager(context: Context) {
                             p.reset()
                             clientAddresses[i] = null
                             clientPorts[i] = 0
+                            hasHitSeq[i] = false
+                            lastHitSeqs[i] = 0
                             timedOutMask = timedOutMask or (1 shl i)
                             continue
                         }
@@ -974,7 +1234,8 @@ class NetworkManager(context: Context) {
                 if (timedOutMask != 0) {
                     for (i in 1 until PlayerState.MAX_PLAYERS) {
                         if ((timedOutMask and (1 shl i)) != 0) {
-                            udpLan.clearClientSeq(i)
+                            udpLan.evictRemotePlayer(i)
+                            broadcastPlayerLeft(sock, i, LanProtocol.REASON_TIMEOUT)
                         }
                     }
                 }
@@ -1019,6 +1280,7 @@ class NetworkManager(context: Context) {
                 bind(InetSocketAddress(DISCOVERY_PORT))
             }
             discoverySocket = discSock
+            udpLan.updateActiveSockets(null, discSock)
         } catch (_: SocketException) {
             statusText = "Error puerto discovery $DISCOVERY_PORT"
             return
@@ -1053,9 +1315,10 @@ class NetworkManager(context: Context) {
                 soTimeout = SOCKET_TIMEOUT_MS
             }
             gameSocket = sock
+            udpLan.updateActiveSockets(sock, null)
         } catch (_: SocketException) {
             statusText = "Error socket cliente"
-            running = false
+            udpLan.closeSession(LanProtocol.REASON_TIMEOUT)
             return
         }
 
@@ -1092,12 +1355,10 @@ class NetworkManager(context: Context) {
                         }
                         localPlayerId = -1
                         connectedCount = 0
-                        if (manualIp.isEmpty()) {
-                            hostAddress = null
-                            hostIpText = "Buscando..."
-                        }
-                        statusText = "Conexión perdida. Reconectando..."
-                        continue
+                        sessionEndedMessage = "Se perdió la conexión con el host"
+                        statusText = sessionEndedMessage ?: "Conexión perdida"
+                        udpLan.closeSession(LanProtocol.REASON_TIMEOUT)
+                        return
                     }
 
                     if (now - lastSendTickMs >= TICK_INTERVAL_MS) {
@@ -1126,6 +1387,7 @@ class NetworkManager(context: Context) {
                                 roundMinutes = mins
                                 remainingRoundSeconds = mins * 60
                                 lastHostPacketMs = System.currentTimeMillis()
+                                udpLan.updateClientEndpoint(assigned, targetHost, targetHostPort)
                                 statusText = "ID #$assigned conectado"
                                 synchronized(stateLock) {
                                     localX = SPAWN_X[assigned]
@@ -1168,6 +1430,49 @@ class NetworkManager(context: Context) {
                             udpLan.recordPong(echoTs, System.currentTimeMillis())
                         }
                     }
+                    PKT_HIT_CONFIRM -> {
+                        if (len >= LanProtocol.HIT_CONFIRM_BYTES) {
+                            recvBuffer.get() // targetId
+                            val zoneCode = recvBuffer.get().toInt() and 0xFF
+                            val appliedDmg = recvBuffer.get().toInt() and 0xFF
+                            if (zoneCode in 0 until HitboxZone.ZONE_COUNT && appliedDmg > 0) {
+                                pendingConfirmDamage = appliedDmg
+                                pendingConfirmZoneCode = zoneCode
+                            }
+                        }
+                    }
+                    PKT_PLAYER_LEFT -> {
+                        if (LanProtocol.readSessionEvent(recvBuffer, len, recvEventMsg)) {
+                            val leftId = recvEventMsg.playerId
+                            if (leftId == localPlayerId) {
+                                sessionEndedMessage = if (recvEventMsg.reason == LanProtocol.REASON_TIMEOUT) {
+                                    "Desconectado por inactividad"
+                                } else {
+                                    "Has salido de la sala"
+                                }
+                                statusText = sessionEndedMessage ?: "Desconectado"
+                                udpLan.closeSession(recvEventMsg.reason)
+                                return
+                            } else if (leftId in 0 until PlayerState.MAX_PLAYERS) {
+                                synchronized(stateLock) {
+                                    players[leftId].reset()
+                                    connectedCount = countActiveLocked()
+                                }
+                                udpLan.evictRemotePlayer(leftId)
+                            }
+                        }
+                    }
+                    PKT_ROOM_CLOSED -> {
+                        val closeReason = if (LanProtocol.readSessionEvent(recvBuffer, len, recvEventMsg)) {
+                            recvEventMsg.reason
+                        } else {
+                            LanProtocol.REASON_HOST_LEFT
+                        }
+                        sessionEndedMessage = "El host cerró la sala"
+                        statusText = sessionEndedMessage ?: "Sala cerrada"
+                        udpLan.closeSession(closeReason)
+                        return
+                    }
                 }
             } catch (_: SocketTimeoutException) {
             } catch (_: IOException) {
@@ -1202,6 +1507,16 @@ class NetworkManager(context: Context) {
             if (localCustomHashLen > 0) {
                 sendBuffer.put(localCustomHashBytes, 0, localCustomHashLen)
             }
+            // Extensión de 3 casillas en perfil inicial de JOIN_REQ
+            sendBuffer.put(localSecondaryIdLen.toByte())
+            if (localSecondaryIdLen > 0) {
+                sendBuffer.put(localSecondaryIdBytes, 0, localSecondaryIdLen)
+            }
+            sendBuffer.put(localMeleeIdLen.toByte())
+            if (localMeleeIdLen > 0) {
+                sendBuffer.put(localMeleeIdBytes, 0, localMeleeIdLen)
+            }
+            sendBuffer.put(localActiveSlot.coerceIn(0, 2).toByte())
             sendPacket.address = addr
             sendPacket.port = port
             sendPacket.length = sendBuffer.position()
@@ -1413,7 +1728,12 @@ class NetworkManager(context: Context) {
             players[i].reset()
             clientAddresses[i] = null
             clientPorts[i] = 0
+            hasHitSeq[i] = false
+            lastHitSeqs[i] = 0
         }
+        localHitSeq = 0
+        pendingConfirmZoneCode = -1
+        pendingConfirmDamage = 0
         udpLan.reset()
     }
 
@@ -1482,12 +1802,17 @@ class NetworkManager(context: Context) {
         const val PKT_CLIENT_STATE: Int = LanProtocol.MSG_CLIENT_STATE
         const val PKT_WORLD_STATE: Int = LanProtocol.MSG_WORLD_STATE
         const val PKT_LEAVE: Int = LanProtocol.MSG_LEAVE
+        const val PKT_LEAVE_REQ: Int = LanProtocol.MSG_LEAVE_REQ
         const val PKT_ROOM_INFO_REQ: Int = LanProtocol.MSG_ROOM_INFO_REQ
         const val PKT_ROOM_INFO_RESP: Int = LanProtocol.MSG_ROOM_INFO_RESP
         const val PKT_JOIN_DENIED: Int = LanProtocol.MSG_JOIN_DENY
         const val PKT_AUTH_CHECK_REQ: Int = LanProtocol.MSG_AUTH_REQ
         const val PKT_AUTH_CHECK_RESP: Int = LanProtocol.MSG_AUTH_RESP
         const val PKT_NET_PONG: Int = LanProtocol.MSG_NET_PONG
+        const val PKT_HIT_REPORT: Int = LanProtocol.MSG_HIT_REPORT
+        const val PKT_HIT_CONFIRM: Int = LanProtocol.MSG_HIT_CONFIRM
+        const val PKT_PLAYER_LEFT: Int = LanProtocol.MSG_PLAYER_LEFT
+        const val PKT_ROOM_CLOSED: Int = LanProtocol.MSG_ROOM_CLOSED
 
         const val DENY_WRONG_PASSWORD: Int = LanProtocol.DENY_WRONG_PASSWORD
         const val DENY_ROOM_FULL: Int = LanProtocol.DENY_ROOM_FULL

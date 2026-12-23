@@ -1,321 +1,481 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#0B0B0A"
-    android:fillViewport="true">
+    android:orientation="vertical"
+    android:paddingLeft="24dp"
+    android:paddingTop="14dp"
+    android:paddingRight="24dp"
+    android:paddingBottom="14dp">
 
+    <!-- Barra superior -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingLeft="28dp"
-        android:paddingTop="16dp"
-        android:paddingRight="28dp"
-        android:paddingBottom="16dp">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/title_settings"
-                android:textColor="#F2F4F8"
-                android:textSize="22sp"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/btn_settings_back"
-                android:layout_width="96dp"
-                android:layout_height="38dp"
-                android:background="#1A1B18"
-                android:text="@string/btn_back"
-                android:textAllCaps="false"
-                android:textColor="#D0D6E4"
-                android:textSize="13sp" />
-        </LinearLayout>
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
         <TextView
-            android:id="@+id/tv_sensitivity_label"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="@string/label_sensitivity"
-            android:textColor="#D0D6E4"
-            android:textSize="13sp" />
-
-        <SeekBar
-            android:id="@+id/sb_sensitivity"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:max="90" />
-
-        <TextView
-            android:id="@+id/tv_volume_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="@string/label_volume"
-            android:textColor="#D0D6E4"
-            android:textSize="13sp" />
-
-        <SeekBar
-            android:id="@+id/sb_volume"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:max="100" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="@string/label_quality"
-            android:textColor="#9CA8C2"
-            android:textSize="12sp" />
-
-        <RadioGroup
-            android:id="@+id/rg_quality"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:orientation="horizontal">
-
-            <RadioButton
-                android:id="@+id/rb_quality_low"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginRight="18dp"
-                android:text="Baja (API 19)"
-                android:textColor="#F2F4F8"
-                android:textSize="14sp" />
-
-            <RadioButton
-                android:id="@+id/rb_quality_medium"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginRight="18dp"
-                android:text="Media"
-                android:textColor="#F2F4F8"
-                android:textSize="14sp" />
-
-            <RadioButton
-                android:id="@+id/rb_quality_high"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Alta"
-                android:textColor="#F2F4F8"
-                android:textSize="14sp" />
-        </RadioGroup>
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="@string/label_fps"
-            android:textColor="#9CA8C2"
-            android:textSize="12sp" />
-
-        <RadioGroup
-            android:id="@+id/rg_fps"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:orientation="horizontal">
-
-            <RadioButton
-                android:id="@+id/rb_fps_30"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginRight="18dp"
-                android:text="30 FPS (Ahorro)"
-                android:textColor="#F2F4F8"
-                android:textSize="14sp" />
-
-            <RadioButton
-                android:id="@+id/rb_fps_60"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="60 FPS (Fluido)"
-                android:textColor="#F2F4F8"
-                android:textSize="14sp" />
-        </RadioGroup>
-
-        <CheckBox
-            android:id="@+id/cb_skin_overlay"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="Capa exterior de skin (casco / chaqueta)"
+            android:layout_weight="1"
+            android:text="@string/title_settings"
             android:textColor="#F2F4F8"
-            android:textSize="14sp" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:text="Desactívala en equipos de gama baja para ahorrar relleno de píxeles."
-            android:textColor="#9CA8C2"
-            android:textSize="11sp" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="Filtro de textura de skins"
-            android:textColor="#9CA8C2"
-            android:textSize="12sp" />
-
-        <RadioGroup
-            android:id="@+id/rg_skin_filter"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:orientation="horizontal">
-
-            <RadioButton
-                android:id="@+id/rb_filter_nearest"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginRight="18dp"
-                android:text="Nítido (GL_NEAREST)"
-                android:textColor="#F2F4F8"
-                android:textSize="14sp" />
-
-            <RadioButton
-                android:id="@+id/rb_filter_linear"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Suavizado (GL_LINEAR)"
-                android:textColor="#F2F4F8"
-                android:textSize="14sp" />
-        </RadioGroup>
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="Retardo de interpolación LAN"
-            android:textColor="#9CA8C2"
-            android:textSize="12sp" />
-
-        <RadioGroup
-            android:id="@+id/rg_interp_delay"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:orientation="horizontal">
-
-            <RadioButton
-                android:id="@+id/rb_interp_50"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginRight="18dp"
-                android:text="50 ms (Baja latencia)"
-                android:textColor="#F2F4F8"
-                android:textSize="13sp" />
-
-            <RadioButton
-                android:id="@+id/rb_interp_100"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginRight="18dp"
-                android:text="100 ms (Recomendado)"
-                android:textColor="#F2F4F8"
-                android:textSize="13sp" />
-
-            <RadioButton
-                android:id="@+id/rb_interp_150"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="150 ms (Estable)"
-                android:textColor="#F2F4F8"
-                android:textSize="13sp" />
-        </RadioGroup>
-
-        <CheckBox
-            android:id="@+id/cb_net_debug"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="Mostrar overlay de red (RTT / jitter / descartes)"
-            android:textColor="#F2F4F8"
-            android:textSize="14sp" />
-
-        <TextView
-            android:id="@+id/tv_ads_sens_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="Sensibilidad ADS (apuntado): 55%"
-            android:textColor="#D0D6E4"
-            android:textSize="13sp" />
-
-        <SeekBar
-            android:id="@+id/sb_ads_sens"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:max="90" />
-
-        <TextView
-            android:id="@+id/tv_dead_zone_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="Zona muerta del joystick: 10%"
-            android:textColor="#D0D6E4"
-            android:textSize="13sp" />
-
-        <SeekBar
-            android:id="@+id/sb_dead_zone"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:max="31" />
-
-        <CheckBox
-            android:id="@+id/cb_gyro_enabled"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="Activar giroscopio para apuntado fino"
-            android:textColor="#F2F4F8"
-            android:textSize="14sp" />
-
-        <TextView
-            android:id="@+id/tv_gyro_sens_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="Sensibilidad de giroscopio: 45%"
-            android:textColor="#D0D6E4"
-            android:textSize="13sp" />
-
-        <SeekBar
-            android:id="@+id/sb_gyro_sens"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:max="90" />
-
-        <Button
-            android:id="@+id/btn_open_hud_editor"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:layout_marginTop="16dp"
-            android:background="#2D2B8C"
-            android:text="Personalizar HUD táctil (posiciones / escala / alfa)"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
+            android:textSize="22sp"
             android:textStyle="bold" />
 
+        <Button
+            android:id="@+id/btn_settings_reset"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:layout_marginRight="8dp"
+            android:background="#1A1B18"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:text="Restablecer valores"
+            android:textAllCaps="false"
+            android:textColor="#D0D6E4"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btn_settings_back"
+            android:layout_width="96dp"
+            android:layout_height="38dp"
+            android:background="#2D2B8C"
+            android:text="@string/btn_back"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
     </LinearLayout>
-</ScrollView>
+
+    <!-- Pestañas de categorías (API 19 compatible) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/tab_settings_controls"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_marginRight="4dp"
+            android:layout_weight="1"
+            android:background="#2D2B8C"
+            android:text="Controles"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/tab_settings_graphics"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_marginLeft="4dp"
+            android:layout_marginRight="4dp"
+            android:layout_weight="1"
+            android:background="#1A1B18"
+            android:text="Gráficos"
+            android:textAllCaps="false"
+            android:textColor="#D0D6E4"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/tab_settings_network"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_marginLeft="4dp"
+            android:layout_marginRight="4dp"
+            android:layout_weight="1"
+            android:background="#1A1B18"
+            android:text="Red LAN"
+            android:textAllCaps="false"
+            android:textColor="#D0D6E4"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/tab_settings_audio"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_marginLeft="4dp"
+            android:layout_weight="1"
+            android:background="#1A1B18"
+            android:text="Audio"
+            android:textAllCaps="false"
+            android:textColor="#D0D6E4"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- Contenido desplazable por sección -->
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="10dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#121318"
+            android:paddingLeft="18dp"
+            android:paddingTop="14dp"
+            android:paddingRight="18dp"
+            android:paddingBottom="14dp">
+
+            <!-- SECCIÓN 1: CONTROLES -->
+            <LinearLayout
+                android:id="@+id/section_controls"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tv_sensitivity_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/label_sensitivity"
+                    android:textColor="#F2F4F8"
+                    android:textSize="13sp" />
+
+                <SeekBar
+                    android:id="@+id/sb_sensitivity"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:max="90" />
+
+                <TextView
+                    android:id="@+id/tv_ads_sens_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="Sensibilidad ADS (apuntado): 55%"
+                    android:textColor="#F2F4F8"
+                    android:textSize="13sp" />
+
+                <SeekBar
+                    android:id="@+id/sb_ads_sens"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:max="90" />
+
+                <TextView
+                    android:id="@+id/tv_dead_zone_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="Zona muerta del joystick: 10%"
+                    android:textColor="#F2F4F8"
+                    android:textSize="13sp" />
+
+                <SeekBar
+                    android:id="@+id/sb_dead_zone"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:max="31" />
+
+                <CheckBox
+                    android:id="@+id/cb_gyro_enabled"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="Activar giroscopio para apuntado fino"
+                    android:textColor="#F2F4F8"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/tv_gyro_sens_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Sensibilidad de giroscopio: 45%"
+                    android:textColor="#D0D6E4"
+                    android:textSize="13sp" />
+
+                <SeekBar
+                    android:id="@+id/sb_gyro_sens"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:max="90" />
+
+                <Button
+                    android:id="@+id/btn_open_hud_editor"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="16dp"
+                    android:background="#2D2B8C"
+                    android:text="Personalizar HUD táctil"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- SECCIÓN 2: GRÁFICOS -->
+            <LinearLayout
+                android:id="@+id/section_graphics"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/label_quality"
+                    android:textColor="#9CA8C2"
+                    android:textSize="12sp" />
+
+                <RadioGroup
+                    android:id="@+id/rg_quality"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <RadioButton
+                        android:id="@+id/rb_quality_low"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginRight="18dp"
+                        android:text="Baja (API 19)"
+                        android:textColor="#F2F4F8"
+                        android:textSize="14sp" />
+
+                    <RadioButton
+                        android:id="@+id/rb_quality_medium"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginRight="18dp"
+                        android:text="Media"
+                        android:textColor="#F2F4F8"
+                        android:textSize="14sp" />
+
+                    <RadioButton
+                        android:id="@+id/rb_quality_high"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Alta"
+                        android:textColor="#F2F4F8"
+                        android:textSize="14sp" />
+                </RadioGroup>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="@string/label_fps"
+                    android:textColor="#9CA8C2"
+                    android:textSize="12sp" />
+
+                <RadioGroup
+                    android:id="@+id/rg_fps"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <RadioButton
+                        android:id="@+id/rb_fps_30"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginRight="18dp"
+                        android:text="30 FPS (Ahorro)"
+                        android:textColor="#F2F4F8"
+                        android:textSize="14sp" />
+
+                    <RadioButton
+                        android:id="@+id/rb_fps_60"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="60 FPS (Fluido)"
+                        android:textColor="#F2F4F8"
+                        android:textSize="14sp" />
+                </RadioGroup>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="Filtro de textura de skins"
+                    android:textColor="#9CA8C2"
+                    android:textSize="12sp" />
+
+                <RadioGroup
+                    android:id="@+id/rg_skin_filter"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <RadioButton
+                        android:id="@+id/rb_filter_nearest"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginRight="18dp"
+                        android:text="NEAREST (Nítido)"
+                        android:textColor="#F2F4F8"
+                        android:textSize="14sp" />
+
+                    <RadioButton
+                        android:id="@+id/rb_filter_linear"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="LINEAR (Suavizado)"
+                        android:textColor="#F2F4F8"
+                        android:textSize="14sp" />
+                </RadioGroup>
+
+                <CheckBox
+                    android:id="@+id/cb_skin_overlay"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="Capa exterior de skin (casco / chaqueta)"
+                    android:textColor="#F2F4F8"
+                    android:textSize="14sp" />
+
+                <CheckBox
+                    android:id="@+id/cb_debug_hitboxes"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Wireframe Hitboxes (debug de 6 extremidades)"
+                    android:textColor="#F2F4F8"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Dibuja las cajas OBB de cabeza, torso, brazos y piernas para verificar CROUCH y SLIDE."
+                    android:textColor="#9CA8C2"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <!-- SECCIÓN 3: RED LAN -->
+            <LinearLayout
+                android:id="@+id/section_network"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Retardo de interpolación LAN"
+                    android:textColor="#9CA8C2"
+                    android:textSize="12sp" />
+
+                <RadioGroup
+                    android:id="@+id/rg_interp_delay"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <RadioButton
+                        android:id="@+id/rb_interp_50"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginRight="18dp"
+                        android:text="50 ms (Baja latencia)"
+                        android:textColor="#F2F4F8"
+                        android:textSize="13sp" />
+
+                    <RadioButton
+                        android:id="@+id/rb_interp_100"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginRight="18dp"
+                        android:text="100 ms (Recomendado)"
+                        android:textColor="#F2F4F8"
+                        android:textSize="13sp" />
+
+                    <RadioButton
+                        android:id="@+id/rb_interp_150"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="150 ms (Estable)"
+                        android:textColor="#F2F4F8"
+                        android:textSize="13sp" />
+                </RadioGroup>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Un valor más alto suaviza jugadores remotos en redes Wi-Fi inestables."
+                    android:textColor="#9CA8C2"
+                    android:textSize="11sp" />
+
+                <CheckBox
+                    android:id="@+id/cb_net_debug"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="Mostrar estadísticas UDP (RTT / jitter / descartes)"
+                    android:textColor="#F2F4F8"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <!-- SECCIÓN 4: AUDIO -->
+            <LinearLayout
+                android:id="@+id/section_audio"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tv_volume_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Volumen maestro: 80%"
+                    android:textColor="#F2F4F8"
+                    android:textSize="13sp" />
+
+                <SeekBar
+                    android:id="@+id/sb_volume"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:max="100" />
+
+                <TextView
+                    android:id="@+id/tv_sfx_volume_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="Volumen de efectos (SFX): 90%"
+                    android:textColor="#F2F4F8"
+                    android:textSize="13sp" />
+
+                <SeekBar
+                    android:id="@+id/sb_sfx_volume"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:max="100" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Los niveles se guardan inmediatamente y aplican a disparos, pasos e impactos."
+                    android:textColor="#9CA8C2"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+        </FrameLayout>
+    </ScrollView>
+
+</LinearLayout>

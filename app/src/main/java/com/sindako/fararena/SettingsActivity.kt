@@ -1,7 +1,9 @@
 package com.sindako.fararena
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import android.view.View
 import android.view.Window
@@ -11,8 +13,49 @@ import android.widget.CheckBox
 import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 
+/**
+ * Pantalla centralizada de Ajustes con 4 secciones (`Controles`, `Gráficos`, `Red LAN`, `Audio`)
+ * respaldada por [SettingsPrefs]. Compatible con Android 4.4.2 (API 19).
+ */
 class SettingsActivity : Activity() {
+
+    private lateinit var tabControls: Button
+    private lateinit var tabGraphics: Button
+    private lateinit var tabNetwork: Button
+    private lateinit var tabAudio: Button
+
+    private lateinit var sectionControls: View
+    private lateinit var sectionGraphics: View
+    private lateinit var sectionNetwork: View
+    private lateinit var sectionAudio: View
+
+    private lateinit var sensLabel: TextView
+    private lateinit var sensSeek: SeekBar
+    private lateinit var adsSensLabel: TextView
+    private lateinit var adsSensSeek: SeekBar
+    private lateinit var dzLabel: TextView
+    private lateinit var dzSeek: SeekBar
+    private lateinit var gyroCheck: CheckBox
+    private lateinit var gyroSensLabel: TextView
+    private lateinit var gyroSensSeek: SeekBar
+
+    private lateinit var qualityGroup: RadioGroup
+    private lateinit var fpsGroup: RadioGroup
+    private lateinit var filterGroup: RadioGroup
+    private lateinit var overlayCheck: CheckBox
+    private lateinit var hitboxDebugCheck: CheckBox
+
+    private lateinit var interpGroup: RadioGroup
+    private lateinit var netDebugCheck: CheckBox
+
+    private lateinit var volLabel: TextView
+    private lateinit var volSeek: SeekBar
+    private lateinit var sfxLabel: TextView
+    private lateinit var sfxSeek: SeekBar
+
+    private var bindingUi: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -22,166 +65,279 @@ class SettingsActivity : Activity() {
 
         setContentView(R.layout.activity_settings)
 
-        val sensLabel = findViewById<TextView>(R.id.tv_sensitivity_label)
-        val sensSeek = findViewById<SeekBar>(R.id.sb_sensitivity)
-        val volLabel = findViewById<TextView>(R.id.tv_volume_label)
-        val volSeek = findViewById<SeekBar>(R.id.sb_volume)
-        val qualityGroup = findViewById<RadioGroup>(R.id.rg_quality)
-        val fpsGroup = findViewById<RadioGroup>(R.id.rg_fps)
+        tabControls = findViewById(R.id.tab_settings_controls)
+        tabGraphics = findViewById(R.id.tab_settings_graphics)
+        tabNetwork = findViewById(R.id.tab_settings_network)
+        tabAudio = findViewById(R.id.tab_settings_audio)
 
-        val currentSensPct = GamePrefs.getSensitivityPct(this)
-        sensSeek.progress = currentSensPct - 10
-        sensLabel.text = "Sensibilidad de cámara: $currentSensPct%"
+        sectionControls = findViewById(R.id.section_controls)
+        sectionGraphics = findViewById(R.id.section_graphics)
+        sectionNetwork = findViewById(R.id.section_network)
+        sectionAudio = findViewById(R.id.section_audio)
 
-        sensSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val pct = progress + 10
-                sensLabel.text = "Sensibilidad de cámara: $pct%"
-                GamePrefs.setSensitivityPct(this@SettingsActivity, pct)
-            }
+        sensLabel = findViewById(R.id.tv_sensitivity_label)
+        sensSeek = findViewById(R.id.sb_sensitivity)
+        adsSensLabel = findViewById(R.id.tv_ads_sens_label)
+        adsSensSeek = findViewById(R.id.sb_ads_sens)
+        dzLabel = findViewById(R.id.tv_dead_zone_label)
+        dzSeek = findViewById(R.id.sb_dead_zone)
+        gyroCheck = findViewById(R.id.cb_gyro_enabled)
+        gyroSensLabel = findViewById(R.id.tv_gyro_sens_label)
+        gyroSensSeek = findViewById(R.id.sb_gyro_sens)
 
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-        })
+        qualityGroup = findViewById(R.id.rg_quality)
+        fpsGroup = findViewById(R.id.rg_fps)
+        filterGroup = findViewById(R.id.rg_skin_filter)
+        overlayCheck = findViewById(R.id.cb_skin_overlay)
+        hitboxDebugCheck = findViewById(R.id.cb_debug_hitboxes)
 
-        val currentVolPct = GamePrefs.getVolumePct(this)
-        volSeek.progress = currentVolPct
-        volLabel.text = "Volumen: $currentVolPct%"
+        interpGroup = findViewById(R.id.rg_interp_delay)
+        netDebugCheck = findViewById(R.id.cb_net_debug)
 
-        volSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                volLabel.text = "Volumen: $progress%"
-                GamePrefs.setVolumePct(this@SettingsActivity, progress)
-            }
+        volLabel = findViewById(R.id.tv_volume_label)
+        volSeek = findViewById(R.id.sb_volume)
+        sfxLabel = findViewById(R.id.tv_sfx_volume_label)
+        sfxSeek = findViewById(R.id.sb_sfx_volume)
 
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-        })
+        tabControls.setOnClickListener { selectTab(TAB_CONTROLS) }
+        tabGraphics.setOnClickListener { selectTab(TAB_GRAPHICS) }
+        tabNetwork.setOnClickListener { selectTab(TAB_NETWORK) }
+        tabAudio.setOnClickListener { selectTab(TAB_AUDIO) }
 
-        when (GamePrefs.getQuality(this)) {
+        loadValuesIntoUi()
+        bindListeners()
+
+        findViewById<Button>(R.id.btn_open_hud_editor).setOnClickListener {
+            startActivity(Intent(this, HudEditorActivity::class.java))
+        }
+        findViewById<Button>(R.id.btn_settings_reset).setOnClickListener {
+            showResetConfirmDialog()
+        }
+        findViewById<Button>(R.id.btn_settings_back).setOnClickListener {
+            finish()
+        }
+
+        selectTab(TAB_CONTROLS)
+        applyImmersiveFullscreen()
+    }
+
+    private fun selectTab(tab: Int) {
+        sectionControls.visibility = if (tab == TAB_CONTROLS) View.VISIBLE else View.GONE
+        sectionGraphics.visibility = if (tab == TAB_GRAPHICS) View.VISIBLE else View.GONE
+        sectionNetwork.visibility = if (tab == TAB_NETWORK) View.VISIBLE else View.GONE
+        sectionAudio.visibility = if (tab == TAB_AUDIO) View.VISIBLE else View.GONE
+
+        styleTab(tabControls, tab == TAB_CONTROLS)
+        styleTab(tabGraphics, tab == TAB_GRAPHICS)
+        styleTab(tabNetwork, tab == TAB_NETWORK)
+        styleTab(tabAudio, tab == TAB_AUDIO)
+    }
+
+    private fun styleTab(btn: Button, active: Boolean) {
+        btn.setBackgroundColor(if (active) COLOR_ACCENT else COLOR_SURFACE)
+        btn.setTextColor(if (active) Color.WHITE else COLOR_TEXT_MUTED)
+    }
+
+    private fun loadValuesIntoUi() {
+        bindingUi = true
+
+        // Controles
+        val genPct = SettingsPrefs.getGeneralSensitivityPct(this)
+        sensSeek.progress = genPct - 10
+        sensLabel.text = "Sensibilidad general: $genPct%"
+
+        val adsPct = SettingsPrefs.getAdsSensitivityPct(this)
+        adsSensSeek.progress = adsPct - 10
+        adsSensLabel.text = "Sensibilidad ADS (apuntado): $adsPct%"
+
+        val dzPct = (SettingsPrefs.getJoystickDeadZone(this) * 100f).toInt().coerceIn(4, 35)
+        dzSeek.progress = dzPct - 4
+        dzLabel.text = "Zona muerta del joystick: $dzPct%"
+
+        val gyroOn = SettingsPrefs.isGyroEnabled(this)
+        gyroCheck.isChecked = gyroOn
+        gyroSensSeek.isEnabled = gyroOn
+
+        val gyroPct = SettingsPrefs.getGyroSensitivityPct(this)
+        gyroSensSeek.progress = gyroPct - 10
+        gyroSensLabel.text = "Sensibilidad de giroscopio: $gyroPct%"
+
+        // Gráficos
+        when (SettingsPrefs.getQuality(this)) {
             GamePrefs.QUALITY_LOW -> qualityGroup.check(R.id.rb_quality_low)
             GamePrefs.QUALITY_HIGH -> qualityGroup.check(R.id.rb_quality_high)
             else -> qualityGroup.check(R.id.rb_quality_medium)
         }
+        if (SettingsPrefs.getTargetFps(this) == 30) {
+            fpsGroup.check(R.id.rb_fps_30)
+        } else {
+            fpsGroup.check(R.id.rb_fps_60)
+        }
+        if (SettingsPrefs.isLinearTextureFilter(this)) {
+            filterGroup.check(R.id.rb_filter_linear)
+        } else {
+            filterGroup.check(R.id.rb_filter_nearest)
+        }
+        overlayCheck.isChecked = SettingsPrefs.isOverlayEnabled(this)
+        hitboxDebugCheck.isChecked = SettingsPrefs.isHitboxDebugWireframeEnabled(this)
+
+        // Red LAN
+        when (SettingsPrefs.getInterpDelayMs(this)) {
+            50 -> interpGroup.check(R.id.rb_interp_50)
+            150 -> interpGroup.check(R.id.rb_interp_150)
+            else -> interpGroup.check(R.id.rb_interp_100)
+        }
+        netDebugCheck.isChecked = SettingsPrefs.isNetStatsOverlayEnabled(this)
+
+        // Audio
+        val masterVol = SettingsPrefs.getMasterVolume(this)
+        volSeek.progress = masterVol
+        volLabel.text = "Volumen maestro: $masterVol%"
+
+        val sfxVol = SettingsPrefs.getSfxVolume(this)
+        sfxSeek.progress = sfxVol
+        sfxLabel.text = "Volumen de efectos (SFX): $sfxVol%"
+
+        bindingUi = false
+    }
+
+    private fun bindListeners() {
+        sensSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (bindingUi) return
+                val pct = 10 + progress
+                sensLabel.text = "Sensibilidad general: $pct%"
+                SettingsPrefs.setGeneralSensitivityPct(this@SettingsActivity, pct)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        adsSensSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (bindingUi) return
+                val pct = 10 + progress
+                adsSensLabel.text = "Sensibilidad ADS (apuntado): $pct%"
+                SettingsPrefs.setAdsSensitivityPct(this@SettingsActivity, pct)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        dzSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (bindingUi) return
+                val pct = 4 + progress
+                dzLabel.text = "Zona muerta del joystick: $pct%"
+                SettingsPrefs.setJoystickDeadZone(this@SettingsActivity, pct / 100f)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        gyroCheck.setOnCheckedChangeListener { _, isChecked ->
+            if (bindingUi) return@setOnCheckedChangeListener
+            gyroSensSeek.isEnabled = isChecked
+            SettingsPrefs.setGyroEnabled(this, isChecked)
+        }
+
+        gyroSensSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (bindingUi) return
+                val pct = 10 + progress
+                gyroSensLabel.text = "Sensibilidad de giroscopio: $pct%"
+                SettingsPrefs.setGyroSensitivityPct(this@SettingsActivity, pct)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
         qualityGroup.setOnCheckedChangeListener { _, checkedId ->
+            if (bindingUi) return@setOnCheckedChangeListener
             val q = when (checkedId) {
                 R.id.rb_quality_low -> GamePrefs.QUALITY_LOW
                 R.id.rb_quality_high -> GamePrefs.QUALITY_HIGH
                 else -> GamePrefs.QUALITY_MEDIUM
             }
-            GamePrefs.setQuality(this, q)
+            SettingsPrefs.setQuality(this, q)
         }
 
-        if (GamePrefs.getTargetFps(this) == 30) {
-            fpsGroup.check(R.id.rb_fps_30)
-        } else {
-            fpsGroup.check(R.id.rb_fps_60)
-        }
         fpsGroup.setOnCheckedChangeListener { _, checkedId ->
-            val fps = if (checkedId == R.id.rb_fps_30) 30 else 60
-            GamePrefs.setTargetFps(this, fps)
+            if (bindingUi) return@setOnCheckedChangeListener
+            SettingsPrefs.setTargetFps(this, if (checkedId == R.id.rb_fps_30) 30 else 60)
         }
 
-        val overlayCheck = findViewById<CheckBox>(R.id.cb_skin_overlay)
-        overlayCheck.isChecked = LoadoutPrefs.isOverlayEnabled(this)
-        overlayCheck.setOnCheckedChangeListener { _, isChecked ->
-            LoadoutPrefs.setOverlayEnabled(this, isChecked)
-        }
-
-        val filterGroup = findViewById<RadioGroup>(R.id.rg_skin_filter)
-        if (GamePrefs.isLinearSkinFilter(this)) {
-            filterGroup.check(R.id.rb_filter_linear)
-        } else {
-            filterGroup.check(R.id.rb_filter_nearest)
-        }
         filterGroup.setOnCheckedChangeListener { _, checkedId ->
-            GamePrefs.setLinearSkinFilter(this, checkedId == R.id.rb_filter_linear)
+            if (bindingUi) return@setOnCheckedChangeListener
+            SettingsPrefs.setTextureFilter(
+                this,
+                if (checkedId == R.id.rb_filter_linear) SettingsPrefs.FILTER_LINEAR else SettingsPrefs.FILTER_NEAREST
+            )
         }
 
-        val interpGroup = findViewById<RadioGroup>(R.id.rg_interp_delay)
-        when (GamePrefs.getInterpDelayMs(this)) {
-            50 -> interpGroup.check(R.id.rb_interp_50)
-            150 -> interpGroup.check(R.id.rb_interp_150)
-            else -> interpGroup.check(R.id.rb_interp_100)
+        overlayCheck.setOnCheckedChangeListener { _, isChecked ->
+            if (bindingUi) return@setOnCheckedChangeListener
+            SettingsPrefs.setOverlayEnabled(this, isChecked)
         }
+
+        hitboxDebugCheck.setOnCheckedChangeListener { _, isChecked ->
+            if (bindingUi) return@setOnCheckedChangeListener
+            SettingsPrefs.setHitboxDebugWireframeEnabled(this, isChecked)
+        }
+
         interpGroup.setOnCheckedChangeListener { _, checkedId ->
+            if (bindingUi) return@setOnCheckedChangeListener
             val ms = when (checkedId) {
                 R.id.rb_interp_50 -> 50
                 R.id.rb_interp_150 -> 150
                 else -> 100
             }
-            GamePrefs.setInterpDelayMs(this, ms)
+            SettingsPrefs.setInterpDelayMs(this, ms)
         }
 
-        val netDebugCheck = findViewById<CheckBox>(R.id.cb_net_debug)
-        netDebugCheck.isChecked = GamePrefs.isNetDebugOverlayEnabled(this)
         netDebugCheck.setOnCheckedChangeListener { _, isChecked ->
-            GamePrefs.setNetDebugOverlayEnabled(this, isChecked)
+            if (bindingUi) return@setOnCheckedChangeListener
+            SettingsPrefs.setNetStatsOverlayEnabled(this, isChecked)
         }
 
-        val adsSensLabel = findViewById<TextView>(R.id.tv_ads_sens_label)
-        val adsSensSeek = findViewById<SeekBar>(R.id.sb_ads_sens)
-        val currentAdsPct = HudPrefs.getAdsSensitivityPct(this)
-        adsSensSeek.progress = currentAdsPct - 10
-        adsSensLabel.text = "Sensibilidad ADS (apuntado): $currentAdsPct%"
-        adsSensSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        volSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val pct = 10 + progress
-                adsSensLabel.text = "Sensibilidad ADS (apuntado): $pct%"
-                HudPrefs.setAdsSensitivityPct(this@SettingsActivity, pct)
+                if (bindingUi) return
+                volLabel.text = "Volumen maestro: $progress%"
+                SettingsPrefs.setMasterVolume(this@SettingsActivity, progress)
             }
 
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
 
-        val dzLabel = findViewById<TextView>(R.id.tv_dead_zone_label)
-        val dzSeek = findViewById<SeekBar>(R.id.sb_dead_zone)
-        val currentDzPct = (HudPrefs.getJoystickDeadZone(this) * 100f).toInt().coerceIn(4, 35)
-        dzSeek.progress = currentDzPct - 4
-        dzLabel.text = "Zona muerta del joystick: $currentDzPct%"
-        dzSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        sfxSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val pct = 4 + progress
-                dzLabel.text = "Zona muerta del joystick: $pct%"
-                HudPrefs.setJoystickDeadZone(this@SettingsActivity, pct / 100f)
+                if (bindingUi) return
+                sfxLabel.text = "Volumen de efectos (SFX): $progress%"
+                SettingsPrefs.setSfxVolume(this@SettingsActivity, progress)
             }
 
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
+    }
 
-        val gyroCheck = findViewById<CheckBox>(R.id.cb_gyro_enabled)
-        gyroCheck.isChecked = HudPrefs.isGyroEnabled(this)
-        gyroCheck.setOnCheckedChangeListener { _, isChecked ->
-            HudPrefs.setGyroEnabled(this, isChecked)
-        }
-
-        val gyroSensLabel = findViewById<TextView>(R.id.tv_gyro_sens_label)
-        val gyroSensSeek = findViewById<SeekBar>(R.id.sb_gyro_sens)
-        val currentGyroPct = HudPrefs.getGyroSensitivityPct(this)
-        gyroSensSeek.progress = currentGyroPct - 10
-        gyroSensLabel.text = "Sensibilidad de giroscopio: $currentGyroPct%"
-        gyroSensSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val pct = 10 + progress
-                gyroSensLabel.text = "Sensibilidad de giroscopio: $pct%"
-                HudPrefs.setGyroSensitivityPct(this@SettingsActivity, pct)
+    private fun showResetConfirmDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("Restablecer ajustes")
+            .setMessage("¿Restaurar controles, gráficos, red LAN y audio a los valores por defecto?")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Restablecer") { _, _ ->
+                SettingsPrefs.resetDefaults(this)
+                loadValuesIntoUi()
+                Toast.makeText(this, "Valores restablecidos", Toast.LENGTH_SHORT).show()
             }
-
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-        })
-
-        findViewById<Button>(R.id.btn_open_hud_editor).setOnClickListener {
-            startActivity(Intent(this, HudEditorActivity::class.java))
-        }
-
-        findViewById<Button>(R.id.btn_settings_back).setOnClickListener {
-            finish()
-        }
-
-        applyImmersiveFullscreen()
+            .show()
     }
 
     override fun onResume() {
@@ -206,5 +362,16 @@ class SettingsActivity : Activity() {
         if (hasFocus) {
             applyImmersiveFullscreen()
         }
+    }
+
+    private companion object {
+        const val TAB_CONTROLS: Int = 0
+        const val TAB_GRAPHICS: Int = 1
+        const val TAB_NETWORK: Int = 2
+        const val TAB_AUDIO: Int = 3
+
+        val COLOR_ACCENT: Int = Color.rgb(45, 43, 140)
+        val COLOR_SURFACE: Int = Color.rgb(26, 27, 24)
+        val COLOR_TEXT_MUTED: Int = Color.rgb(208, 214, 228)
     }
 }

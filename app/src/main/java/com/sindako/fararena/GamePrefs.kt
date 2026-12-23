@@ -20,6 +20,7 @@ object GamePrefs {
     private const val KEY_SKIN_LINEAR_FILTER: String = "skin_linear_filter"
     private const val KEY_NET_DEBUG_OVERLAY: String = "net_debug_overlay"
     private const val KEY_INTERP_DELAY_MS: String = "interp_delay_ms"
+    private const val KEY_DEBUG_HITBOXES: String = "debug_hitboxes_wireframe"
 
     // Intent extras passed from menus into MainActivity
     const val EXTRA_ROLE: String = "extra_role"
@@ -187,6 +188,14 @@ object GamePrefs {
 
     fun setNetDebugOverlayEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_NET_DEBUG_OVERLAY, enabled).apply()
+    }
+
+    fun isDebugHitboxesEnabled(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_DEBUG_HITBOXES, false)
+    }
+
+    fun setDebugHitboxesEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_DEBUG_HITBOXES, enabled).apply()
     }
 
     fun getInterpDelayMs(context: Context): Int {

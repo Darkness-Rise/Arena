@@ -31,13 +31,29 @@ object LanProtocol {
     const val MSG_CLIENT_STATE: Int = 9
     const val MSG_WORLD_STATE: Int = 10
     const val MSG_LEAVE: Int = 11
+    const val MSG_LEAVE_REQ: Int = MSG_LEAVE
     const val MSG_NET_PONG: Int = 12
+    const val MSG_HIT_REPORT: Int = 13
+    const val MSG_HIT_CONFIRM: Int = 14
+    const val MSG_PLAYER_LEFT: Int = 15
+    const val MSG_ROOM_CLOSED: Int = 16
+
+    // Códigos de motivo para eventos de cierre de sesión LAN
+    const val REASON_VOLUNTARY: Int = 0
+    const val REASON_TIMEOUT: Int = 1
+    const val REASON_HOST_LEFT: Int = 2
 
     const val DEFAULT_INTERP_DELAY_MS: Long = 100L
     const val CLIENT_STATE_SEQ_BYTES: Int = 37
     const val CLIENT_STATE_SEQ_POSTURE_BYTES: Int = 38
     const val WORLD_STATE_HEADER_SEQ_BYTES: Int = 16
     const val NET_PONG_BYTES: Int = 9
+    // type(1) + attackerId(1) + targetId(1) + zone(1) + baseDamage(1) + seq(4) + flags(1) = 10 bytes
+    const val HIT_REPORT_BYTES: Int = 10
+    // type(1) + targetId(1) + zone(1) + appliedDamage(1) + killed(1) + reserved(1) = 6 bytes
+    const val HIT_CONFIRM_BYTES: Int = 6
+    // type(1) + playerId(1) + seq(4) + reason(1) = 7 bytes
+    const val SESSION_EVENT_BYTES: Int = 7
 
     const val DENY_WRONG_PASSWORD: Int = 1
     const val DENY_ROOM_FULL: Int = 2
@@ -62,6 +78,11 @@ object LanProtocol {
         var passwordHashLength: Int = 0
         val weaponIdBytes: ByteArray = ByteArray(MAX_PROFILE_ID_BYTES)
         var weaponIdLength: Int = 0
+        val secondaryWeaponIdBytes: ByteArray = ByteArray(MAX_PROFILE_ID_BYTES)
+        var secondaryWeaponIdLength: Int = 0
+        val meleeOrPistolIdBytes: ByteArray = ByteArray(MAX_PROFILE_ID_BYTES)
+        var meleeOrPistolIdLength: Int = 0
+        var activeSlot: Int = 0
         val skinIdBytes: ByteArray = ByteArray(MAX_PROFILE_ID_BYTES)
         var skinIdLength: Int = 0
         val customSkinHashBytes: ByteArray = ByteArray(MAX_SKIN_HASH_BYTES)
@@ -72,6 +93,13 @@ object LanProtocol {
         var hasPassword: Boolean = false
         val passwordHash: ByteArray = ByteArray(SHA256_BYTES)
         var passwordHashLength: Int = 0
+    }
+
+    class SessionEventMessage {
+        var type: Int = 0
+        var playerId: Int = 0
+        var seq: Int = 0
+        var reason: Int = REASON_VOLUNTARY
     }
 
     fun hasMagic(buf: ByteBuffer, len: Int): Boolean {
@@ -147,7 +175,12 @@ object LanProtocol {
         skinIdLength: Int = 0,
         armModel: Int = ARM_CLASSIC,
         customSkinHashBytes: ByteArray = EMPTY_BYTES,
-        customSkinHashLength: Int = 0
+        customSkinHashLength: Int = 0,
+        secondaryWeaponIdBytes: ByteArray = EMPTY_BYTES,
+        secondaryWeaponIdLength: Int = 0,
+        meleeOrPistolIdBytes: ByteArray = EMPTY_BYTES,
+        meleeOrPistolIdLength: Int = 0,
+        activeSlot: Int = 0
     ): Int {
         writeHeader(out, MSG_JOIN_REQ)
         out.put(skinId.coerceIn(0, 255).toByte())
@@ -162,6 +195,10 @@ object LanProtocol {
         writeBoundedBytes(out, weaponIdBytes, weaponIdLength, MAX_PROFILE_ID_BYTES)
         writeBoundedBytes(out, skinIdBytes, skinIdLength, MAX_PROFILE_ID_BYTES)
         writeBoundedBytes(out, customSkinHashBytes, customSkinHashLength, MAX_SKIN_HASH_BYTES)
+        // Extensión 3 casillas (compatible con lectores antiguos)
+        writeBoundedBytes(out, secondaryWeaponIdBytes, secondaryWeaponIdLength, MAX_PROFILE_ID_BYTES)
+        writeBoundedBytes(out, meleeOrPistolIdBytes, meleeOrPistolIdLength, MAX_PROFILE_ID_BYTES)
+        out.put(activeSlot.coerceIn(0, 2).toByte())
         return out.position()
     }
 
@@ -183,6 +220,9 @@ object LanProtocol {
         // Perfil extendido opcional
         dst.armModel = ARM_CLASSIC
         dst.weaponIdLength = 0
+        dst.secondaryWeaponIdLength = 0
+        dst.meleeOrPistolIdLength = 0
+        dst.activeSlot = 0
         dst.skinIdLength = 0
         dst.customSkinHashLength = 0
         if (buf.remaining() >= 4) {
@@ -193,6 +233,14 @@ object LanProtocol {
             if (dst.skinIdLength < 0) return false
             dst.customSkinHashLength = readBoundedBytes(buf, dst.customSkinHashBytes, MAX_SKIN_HASH_BYTES)
             if (dst.customSkinHashLength < 0) return false
+            if (buf.remaining() >= 3) {
+                dst.secondaryWeaponIdLength = readBoundedBytes(buf, dst.secondaryWeaponIdBytes, MAX_PROFILE_ID_BYTES)
+                if (dst.secondaryWeaponIdLength < 0) return false
+                dst.meleeOrPistolIdLength = readBoundedBytes(buf, dst.meleeOrPistolIdBytes, MAX_PROFILE_ID_BYTES)
+                if (dst.meleeOrPistolIdLength < 0) return false
+                if (buf.remaining() < 1) return false
+                dst.activeSlot = (buf.get().toInt() and 0xFF).coerceIn(0, 2)
+            }
         }
         return true
     }
@@ -300,6 +348,91 @@ object LanProtocol {
         out.put(MSG_NET_PONG.toByte())
         out.putLong(echoTimestampMs)
         return out.position()
+    }
+
+    fun writeHitReport(
+        out: ByteBuffer,
+        attackerId: Int,
+        targetId: Int,
+        zoneCode: Int,
+        baseDamage: Int,
+        seq: Int
+    ): Int {
+        out.clear()
+        out.order(ByteOrder.BIG_ENDIAN)
+        out.put(MSG_HIT_REPORT.toByte())
+        out.put(attackerId.coerceIn(0, 255).toByte())
+        out.put(targetId.coerceIn(0, 255).toByte())
+        out.put(zoneCode.coerceIn(0, 6).toByte())
+        out.put(baseDamage.coerceIn(0, 100).toByte())
+        out.putInt(seq)
+        out.put(0.toByte())
+        return out.position()
+    }
+
+    fun writeHitConfirm(
+        out: ByteBuffer,
+        targetId: Int,
+        zoneCode: Int,
+        appliedDamage: Int,
+        killed: Boolean
+    ): Int {
+        out.clear()
+        out.order(ByteOrder.BIG_ENDIAN)
+        out.put(MSG_HIT_CONFIRM.toByte())
+        out.put(targetId.coerceIn(0, 255).toByte())
+        out.put(zoneCode.coerceIn(0, 6).toByte())
+        out.put(appliedDamage.coerceIn(0, 100).toByte())
+        out.put(if (killed) 1.toByte() else 0.toByte())
+        out.put(0.toByte())
+        return out.position()
+    }
+
+    private fun writeSessionEvent(
+        out: ByteBuffer,
+        type: Int,
+        playerId: Int,
+        seq: Int,
+        reason: Int
+    ): Int {
+        out.clear()
+        out.order(ByteOrder.BIG_ENDIAN)
+        out.put(type.toByte())
+        out.put(playerId.coerceIn(0, 255).toByte())
+        out.putInt(seq)
+        out.put(reason.coerceIn(0, 255).toByte())
+        return out.position()
+    }
+
+    fun writeLeaveReq(out: ByteBuffer, playerId: Int, seq: Int, reason: Int = REASON_VOLUNTARY): Int {
+        return writeSessionEvent(out, MSG_LEAVE_REQ, playerId, seq, reason)
+    }
+
+    fun writePlayerLeft(out: ByteBuffer, playerId: Int, seq: Int, reason: Int): Int {
+        return writeSessionEvent(out, MSG_PLAYER_LEFT, playerId, seq, reason)
+    }
+
+    fun writeRoomClosed(out: ByteBuffer, hostPlayerId: Int, seq: Int, reason: Int = REASON_HOST_LEFT): Int {
+        return writeSessionEvent(out, MSG_ROOM_CLOSED, hostPlayerId, seq, reason)
+    }
+
+    fun readSessionEvent(buf: ByteBuffer, len: Int, dst: SessionEventMessage): Boolean {
+        if (len < 2) return false
+        buf.position(0)
+        buf.limit(len)
+        val type = buf.get().toInt() and 0xFF
+        val playerId = buf.get().toInt() and 0xFF
+        dst.type = type
+        dst.playerId = playerId
+        if (len >= SESSION_EVENT_BYTES) {
+            dst.seq = buf.int
+            dst.reason = buf.get().toInt() and 0xFF
+        } else {
+            // Compatibilidad con paquete legado MSG_LEAVE de 2 bytes
+            dst.seq = 0
+            dst.reason = if (type == MSG_ROOM_CLOSED) REASON_HOST_LEFT else REASON_VOLUNTARY
+        }
+        return true
     }
 
     fun constantTimeEquals(expected: ByteArray, candidate: ByteArray, candidateLen: Int): Boolean {

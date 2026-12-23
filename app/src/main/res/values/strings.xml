@@ -7,7 +7,10 @@
 
     <string name="btn_play">Jugar</string>
     <string name="btn_loadout">Equipamiento</string>
+    <string name="btn_skin">Skin</string>
+    <string name="btn_skins">Skins</string>
     <string name="btn_settings">Ajustes</string>
+    <string name="btn_exit">Salir</string>
     <string name="btn_back">Volver</string>
 
     <string name="title_play_mode">Seleccionar modo</string>
@@ -29,6 +32,8 @@
     <string name="empty_rooms">Escaneando salas UDP en la red local...</string>
 
     <string name="title_loadout">Equipamiento</string>
+    <string name="btn_reset_loadout">Restablecer loadout</string>
+    <string name="title_skins">Skin / Personaje</string>
     <string name="tab_weapons">Armas</string>
     <string name="tab_skins">Skin / Personaje</string>
 

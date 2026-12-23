@@ -438,7 +438,8 @@ class JoinRoomActivity : Activity() {
         hasPassword: Boolean,
         passwordHashHex: String
     ) {
-        val snapshot = LoadoutPrefs.LoadoutSnapshot.fromIntent(this@JoinRoomActivity.intent, this@JoinRoomActivity)
+        val weapons = LoadoutPrefs.WeaponsSnapshot.fromIntent(this@JoinRoomActivity.intent, this@JoinRoomActivity)
+        val skin = SkinPrefs.SkinSnapshot.fromIntent(this@JoinRoomActivity.intent, this@JoinRoomActivity)
         val intent = Intent(this, MainActivity::class.java).apply {
             putExtra(GamePrefs.EXTRA_ROLE, NetworkManager.Role.CLIENT.name)
             putExtra(GamePrefs.EXTRA_IS_HOST, false)
@@ -447,10 +448,11 @@ class JoinRoomActivity : Activity() {
             putExtra(GamePrefs.EXTRA_ROUND_MINUTES, roundMinutes)
             putExtra(GamePrefs.EXTRA_HAS_PASSWORD, hasPassword)
             putExtra(GamePrefs.EXTRA_PASSWORD_HASH, passwordHashHex)
-            putExtra(GamePrefs.EXTRA_CUSTOM_SKIN_PATH, snapshot.resolveCustomSkinPath(this@JoinRoomActivity))
-            putExtra(GamePrefs.EXTRA_LINEAR_FILTER, GamePrefs.isLinearSkinFilter(this@JoinRoomActivity))
+            putExtra(GamePrefs.EXTRA_CUSTOM_SKIN_PATH, skin.resolveCustomSkinPath(this@JoinRoomActivity))
+            putExtra(GamePrefs.EXTRA_LINEAR_FILTER, SettingsPrefs.isLinearTextureFilter(this@JoinRoomActivity))
         }
-        snapshot.writeToIntent(intent)
+        weapons.writeToIntent(intent)
+        skin.writeToIntent(intent)
         startActivity(intent)
     }
 

@@ -1,17 +1,66 @@
 package com.sindako.fararena.network
 
+import android.net.wifi.WifiManager
+import android.os.Looper
 import com.sindako.fararena.PlayerState
+import java.io.IOException
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /**
- * Gestor de métricas UDP, secuenciación, buffers de interpolación y reconciliación suave.
+ * Gestor de sesión LAN UDP, secuenciación, buffers de interpolación y cierre idempotente.
  *
  * Diseñado para usarse desde `NetworkManager` (hilo UDP) y `GameRenderer` (hilo GL)
- * sin asignaciones de memoria por frame ni por paquete.
+ * sin asignaciones de memoria por frame ni fugas de sockets / `MulticastLock`.
  */
 class UdpLanManager {
 
     private val lock: Any = Any()
+
+    // Control atómico idempotente de ciclo de vida de sesión (evita cierres dobles)
+    private val sessionClosed: AtomicBoolean = AtomicBoolean(true)
+    private val announceEnabled: AtomicBoolean = AtomicBoolean(false)
+
+    // Referencias de transporte adjuntas únicamente durante la sesión activa
+    @Volatile
+    private var attachedGameSocket: DatagramSocket? = null
+
+    @Volatile
+    private var attachedDiscoverySocket: DatagramSocket? = null
+
+    @Volatile
+    private var attachedMulticastLock: WifiManager.MulticastLock? = null
+
+    @Volatile
+    private var attachedIsHost: Boolean = false
+
+    @Volatile
+    private var attachedIsClient: Boolean = false
+
+    @Volatile
+    private var attachedLocalPlayerId: Int = 0
+
+    @Volatile
+    private var attachedHostAddr: InetAddress? = null
+
+    @Volatile
+    private var attachedHostPort: Int = LanProtocol.HOST_PORT
+
+    @Volatile
+    private var onStopSessionAction: (() -> Unit)? = null
+
+    @Volatile
+    private var onBroadcastRoomClosedAction: ((DatagramSocket, Int, Int) -> Unit)? = null
+
+    // Buffer dedicado para ráfaga de cierre (LEAVE_REQ / ROOM_CLOSED), cero allocs
+    private val closeBytes: ByteArray = ByteArray(LanProtocol.SESSION_EVENT_BYTES)
+    private val closeBuffer: ByteBuffer = ByteBuffer.wrap(closeBytes).order(ByteOrder.BIG_ENDIAN)
+    private val closePacket: DatagramPacket = DatagramPacket(closeBytes, LanProtocol.SESSION_EVENT_BYTES)
 
     // Pool fijo de buffers de interpolación por jugador (0..MAX_PLAYERS-1)
     private val remoteBuffers: Array<RemotePlayerBuffer> =
@@ -48,6 +97,12 @@ class UdpLanManager {
     @Volatile
     var interpDelayMs: Long = LanProtocol.DEFAULT_INTERP_DELAY_MS
 
+    val isClosed: Boolean
+        get() = sessionClosed.get()
+
+    val isAnnounceEnabled: Boolean
+        get() = announceEnabled.get()
+
     private var lastRttSampleMs: Float = 0f
     private var hasRttSample: Boolean = false
 
@@ -56,6 +111,195 @@ class UdpLanManager {
     private var corrX: Float = 0f
     private var corrY: Float = 0f
     private var corrZ: Float = 0f
+
+    fun beginSession(isHost: Boolean, isClient: Boolean) {
+        reset()
+        attachedIsHost = isHost
+        attachedIsClient = isClient
+        announceEnabled.set(isHost)
+        sessionClosed.set(false)
+    }
+
+    fun attachTransport(
+        gameSocket: DatagramSocket?,
+        discoverySocket: DatagramSocket?,
+        multicastLock: WifiManager.MulticastLock?,
+        localPlayerId: Int,
+        hostAddr: InetAddress?,
+        hostPort: Int,
+        onStopSession: (() -> Unit)?,
+        onBroadcastRoomClosed: ((DatagramSocket, Int, Int) -> Unit)?
+    ) {
+        attachedGameSocket = gameSocket
+        attachedDiscoverySocket = discoverySocket
+        attachedMulticastLock = multicastLock
+        attachedLocalPlayerId = localPlayerId
+        attachedHostAddr = hostAddr
+        attachedHostPort = hostPort
+        onStopSessionAction = onStopSession
+        onBroadcastRoomClosedAction = onBroadcastRoomClosed
+    }
+
+    fun updateActiveSockets(gameSocket: DatagramSocket?, discoverySocket: DatagramSocket?) {
+        if (gameSocket != null) attachedGameSocket = gameSocket
+        if (discoverySocket != null) attachedDiscoverySocket = discoverySocket
+    }
+
+    fun updateClientEndpoint(localPlayerId: Int, hostAddr: InetAddress?, hostPort: Int) {
+        attachedLocalPlayerId = localPlayerId
+        attachedHostAddr = hostAddr
+        attachedHostPort = hostPort
+    }
+
+    fun stopAnnounce() {
+        announceEnabled.set(false)
+    }
+
+    /**
+     * Cierra la sesión LAN de forma idempotente mediante [AtomicBoolean].
+     *
+     * - Host: detiene `ANNOUNCE`, emite ráfaga corta de `ROOM_CLOSED`, cierra sockets y libera
+     *   el `MulticastLock` en `finally`.
+     * - Cliente: emite ráfaga corta de `LEAVE_REQ`, detiene hilos/timers, libera `MulticastLock`
+     *   y cierra sockets en `finally`.
+     */
+    fun closeSession(reason: Int = LanProtocol.REASON_VOLUNTARY) {
+        if (!sessionClosed.compareAndSet(false, true)) {
+            return
+        }
+
+        announceEnabled.set(false)
+
+        val wasHost = attachedIsHost
+        val wasClient = attachedIsClient
+        val myId = attachedLocalPlayerId
+        val targetHost = attachedHostAddr
+        val targetPort = attachedHostPort
+        val gameSock = attachedGameSocket
+        val discSock = attachedDiscoverySocket
+        val mcLock = attachedMulticastLock
+        val stopHook = onStopSessionAction
+        val hostBroadcastHook = onBroadcastRoomClosedAction
+
+        // Limpiar referencias inmediatamente para evitar fugas o dobles accesos
+        attachedIsHost = false
+        attachedIsClient = false
+        attachedGameSocket = null
+        attachedDiscoverySocket = null
+        attachedMulticastLock = null
+        attachedHostAddr = null
+        onStopSessionAction = null
+        onBroadcastRoomClosedAction = null
+
+        stopHook?.invoke()
+        resetBuffersOnly()
+
+        // Cerrar socket de descubrimiento inmediatamente para desbloquear su receive()
+        closeQuietly(discSock)
+
+        val needsBurst = (wasHost && hostBroadcastHook != null && gameSock != null && !gameSock.isClosed) ||
+            (wasClient && reason == LanProtocol.REASON_VOLUNTARY &&
+                myId in 1 until PlayerState.MAX_PLAYERS &&
+                targetHost != null && gameSock != null && !gameSock.isClosed)
+
+        val isMainThread = try {
+            Looper.myLooper() == Looper.getMainLooper()
+        } catch (_: Throwable) {
+            false
+        }
+
+        val closeTask = Runnable {
+            try {
+                if (wasHost && hostBroadcastHook != null && gameSock != null && !gameSock.isClosed) {
+                    val hostReason = if (reason == LanProtocol.REASON_VOLUNTARY) {
+                        LanProtocol.REASON_HOST_LEFT
+                    } else {
+                        reason
+                    }
+                    val seq = nextOutgoingSeq()
+                    for (attempt in 0 until ROOM_CLOSED_BURST_COUNT) {
+                        hostBroadcastHook.invoke(gameSock, seq + attempt, hostReason)
+                        if (attempt < ROOM_CLOSED_BURST_COUNT - 1) {
+                            sleepQuietly(BURST_SPACING_MS)
+                        }
+                    }
+                } else if (wasClient && reason == LanProtocol.REASON_VOLUNTARY &&
+                    myId in 1 until PlayerState.MAX_PLAYERS &&
+                    targetHost != null && gameSock != null && !gameSock.isClosed
+                ) {
+                    val seq = nextOutgoingSeq()
+                    for (attempt in 0 until LEAVE_BURST_COUNT) {
+                        try {
+                            val len = LanProtocol.writeLeaveReq(closeBuffer, myId, seq + attempt, reason)
+                            closePacket.address = targetHost
+                            closePacket.port = targetPort
+                            closePacket.length = len
+                            gameSock.send(closePacket)
+                        } catch (_: IOException) {
+                            break
+                        }
+                        if (attempt < LEAVE_BURST_COUNT - 1) {
+                            sleepQuietly(BURST_SPACING_MS)
+                        }
+                    }
+                }
+            } finally {
+                closeQuietly(gameSock)
+                closeQuietly(discSock)
+                releaseMulticastLockQuietly(mcLock)
+            }
+        }
+
+        if (needsBurst && isMainThread) {
+            Thread(closeTask, "FarArena-CloseSession").apply {
+                isDaemon = true
+                start()
+            }
+        } else {
+            closeTask.run()
+        }
+    }
+
+    private fun closeQuietly(socket: DatagramSocket?) {
+        if (socket == null) return
+        try {
+            if (!socket.isClosed) {
+                socket.close()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseMulticastLockQuietly(lockRef: WifiManager.MulticastLock?) {
+        if (lockRef == null) return
+        try {
+            if (lockRef.isHeld) {
+                lockRef.release()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun sleepQuietly(ms: Long) {
+        try {
+            Thread.sleep(ms)
+        } catch (_: InterruptedException) {
+        }
+    }
+
+    private fun resetBuffersOnly() {
+        synchronized(lock) {
+            for (i in 0 until PlayerState.MAX_PLAYERS) {
+                remoteBuffers[i].reset()
+                lastClientSeqs[i] = 0
+                hasClientSeq[i] = false
+            }
+            hasPendingCorrection = false
+            corrX = 0f
+            corrY = 0f
+            corrZ = 0f
+        }
+    }
 
     fun reset() {
         synchronized(lock) {
@@ -113,13 +357,20 @@ class UdpLanManager {
         }
     }
 
-    fun clearClientSeq(playerId: Int) {
+    /**
+     * Expulsa un jugador remoto limpiando su secuencia y su [RemotePlayerBuffer].
+     */
+    fun evictRemotePlayer(playerId: Int) {
         if (playerId !in 0 until PlayerState.MAX_PLAYERS) return
         synchronized(lock) {
             hasClientSeq[playerId] = false
             lastClientSeqs[playerId] = 0
             remoteBuffers[playerId].reset()
         }
+    }
+
+    fun clearClientSeq(playerId: Int) {
+        evictRemotePlayer(playerId)
     }
 
     /**
@@ -188,9 +439,8 @@ class UdpLanManager {
         armModel: Int,
         posture: Int = PlayerState.POSTURE_STAND
     ) {
-        if (id !in 0 until PlayerState.MAX_PLAYERS) return
+        if (sessionClosed.get() || id !in 0 until PlayerState.MAX_PLAYERS) return
         synchronized(lock) {
-            // Normalizar timestamp al reloj local cuando proviene del host
             val alignedTs = if (hasHostClockOffset && id != -1) {
                 timestampMs + hostClockOffsetMs
             } else {
@@ -226,9 +476,15 @@ class UdpLanManager {
 
     /**
      * Llena `dst` con los estados interpolados en `renderTime = nowMs - interpDelayMs`.
-     * Cero asignaciones de memoria.
+     * No bloquea ni asigna memoria si la sesión ya fue cerrada.
      */
     fun sampleAll(dst: Array<PlayerState>, localPlayerId: Int, nowMs: Long): Int {
+        if (sessionClosed.get()) {
+            for (i in 0 until PlayerState.MAX_PLAYERS) {
+                dst[i].active = false
+            }
+            return 0
+        }
         val renderTime = nowMs - interpDelayMs
         var count = 0
         synchronized(lock) {
@@ -249,6 +505,7 @@ class UdpLanManager {
      * Programa una corrección suave cuando el host reporta una posición distinta a la local.
      */
     fun submitLocalCorrection(dx: Float, dy: Float, dz: Float) {
+        if (sessionClosed.get()) return
         synchronized(lock) {
             corrX = dx
             corrY = dy
@@ -261,6 +518,7 @@ class UdpLanManager {
      * Consume el error de posición pendiente para suavizarlo gradualmente en el hilo GL.
      */
     fun consumeLocalCorrection(outDelta: FloatArray): Boolean {
+        if (sessionClosed.get()) return false
         synchronized(lock) {
             if (!hasPendingCorrection) return false
             outDelta[0] = corrX
@@ -272,5 +530,11 @@ class UdpLanManager {
             corrZ = 0f
             return true
         }
+    }
+
+    private companion object {
+        const val LEAVE_BURST_COUNT: Int = 3
+        const val ROOM_CLOSED_BURST_COUNT: Int = 3
+        const val BURST_SPACING_MS: Long = 18L
     }
 }
