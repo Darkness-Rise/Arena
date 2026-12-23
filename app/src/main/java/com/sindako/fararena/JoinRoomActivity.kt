@@ -176,6 +176,7 @@ class JoinRoomActivity : Activity() {
                             existing.hasPassword = parsed.hasPassword
                             existing.roundMinutes = parsed.roundMinutes
                             existing.lastSeenMs = parsed.lastSeenMs
+                            existing.gameMode = parsed.gameMode
                             updated = true
                             break
                         }
@@ -204,7 +205,8 @@ class JoinRoomActivity : Activity() {
                 maxPlayers = PlayerState.MAX_PLAYERS,
                 hasPassword = false,
                 roundMinutes = GamePrefs.DEFAULT_ROUND_MINUTES,
-                lastSeenMs = nowMs
+                lastSeenMs = nowMs,
+                gameMode = GameMode.FFA_SKIRMISH
             )
         }
         val name = GamePrefs.sanitizeRoomName(parts[1])
@@ -213,7 +215,9 @@ class JoinRoomActivity : Activity() {
         val maxPlayers = parts[4].toIntOrNull() ?: PlayerState.MAX_PLAYERS
         val hasPassword = parts[5] == "1"
         val roundMinutes = parts[6].toIntOrNull() ?: GamePrefs.DEFAULT_ROUND_MINUTES
-        return RoomInfo(name, ip, port, players, maxPlayers, hasPassword, roundMinutes, nowMs)
+        val modeCode = if (parts.size >= 8) (parts[7].toIntOrNull() ?: 0) else 0
+        val gameMode = GameMode.fromCode(modeCode)
+        return RoomInfo(name, ip, port, players, maxPlayers, hasPassword, roundMinutes, nowMs, gameMode)
     }
 
     private fun pruneStaleRoomsAndRefresh() {
@@ -240,9 +244,9 @@ class JoinRoomActivity : Activity() {
             return
         }
         if (!room.hasPassword) {
-            launchClientGame(room.ip, room.port, room.roundMinutes, false, "")
+            launchClientGame(room.ip, room.port, room.roundMinutes, false, "", room.gameMode)
         } else {
-            showPasswordDialog(room.ip, room.port, room.name, room.roundMinutes)
+            showPasswordDialog(room.ip, room.port, room.name, room.roundMinutes, room.gameMode)
         }
     }
 
@@ -311,19 +315,23 @@ class JoinRoomActivity : Activity() {
                 val roundMins = bb.get().toInt() and 0xFF
                 val nameLen = (bb.get().toInt() and 0xFF).coerceAtMost(bb.remaining())
                 val name = if (nameLen > 0) {
-                    String(respBytes, bb.position(), nameLen, Charsets.UTF_8)
+                    val text = String(respBytes, bb.position(), nameLen, Charsets.UTF_8)
+                    bb.position(bb.position() + nameLen)
+                    text
                 } else {
                     "Sala $ip"
                 }
+                val modeCode = if (bb.remaining() >= 1) (bb.get().toInt() and 0xFF) else 0
+                val gameMode = GameMode.fromCode(modeCode)
 
                 mainHandler.post {
-                    statusView.text = "Sala encontrada: $name"
+                    statusView.text = "Sala encontrada: $name (${gameMode.shortLabel})"
                     if (players >= maxPlayers) {
                         Toast.makeText(this, "La sala está llena ($players/$maxPlayers)", Toast.LENGTH_SHORT).show()
                     } else if (!hasPassword) {
-                        launchClientGame(ip, port, roundMins, false, "")
+                        launchClientGame(ip, port, roundMins, false, "", gameMode)
                     } else {
-                        showPasswordDialog(ip, port, name, roundMins)
+                        showPasswordDialog(ip, port, name, roundMins, gameMode)
                     }
                 }
             } catch (_: Exception) {
@@ -343,7 +351,13 @@ class JoinRoomActivity : Activity() {
         }
     }
 
-    private fun showPasswordDialog(ip: String, port: Int, roomName: String, roundMinutes: Int) {
+    private fun showPasswordDialog(
+        ip: String,
+        port: Int,
+        roomName: String,
+        roundMinutes: Int,
+        gameMode: GameMode
+    ) {
         val passInput = EditText(this).apply {
             hint = "Contraseña de la sala"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -366,7 +380,7 @@ class JoinRoomActivity : Activity() {
                 if (rawPass.isEmpty()) {
                     Toast.makeText(this, "Ingresa la contraseña", Toast.LENGTH_SHORT).show()
                 } else {
-                    verifyPasswordAndJoin(ip, port, roomName, roundMinutes, rawPass)
+                    verifyPasswordAndJoin(ip, port, roomName, roundMinutes, rawPass, gameMode)
                 }
             }
             .show()
@@ -377,7 +391,8 @@ class JoinRoomActivity : Activity() {
         port: Int,
         roomName: String,
         roundMinutes: Int,
-        rawPassword: String
+        rawPassword: String,
+        gameMode: GameMode
     ) {
         statusView.text = "Validando contraseña..."
         val passHashBytes = GamePrefs.sha256Bytes(rawPassword)
@@ -407,11 +422,11 @@ class JoinRoomActivity : Activity() {
 
                 mainHandler.post {
                     if (ok) {
-                        launchClientGame(ip, port, roundMinutes, true, passHashHex)
+                        launchClientGame(ip, port, roundMinutes, true, passHashHex, gameMode)
                     } else {
                         statusView.text = "Contraseña incorrecta"
                         Toast.makeText(this, "Contraseña incorrecta", Toast.LENGTH_SHORT).show()
-                        showPasswordDialog(ip, port, roomName, roundMinutes)
+                        showPasswordDialog(ip, port, roomName, roundMinutes, gameMode)
                     }
                 }
             } catch (_: Exception) {
@@ -436,7 +451,8 @@ class JoinRoomActivity : Activity() {
         port: Int,
         roundMinutes: Int,
         hasPassword: Boolean,
-        passwordHashHex: String
+        passwordHashHex: String,
+        gameMode: GameMode
     ) {
         val weapons = LoadoutPrefs.WeaponsSnapshot.fromIntent(this@JoinRoomActivity.intent, this@JoinRoomActivity)
         val skin = SkinPrefs.SkinSnapshot.fromIntent(this@JoinRoomActivity.intent, this@JoinRoomActivity)
@@ -446,6 +462,7 @@ class JoinRoomActivity : Activity() {
             putExtra(GamePrefs.EXTRA_HOST_IP, ip)
             putExtra(GamePrefs.EXTRA_HOST_PORT, port)
             putExtra(GamePrefs.EXTRA_ROUND_MINUTES, roundMinutes)
+            putExtra(GamePrefs.EXTRA_GAME_MODE, gameMode.wireCode)
             putExtra(GamePrefs.EXTRA_HAS_PASSWORD, hasPassword)
             putExtra(GamePrefs.EXTRA_PASSWORD_HASH, passwordHashHex)
             putExtra(GamePrefs.EXTRA_CUSTOM_SKIN_PATH, skin.resolveCustomSkinPath(this@JoinRoomActivity))
@@ -479,7 +496,7 @@ class JoinRoomActivity : Activity() {
 
             view.findViewById<TextView>(R.id.tv_item_room_name).text = room.name
             view.findViewById<TextView>(R.id.tv_item_room_meta).text =
-                "${room.ip}:${room.port} · ${room.roundMinutes} min"
+                "${room.gameMode.shortLabel} · ${room.ip}:${room.port} · ${room.roundMinutes} min"
             view.findViewById<TextView>(R.id.tv_item_room_players).text =
                 "${room.playerCount}/${room.maxPlayers}"
 

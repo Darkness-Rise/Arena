@@ -65,6 +65,66 @@ class NetworkManager(context: Context) {
     var sessionEndedMessage: String? = null
         private set
 
+    @Volatile
+    var gameMode: GameMode = GameMode.FFA_SKIRMISH
+        private set
+
+    @Volatile
+    var matchPhase: Int = MatchState.PHASE_ACTIVE
+        private set
+
+    @Volatile
+    var killLimit: Int = GameMode.FFA_SKIRMISH.defaultKillLimit
+        private set
+
+    @Volatile
+    var alphaScore: Int = 0
+        private set
+
+    @Volatile
+    var bravoScore: Int = 0
+        private set
+
+    @Volatile
+    var winnerTeam: Int = GameMode.TEAM_NONE
+        private set
+
+    @Volatile
+    var winnerPlayerId: Int = -1
+        private set
+
+    @Volatile
+    var roundEndReason: Int = MatchState.END_REASON_KILL_LIMIT
+        private set
+
+    @Volatile
+    var localTeam: Int = GameMode.TEAM_NONE
+        private set
+
+    @Volatile
+    var localKills: Int = 0
+        private set
+
+    @Volatile
+    var localDeaths: Int = 0
+        private set
+
+    @Volatile
+    var localShieldActive: Boolean = false
+        private set
+
+    @Volatile
+    var localShieldRemainingMs: Int = 0
+        private set
+
+    @Volatile
+    var scoreboardVersion: Int = 0
+        private set
+
+    @Volatile
+    var killFeedVersion: Int = 0
+        private set
+
     // Room configuration
     @Volatile
     private var roomName: String = "Sala FAR"
@@ -117,7 +177,7 @@ class NetworkManager(context: Context) {
         skin: SkinPrefs.SkinSnapshot
     ) {
         localSkinId = skin.presetSkinIndex
-        localWeaponIndex = weapons.weaponIndex
+        localWeaponIndex = WeaponCatalog.indexOfId(weapons.activeWeapon().id)
         localActiveSlot = weapons.activeSlot.coerceIn(0, 2)
         localArmModel = if (skin.armModel == SkinPrefs.ARM_MODEL_SLIM) {
             LanProtocol.ARM_SLIM
@@ -130,6 +190,22 @@ class NetworkManager(context: Context) {
         localSkinIdLen = encodeBoundedUtf8(skin.skinId, localSkinIdBytes, LanProtocol.MAX_PROFILE_ID_BYTES)
         val shortHash = SkinPrefs.shortHash(skin.customSkinHash)
         localCustomHashLen = encodeBoundedUtf8(shortHash, localCustomHashBytes, LanProtocol.MAX_SKIN_HASH_BYTES)
+    }
+
+    fun updateLocalWeaponSlot(slot: Int, weaponCatalogIndex: Int) {
+        val safeSlot = slot.coerceIn(0, 2)
+        val safeWeapon = weaponCatalogIndex.coerceIn(0, 255)
+        synchronized(stateLock) {
+            localActiveSlot = safeSlot
+            localWeaponIndex = safeWeapon
+            if (role == Role.HOST || role == Role.OFFLINE) {
+                val p0 = players[0]
+                if (p0.active) {
+                    p0.activeSlot = safeSlot
+                    p0.weaponIndex = safeWeapon
+                }
+            }
+        }
     }
 
     fun setLocalLoadout(snapshot: LoadoutPrefs.LoadoutSnapshot) {
@@ -156,6 +232,39 @@ class NetworkManager(context: Context) {
     private val players: Array<PlayerState> = Array(PlayerState.MAX_PLAYERS) { PlayerState() }
     private val clientAddresses: Array<InetAddress?> = arrayOfNulls(PlayerState.MAX_PLAYERS)
     private val clientPorts: IntArray = IntArray(PlayerState.MAX_PLAYERS)
+    private val matchState: MatchState = MatchState()
+    private val fastPlayerTeams: IntArray = IntArray(PlayerState.MAX_PLAYERS)
+    private val hostRespawnScratch: FloatArray = FloatArray(3)
+    private val parsedIdsScratch: IntArray = IntArray(PlayerState.MAX_PLAYERS)
+    private var respawnSeedCounter: Int = 0
+    private var offlineTimerAccumSec: Float = 0f
+    private var localSpawnShieldUntilMs: Long = 0L
+
+    // Estado del marcador autoritativo / cacheado y killfeed preasignado (cero allocations)
+    private val latestScoreboard: LanProtocol.ScoreboardSnapMessage = LanProtocol.ScoreboardSnapMessage()
+    private val recvScoreboardSnap: LanProtocol.ScoreboardSnapMessage = LanProtocol.ScoreboardSnapMessage()
+    private val recvKillEvent: LanProtocol.KillEventMessage = LanProtocol.KillEventMessage()
+    private val recvRoundEnd: LanProtocol.RoundEndMessage = LanProtocol.RoundEndMessage()
+    private val killFeedEvents: Array<LanProtocol.KillEventMessage> =
+        Array(MAX_KILL_FEED) { LanProtocol.KillEventMessage() }
+    private var killFeedCount: Int = 0
+    private var killFeedHead: Int = 0
+    private var lastScoreboardSeq: Int = 0
+    private var hasScoreboardSeq: Boolean = false
+    private var lastKillEventSeq: Int = 0
+    private var hasKillEventSeq: Boolean = false
+    private var lastRoundEndSeq: Int = 0
+    private var hasRoundEndSeq: Boolean = false
+
+    @Volatile
+    private var scoreboardDirty: Boolean = false
+    @Volatile
+    private var roundEndBurstPending: Boolean = false
+    private var pendingKillValid: Boolean = false
+    private var pendingKillKillerId: Int = -1
+    private var pendingKillVictimId: Int = -1
+    private var pendingKillWeaponId: Int = 0
+    private var pendingKillHeadshot: Boolean = false
 
     // Local player state written by GL thread and read by network thread
     private var localX: Float = SPAWN_X[0]
@@ -205,6 +314,18 @@ class NetworkManager(context: Context) {
     private val pongBytes: ByteArray = ByteArray(LanProtocol.NET_PONG_BYTES)
     private val pongBuffer: ByteBuffer = ByteBuffer.wrap(pongBytes).order(ByteOrder.BIG_ENDIAN)
     private val pongPacket: DatagramPacket = DatagramPacket(pongBytes, LanProtocol.NET_PONG_BYTES)
+
+    private val scoreboardBytes: ByteArray = ByteArray(LanProtocol.SCOREBOARD_MAX_BYTES)
+    private val scoreboardBuffer: ByteBuffer = ByteBuffer.wrap(scoreboardBytes).order(ByteOrder.BIG_ENDIAN)
+    private val scoreboardPacket: DatagramPacket = DatagramPacket(scoreboardBytes, 0)
+
+    private val killEventBytes: ByteArray = ByteArray(LanProtocol.KILL_EVENT_BYTES)
+    private val killEventBuffer: ByteBuffer = ByteBuffer.wrap(killEventBytes).order(ByteOrder.BIG_ENDIAN)
+    private val killEventPacket: DatagramPacket = DatagramPacket(killEventBytes, LanProtocol.KILL_EVENT_BYTES)
+
+    private val roundEndBytes: ByteArray = ByteArray(LanProtocol.ROUND_END_BYTES)
+    private val roundEndBuffer: ByteBuffer = ByteBuffer.wrap(roundEndBytes).order(ByteOrder.BIG_ENDIAN)
+    private val roundEndPacket: DatagramPacket = DatagramPacket(roundEndBytes, LanProtocol.ROUND_END_BYTES)
 
     private val hitReportBytes: ByteArray = ByteArray(LanProtocol.HIT_REPORT_BYTES)
     private val hitReportBuffer: ByteBuffer = ByteBuffer.wrap(hitReportBytes).order(ByteOrder.BIG_ENDIAN)
@@ -349,7 +470,222 @@ class NetworkManager(context: Context) {
         resetRosterLocked()
     }
 
-    fun startOffline(skinId: Int = 0, weaponDamage: Int = PlayerState.DAMAGE_PER_SHOT, roundMins: Int = 5) {
+    fun getPlayerTeam(playerId: Int): Int {
+        return if (playerId in 0 until PlayerState.MAX_PLAYERS) fastPlayerTeams[playerId] else GameMode.TEAM_NONE
+    }
+
+    fun isTeammate(playerId: Int): Boolean {
+        if (!gameMode.allowsTeams || playerId !in 0 until PlayerState.MAX_PLAYERS) return false
+        val myTeam = localTeam
+        if (myTeam == GameMode.TEAM_NONE) return false
+        return fastPlayerTeams[playerId] == myTeam
+    }
+
+    fun snapshotMatchState(out: MatchState) {
+        synchronized(stateLock) {
+            out.copyFrom(matchState)
+        }
+    }
+
+    /**
+     * Copia el último snapshot de marcador sin asignar memoria.
+     */
+    fun snapshotScoreboard(dst: LanProtocol.ScoreboardSnapMessage) {
+        synchronized(stateLock) {
+            if (role == Role.CLIENT && latestScoreboard.entryCount > 0) {
+                dst.seq = latestScoreboard.seq
+                dst.gameModeCode = latestScoreboard.gameModeCode
+                dst.phase = matchState.phase
+                dst.killLimit = matchState.killLimit
+                dst.alphaScore = matchState.alphaScore
+                dst.bravoScore = matchState.bravoScore
+                dst.remainingSeconds = remainingRoundSeconds.coerceAtLeast(0)
+                dst.entryCount = latestScoreboard.entryCount
+                for (i in 0 until LanProtocol.MAX_SCOREBOARD_PLAYERS) {
+                    val src = latestScoreboard.entries[i]
+                    val d = dst.entries[i]
+                    if (i < dst.entryCount && src.active) {
+                        d.active = true
+                        d.playerId = src.playerId
+                        d.team = src.team
+                        d.kills = src.kills
+                        d.deaths = src.deaths
+                        d.alive = src.alive
+                        d.shieldActive = src.shieldActive
+                        d.activeSlot = src.activeSlot
+                        d.weaponIndex = src.weaponIndex
+                    } else {
+                        d.reset()
+                    }
+                }
+            } else {
+                dst.seq = 0
+                dst.gameModeCode = matchState.gameMode.wireCode
+                dst.phase = matchState.phase
+                dst.killLimit = matchState.killLimit
+                dst.alphaScore = matchState.alphaScore
+                dst.bravoScore = matchState.bravoScore
+                dst.remainingSeconds = remainingRoundSeconds.coerceAtLeast(0)
+                var count = 0
+                for (i in 0 until PlayerState.MAX_PLAYERS) {
+                    val p = players[i]
+                    if (!p.active) continue
+                    val d = dst.entries[count++]
+                    d.active = true
+                    d.playerId = p.id
+                    d.team = p.team
+                    d.kills = matchState.playerKills[p.id]
+                    d.deaths = matchState.playerDeaths[p.id]
+                    d.alive = p.hp > 0
+                    d.shieldActive = p.shieldActive
+                    d.activeSlot = p.activeSlot
+                    d.weaponIndex = p.weaponIndex
+                }
+                dst.entryCount = count
+                for (i in count until LanProtocol.MAX_SCOREBOARD_PLAYERS) {
+                    dst.entries[i].reset()
+                }
+            }
+        }
+    }
+
+    /**
+     * Copia los eventos recientes de baja del más nuevo al más antiguo sin asignar memoria.
+     */
+    fun copyKillFeed(outEvents: Array<LanProtocol.KillEventMessage>): Int {
+        synchronized(stateLock) {
+            val count = killFeedCount.coerceAtMost(outEvents.size)
+            for (i in 0 until count) {
+                val idx = (killFeedHead - 1 - i + MAX_KILL_FEED * 2) % MAX_KILL_FEED
+                val src = killFeedEvents[idx]
+                val d = outEvents[i]
+                d.seq = src.seq
+                d.killerId = src.killerId
+                d.victimId = src.victimId
+                d.weaponId = src.weaponId
+                d.isHeadshot = src.isHeadshot
+            }
+            return count
+        }
+    }
+
+    private fun pushKillFeedLocked(killerId: Int, victimId: Int, weaponId: Int, isHeadshot: Boolean, seq: Int) {
+        val slot = killFeedEvents[killFeedHead]
+        slot.seq = seq
+        slot.killerId = killerId
+        slot.victimId = victimId
+        slot.weaponId = weaponId
+        slot.isHeadshot = isHeadshot
+        killFeedHead = (killFeedHead + 1) % MAX_KILL_FEED
+        if (killFeedCount < MAX_KILL_FEED) {
+            killFeedCount++
+        }
+        killFeedVersion++
+    }
+
+    fun clearLocalSpawnShield() {
+        synchronized(stateLock) {
+            localSpawnShieldUntilMs = 0L
+            localShieldActive = false
+            localShieldRemainingMs = 0
+            if (role == Role.HOST || role == Role.OFFLINE) {
+                SpawnManager.cancelShield(players[0])
+                scoreboardDirty = true
+            }
+        }
+    }
+
+    fun refreshLocalSpawnShield(nowMs: Long) {
+        val rem = SpawnManager.computeRemainingMs(localSpawnShieldUntilMs, nowMs)
+        if (rem <= 0 && localSpawnShieldUntilMs > 0L) {
+            localSpawnShieldUntilMs = 0L
+        }
+        localShieldRemainingMs = rem
+        localShieldActive = rem > 0
+        if (role == Role.OFFLINE) {
+            synchronized(stateLock) {
+                if (rem > 0) {
+                    players[0].spawnShieldRemainingMs = rem
+                    players[0].shieldActive = true
+                } else {
+                    SpawnManager.cancelShield(players[0])
+                }
+            }
+        }
+    }
+
+    private fun syncPublishedMatchStatsLocked() {
+        gameMode = matchState.gameMode
+        matchPhase = matchState.phase
+        killLimit = matchState.killLimit
+        alphaScore = matchState.alphaScore
+        bravoScore = matchState.bravoScore
+        winnerTeam = matchState.winnerTeam
+        winnerPlayerId = matchState.winnerPlayerId
+        roundEndReason = matchState.endReason
+        val myId = localPlayerId
+        if (myId in 0 until PlayerState.MAX_PLAYERS) {
+            localTeam = matchState.playerTeams[myId]
+            localKills = matchState.playerKills[myId]
+            localDeaths = matchState.playerDeaths[myId]
+        }
+    }
+
+    fun stepOfflineTimer(dtSec: Float) {
+        if (role != Role.OFFLINE || matchPhase == MatchState.PHASE_ENDED) return
+        refreshLocalSpawnShield(System.currentTimeMillis())
+        offlineTimerAccumSec += dtSec
+        if (offlineTimerAccumSec >= 1.0f) {
+            offlineTimerAccumSec -= 1.0f
+            val rem = (remainingRoundSeconds - 1).coerceAtLeast(0)
+            remainingRoundSeconds = rem
+            if (rem <= 0) {
+                synchronized(stateLock) {
+                    matchState.evaluateTimeExpired(0)
+                    syncPublishedMatchStatsLocked()
+                    scoreboardVersion++
+                }
+            }
+        }
+    }
+
+    fun recordOfflineKill(
+        killerId: Int,
+        victimId: Int,
+        weaponIndex: Int = localWeaponIndex,
+        isHeadshot: Boolean = false
+    ) {
+        if (role != Role.OFFLINE) return
+        synchronized(stateLock) {
+            if (matchState.isEnded()) return
+            matchState.recordKill(killerId, victimId)
+            if (killerId in 0 until PlayerState.MAX_PLAYERS) {
+                players[killerId].kills = matchState.playerKills[killerId]
+            }
+            if (victimId in 0 until PlayerState.MAX_PLAYERS) {
+                players[victimId].deaths = matchState.playerDeaths[victimId]
+            }
+            pushKillFeedLocked(killerId, victimId, weaponIndex, isHeadshot, killFeedVersion + 1)
+            scoreboardVersion++
+            syncPublishedMatchStatsLocked()
+        }
+    }
+
+    fun updateOfflineBotStatus(hp: Int, shieldActive: Boolean) {
+        if (role != Role.OFFLINE) return
+        synchronized(stateLock) {
+            players[1].hp = hp
+            players[1].shieldActive = shieldActive
+        }
+    }
+
+    fun startOffline(
+        skinId: Int = 0,
+        weaponDamage: Int = PlayerState.DAMAGE_PER_SHOT,
+        roundMins: Int = 5,
+        mode: GameMode = GameMode.FFA_SKIRMISH,
+        customKillLimit: Int = mode.defaultKillLimit
+    ) {
         stop()
         udpLan.beginSession(isHost = false, isClient = false)
         role = Role.OFFLINE
@@ -357,25 +693,56 @@ class NetworkManager(context: Context) {
         localSkinId = skinId
         localWeaponDamage = weaponDamage
         localHp = PlayerState.MAX_HP
-        connectedCount = 1
+        connectedCount = 2
         roundMinutes = roundMins.coerceIn(1, 30)
         remainingRoundSeconds = roundMinutes * 60
+        offlineTimerAccumSec = 0f
+        gameMode = mode
         hostIpText = "Local"
-        statusText = "Práctica local"
+        statusText = "Práctica ${mode.shortLabel}"
         joinDeniedMessage = null
         sessionEndedMessage = null
 
+        val myTeam = if (mode.allowsTeams) GameMode.TEAM_ALPHA else GameMode.TEAM_NONE
+        val botTeam = if (mode.allowsTeams) GameMode.TEAM_BRAVO else GameMode.TEAM_NONE
+        val spawn = ArenaMapData.initialSpawnFor(0, mode, myTeam)
+        val now = System.currentTimeMillis()
+
         synchronized(stateLock) {
             resetRosterLocked()
-            localX = SPAWN_X[0]
+            matchState.reset(mode, customKillLimit)
+            matchState.setPlayerTeam(0, myTeam)
+            matchState.setPlayerTeam(1, botTeam)
+            fastPlayerTeams[0] = myTeam
+            fastPlayerTeams[1] = botTeam
+
+            val p0 = players[0]
+            p0.set(0, true, spawn.x, 0f, spawn.z, spawn.yaw, 0f, PlayerState.MAX_HP, false, skinId, localArmModel)
+            p0.team = myTeam
+            p0.activeSlot = localActiveSlot
+            p0.weaponIndex = localWeaponIndex
+            SpawnManager.activateShield(p0, now)
+            localSpawnShieldUntilMs = p0.spawnShieldUntilMs
+            localShieldActive = true
+            localShieldRemainingMs = p0.spawnShieldRemainingMs
+
+            val p1 = players[1]
+            p1.set(1, true, 0f, 0f, -2.6f, 0f, 0f, PlayerState.MAX_HP, false)
+            p1.team = botTeam
+            p1.weaponIndex = 0
+            p1.shieldActive = true
+
+            scoreboardVersion++
+            syncPublishedMatchStatsLocked()
+            localX = spawn.x
             localY = 0f
-            localZ = SPAWN_Z[0]
-            localYaw = SPAWN_YAW[0]
+            localZ = spawn.z
+            localYaw = spawn.yaw
             localPitch = 0f
             pendingRespawn = true
-            respawnX = SPAWN_X[0]
-            respawnZ = SPAWN_Z[0]
-            respawnYaw = SPAWN_YAW[0]
+            respawnX = spawn.x
+            respawnZ = spawn.z
+            respawnYaw = spawn.yaw
         }
     }
 
@@ -385,7 +752,9 @@ class NetworkManager(context: Context) {
         passwordHashHex: String,
         skinId: Int,
         weaponDamage: Int,
-        port: Int = HOST_PORT
+        port: Int = HOST_PORT,
+        mode: GameMode = GameMode.FFA_SKIRMISH,
+        customKillLimit: Int = mode.defaultKillLimit
     ) {
         stop()
         acquireMulticastLock()
@@ -401,10 +770,11 @@ class NetworkManager(context: Context) {
         hostListenPort = port
         roundMinutes = roundMins.coerceIn(1, 30)
         remainingRoundSeconds = roundMinutes * 60
+        gameMode = mode
         roomPasswordHash = GamePrefs.hexToBytes(passwordHashHex)
         roomHasPassword = roomPasswordHash.size == SHA256_BYTES
         hostIpText = resolveLocalIpv4()
-        statusText = if (roomHasPassword) "Sala privada $hostIpText" else "Sala $hostIpText"
+        statusText = if (roomHasPassword) "${mode.shortLabel} Privada $hostIpText" else "${mode.shortLabel} $hostIpText"
         joinDeniedMessage = null
         sessionEndedMessage = null
 
@@ -419,23 +789,40 @@ class NetworkManager(context: Context) {
             onBroadcastRoomClosed = { sock, seq, reason -> broadcastRoomClosedBurst(sock, seq, reason) }
         )
 
+        val hostTeam = if (mode.allowsTeams) GameMode.TEAM_ALPHA else GameMode.TEAM_NONE
+        val hostSpawn = ArenaMapData.initialSpawnFor(0, mode, hostTeam)
+        val now = System.currentTimeMillis()
+
         synchronized(stateLock) {
             resetRosterLocked()
+            matchState.reset(mode, customKillLimit)
+            matchState.setPlayerTeam(0, hostTeam)
+            fastPlayerTeams[0] = hostTeam
             val p0 = players[0]
-            p0.set(0, true, SPAWN_X[0], 0f, SPAWN_Z[0], SPAWN_YAW[0], 0f, PlayerState.MAX_HP, false, skinId, localArmModel)
+            p0.set(0, true, hostSpawn.x, 0f, hostSpawn.z, hostSpawn.yaw, 0f, PlayerState.MAX_HP, false, skinId, localArmModel)
+            p0.team = hostTeam
+            p0.activeSlot = localActiveSlot
             p0.weaponIndex = localWeaponIndex
-            p0.lastSeenMs = System.currentTimeMillis()
-            localX = SPAWN_X[0]
+            p0.lastSeenMs = now
+            SpawnManager.activateShield(p0, now)
+            localSpawnShieldUntilMs = p0.spawnShieldUntilMs
+            localShieldActive = true
+            localShieldRemainingMs = p0.spawnShieldRemainingMs
+            scoreboardDirty = true
+            roundEndBurstPending = false
+            pendingKillValid = false
+            syncPublishedMatchStatsLocked()
+            localX = hostSpawn.x
             localY = 0f
-            localZ = SPAWN_Z[0]
-            localYaw = SPAWN_YAW[0]
+            localZ = hostSpawn.z
+            localYaw = hostSpawn.yaw
             localPitch = 0f
             pendingLocalShot = false
             pendingHitTargetId = NO_TARGET
             pendingRespawn = true
-            respawnX = SPAWN_X[0]
-            respawnZ = SPAWN_Z[0]
-            respawnYaw = SPAWN_YAW[0]
+            respawnX = hostSpawn.x
+            respawnZ = hostSpawn.z
+            respawnYaw = hostSpawn.yaw
         }
 
         refreshLocalSkinHashIndex()
@@ -454,7 +841,8 @@ class NetworkManager(context: Context) {
         hostPort: Int,
         passwordHashHex: String,
         skinId: Int,
-        weaponDamage: Int
+        weaponDamage: Int,
+        mode: GameMode = GameMode.FFA_SKIRMISH
     ) {
         stop()
         acquireMulticastLock()
@@ -467,6 +855,7 @@ class NetworkManager(context: Context) {
         localHp = PlayerState.MAX_HP
         connectedCount = 0
         targetHostPort = hostPort
+        gameMode = mode
         clientPasswordHash = GamePrefs.hexToBytes(passwordHashHex)
         joinDeniedMessage = null
         sessionEndedMessage = null
@@ -496,10 +885,13 @@ class NetworkManager(context: Context) {
 
         synchronized(stateLock) {
             resetRosterLocked()
-            localX = 0f
+            matchState.reset(mode, mode.defaultKillLimit)
+            syncPublishedMatchStatsLocked()
+            val defaultSpawn = ArenaMapData.initialSpawnFor(0, mode, GameMode.TEAM_NONE)
+            localX = defaultSpawn.x
             localY = 0f
-            localZ = 6.5f
-            localYaw = 0f
+            localZ = defaultSpawn.z
+            localYaw = defaultSpawn.yaw
             localPitch = 0f
             pendingLocalShot = false
             pendingHitTargetId = NO_TARGET
@@ -563,18 +955,29 @@ class NetworkManager(context: Context) {
     fun recordLocalShot(
         hitTargetId: Int,
         baseDamage: Int = localWeaponDamage,
-        hitZone: HitboxZone = HitboxZone.TORSO
+        hitZone: HitboxZone = HitboxZone.TORSO,
+        weaponIndex: Int = localWeaponIndex
     ) {
+        if (matchPhase == MatchState.PHASE_ENDED) return
         val now = System.currentTimeMillis()
+        val safeWeaponIdx = weaponIndex.coerceIn(0, 255)
         synchronized(stateLock) {
+            if (matchState.isEnded()) return
+            // Cancelar escudo de respawn inmediatamente al disparar o atacar
+            localSpawnShieldUntilMs = 0L
+            localShieldActive = false
+            localShieldRemainingMs = 0
+            localWeaponIndex = safeWeaponIdx
             if (role == Role.HOST) {
                 val p0 = players[0]
+                SpawnManager.cancelShield(p0)
+                p0.weaponIndex = safeWeaponIdx
                 p0.fired = true
                 p0.firedUntilMs = now + MUZZLE_HOLD_MS
                 if (hitTargetId in 1 until PlayerState.MAX_PLAYERS && hitZone.isValidHit) {
-                    val finalDmg = CombatSystem.validateHostHit(p0, players[hitTargetId], hitZone, baseDamage)
+                    val finalDmg = CombatSystem.validateHostHit(p0, players[hitTargetId], hitZone, baseDamage, matchState.gameMode, now)
                     if (finalDmg > 0) {
-                        applyHitLocked(hitTargetId, finalDmg, now)
+                        applyHitLocked(hitTargetId, finalDmg, 0, now, safeWeaponIdx, hitZone.isHead)
                         pendingConfirmZoneCode = hitZone.code
                         pendingConfirmDamage = finalDmg
                     }
@@ -587,7 +990,7 @@ class NetworkManager(context: Context) {
             }
         }
         if (role == Role.CLIENT && hitTargetId in 0 until PlayerState.MAX_PLAYERS && hitZone.isValidHit) {
-            sendHitReportPacket(hitTargetId, hitZone, baseDamage)
+            sendHitReportPacket(hitTargetId, hitZone, baseDamage, safeWeaponIdx)
         }
     }
 
@@ -604,7 +1007,7 @@ class NetworkManager(context: Context) {
         return z
     }
 
-    private fun sendHitReportPacket(targetId: Int, zone: HitboxZone, baseDamage: Int) {
+    private fun sendHitReportPacket(targetId: Int, zone: HitboxZone, baseDamage: Int, weaponIndex: Int) {
         val sock = gameSocket ?: return
         val targetHost = hostAddress ?: return
         val myId = localPlayerId
@@ -622,7 +1025,8 @@ class NetworkManager(context: Context) {
                 targetId = targetId,
                 zoneCode = zone.code,
                 baseDamage = baseDamage.coerceIn(1, DamageConfig.MAX_ALLOWED_BASE_DAMAGE),
-                seq = seq
+                seq = seq,
+                weaponIndex = weaponIndex
             )
             hitReportPacket.address = targetHost
             hitReportPacket.port = targetHostPort
@@ -733,6 +1137,7 @@ class NetworkManager(context: Context) {
             ctrlRespBuffer.put(roundMinutes.coerceIn(1, 30).toByte())
             ctrlRespBuffer.put(clampedLen.toByte())
             ctrlRespBuffer.put(nameBytes, 0, clampedLen)
+            ctrlRespBuffer.put(gameMode.wireCode.toByte())
 
             ctrlRespPacket.address = addr
             ctrlRespPacket.port = port
@@ -779,6 +1184,7 @@ class NetworkManager(context: Context) {
         // Perfil extendido opcional: armModel, weaponId, skinId, customSkinHash
         var remoteArmModel = LanProtocol.ARM_CLASSIC
         var remoteWeaponIdx = 0
+        var remoteActiveSlot = 0
         var remoteSkinHash = ""
         if (recvBuffer.remaining() >= 4) {
             remoteArmModel = if ((recvBuffer.get().toInt() and 0xFF) == LanProtocol.ARM_SLIM) {
@@ -791,7 +1197,7 @@ class NetworkManager(context: Context) {
                 if (wLen > 0) {
                     recvBuffer.get(profileScratchBytes, 0, wLen)
                     val wId = String(profileScratchBytes, 0, wLen, Charsets.UTF_8)
-                    remoteWeaponIdx = LoadoutPrefs.weaponIndexOf(wId)
+                    remoteWeaponIdx = WeaponCatalog.indexOfId(wId)
                 }
             }
             if (recvBuffer.remaining() >= 1) {
@@ -825,7 +1231,10 @@ class NetworkManager(context: Context) {
                                 recvBuffer.position(recvBuffer.position() + meleeLen)
                             }
                             if (recvBuffer.remaining() >= 1) {
-                                recvBuffer.get() // activeSlot validado (0..2)
+                                remoteActiveSlot = (recvBuffer.get().toInt() and 0xFF).coerceIn(0, 2)
+                                if (recvBuffer.remaining() >= 1) {
+                                    recvBuffer.get() // requestedModeCode opcional
+                                }
                             }
                         }
                     }
@@ -839,6 +1248,8 @@ class NetworkManager(context: Context) {
         val safeFallbackSlot = if (hasLocalRemoteSkin) 0 else -1
 
         var assignedId = -1
+        var assignedTeam = GameMode.TEAM_NONE
+        var currentKillLimit = matchState.killLimit
         synchronized(stateLock) {
             for (i in 1 until PlayerState.MAX_PLAYERS) {
                 if (players[i].active &&
@@ -846,10 +1257,12 @@ class NetworkManager(context: Context) {
                     clientAddresses[i] == addr
                 ) {
                     assignedId = i
+                    assignedTeam = players[i].team
                     players[i].lastSeenMs = now
                     players[i].skinId = skinId
                     players[i].armModel = remoteArmModel
                     players[i].weaponIndex = remoteWeaponIdx
+                    players[i].activeSlot = remoteActiveSlot
                     players[i].customSkinHash = remoteSkinHash
                     players[i].localSkinSlot = safeFallbackSlot
                     break
@@ -859,31 +1272,56 @@ class NetworkManager(context: Context) {
                 for (i in 1 until PlayerState.MAX_PLAYERS) {
                     if (!players[i].active) {
                         assignedId = i
+                        assignedTeam = if (matchState.gameMode.allowsTeams) {
+                            GameMode.balanceTeam(players, i)
+                        } else {
+                            GameMode.TEAM_NONE
+                        }
                         clientAddresses[i] = addr
                         clientPorts[i] = port
+                        respawnSeedCounter++
+                        SpawnManager.selectSafeSpawn(
+                            playerId = i,
+                            mode = matchState.gameMode,
+                            playerTeam = assignedTeam,
+                            players = players,
+                            seedCounter = respawnSeedCounter,
+                            outSpawn = hostRespawnScratch
+                        )
                         players[i].set(
                             id = i,
                             active = true,
-                            x = SPAWN_X[i],
+                            x = hostRespawnScratch[0],
                             y = 0f,
-                            z = SPAWN_Z[i],
-                            yaw = SPAWN_YAW[i],
+                            z = hostRespawnScratch[1],
+                            yaw = hostRespawnScratch[2],
                             pitch = 0f,
                             hp = PlayerState.MAX_HP,
                             fired = false,
                             skinId = skinId,
                             armModel = remoteArmModel
                         )
+                        players[i].team = assignedTeam
+                        players[i].kills = 0
+                        players[i].deaths = 0
                         players[i].weaponIndex = remoteWeaponIdx
+                        players[i].activeSlot = remoteActiveSlot
                         players[i].customSkinHash = remoteSkinHash
                         players[i].localSkinSlot = safeFallbackSlot
                         players[i].lastSeenMs = now
                         players[i].respawnTimer = 0f
                         players[i].firedUntilMs = 0L
+                        SpawnManager.activateShield(players[i], now)
+                        matchState.clearPlayerSlot(i)
+                        matchState.setPlayerTeam(i, assignedTeam)
+                        fastPlayerTeams[i] = assignedTeam
+                        scoreboardDirty = true
+                        scoreboardVersion++
                         break
                     }
                 }
             }
+            currentKillLimit = matchState.killLimit
             connectedCount = countActiveLocked()
         }
 
@@ -893,9 +1331,12 @@ class NetworkManager(context: Context) {
                 ctrlRespBuffer.put(PKT_JOIN_ACK.toByte())
                 ctrlRespBuffer.put(assignedId.toByte())
                 ctrlRespBuffer.put(roundMinutes.toByte())
+                ctrlRespBuffer.put(gameMode.wireCode.toByte())
+                ctrlRespBuffer.put(assignedTeam.toByte())
+                ctrlRespBuffer.put(currentKillLimit.coerceIn(5, 100).toByte())
                 ctrlRespPacket.address = addr
                 ctrlRespPacket.port = port
-                ctrlRespPacket.length = 3
+                ctrlRespPacket.length = ctrlRespBuffer.position()
                 sock.send(ctrlRespPacket)
             } catch (_: IOException) {
             }
@@ -970,6 +1411,7 @@ class NetworkManager(context: Context) {
         val snapFired: Boolean
         val snapSkinId: Int
         val snapArmModel: Int
+        val snapShield: Boolean
 
         synchronized(stateLock) {
             val p = players[playerId]
@@ -986,17 +1428,23 @@ class NetworkManager(context: Context) {
                 p.posture = posture
             }
             if (didFire) {
+                // Cancelar escudo inmediatamente si el jugador dispara o ataca
+                SpawnManager.cancelShield(p)
                 p.fired = true
                 p.firedUntilMs = now + MUZZLE_HOLD_MS
                 // Si el cliente envió un paquete heredado sin MSG_HIT_REPORT, mantiene compatibilidad
                 if (!hasSeqHeader && p.hp > 0 && hitTargetId in 0 until PlayerState.MAX_PLAYERS && hitTargetId != playerId) {
-                    applyHitLocked(hitTargetId, damage, now)
+                    val legacyDmg = CombatSystem.validateHostHit(p, players[hitTargetId], HitboxZone.TORSO, damage, matchState.gameMode, now)
+                    if (legacyDmg > 0) {
+                        applyHitLocked(hitTargetId, legacyDmg, playerId, now, p.weaponIndex, false)
+                    }
                 }
             }
             snapHp = p.hp
             snapFired = p.fired
             snapSkinId = p.skinId
             snapArmModel = p.armModel
+            snapShield = p.shieldActive
         }
 
         val pushSeq = if (hasSeqHeader) seq else udpLan.nextOutgoingSeq()
@@ -1013,7 +1461,8 @@ class NetworkManager(context: Context) {
             fired = snapFired,
             skinId = snapSkinId,
             armModel = snapArmModel,
-            posture = posture
+            posture = posture,
+            shieldActive = snapShield
         )
 
         if (hasSeqHeader && clientTsMs > 0L) {
@@ -1037,6 +1486,7 @@ class NetworkManager(context: Context) {
         val zoneCode = recvBuffer.get().toInt() and 0xFF
         val baseDamage = recvBuffer.get().toInt() and 0xFF
         val hitSeq = recvBuffer.int
+        val reportedWeaponIdx = if (recvBuffer.remaining() >= 1) (recvBuffer.get().toInt() and 0xFF) else 0
         if (attackerId !in 1 until PlayerState.MAX_PLAYERS) return
         if (targetId !in 0 until PlayerState.MAX_PLAYERS || targetId == attackerId) return
 
@@ -1046,6 +1496,7 @@ class NetworkManager(context: Context) {
         var appliedDamage = 0
         var killed = false
         synchronized(stateLock) {
+            if (matchState.isEnded()) return
             val shooter = players[attackerId]
             val target = players[targetId]
             if (!shooter.active) return
@@ -1057,10 +1508,14 @@ class NetworkManager(context: Context) {
             hasHitSeq[attackerId] = true
             lastHitSeqs[attackerId] = hitSeq
 
-            appliedDamage = CombatSystem.validateHostHit(shooter, target, zone, baseDamage)
+            // Cancelar escudo de quien ataca inmediatamente
+            SpawnManager.cancelShield(shooter)
+            shooter.weaponIndex = reportedWeaponIdx
+
+            appliedDamage = CombatSystem.validateHostHit(shooter, target, zone, baseDamage, matchState.gameMode, now)
             if (appliedDamage > 0) {
                 val beforeHp = target.hp
-                applyHitLocked(targetId, appliedDamage, now)
+                applyHitLocked(targetId, appliedDamage, attackerId, now, reportedWeaponIdx, zone.isHead)
                 killed = beforeHp > 0 && target.hp <= 0
                 shooter.fired = true
                 shooter.firedUntilMs = now + MUZZLE_HOLD_MS
@@ -1100,33 +1555,72 @@ class NetworkManager(context: Context) {
         synchronized(stateLock) {
             if (players[playerId].active && clientPorts[playerId] == port && clientAddresses[playerId] == addr) {
                 players[playerId].reset()
+                matchState.clearPlayerSlot(playerId)
+                fastPlayerTeams[playerId] = GameMode.TEAM_NONE
                 clientAddresses[playerId] = null
                 clientPorts[playerId] = 0
                 hasHitSeq[playerId] = false
                 lastHitSeqs[playerId] = 0
                 connectedCount = countActiveLocked()
+                scoreboardDirty = true
+                scoreboardVersion++
+                syncPublishedMatchStatsLocked()
                 evicted = true
             }
         }
         if (evicted) {
             udpLan.evictRemotePlayer(playerId)
             broadcastPlayerLeft(sock, playerId, reason)
+            broadcastScoreboardSnap(sock)
         }
     }
 
-    private fun applyHitLocked(targetId: Int, damage: Int, now: Long) {
+    private fun applyHitLocked(
+        targetId: Int,
+        damage: Int,
+        killerId: Int,
+        now: Long,
+        weaponIndex: Int,
+        isHeadshot: Boolean
+    ) {
+        if (matchState.isEnded()) return
         val target = players[targetId]
         if (!target.active || target.hp <= 0) return
+        if (SpawnManager.hasActiveShield(target, now)) return
+
         val nextHp = target.hp - damage
         if (nextHp <= 0) {
+            val wasEnded = matchState.isEnded()
             target.hp = 0
             target.respawnTimer = PlayerState.RESPAWN_SECONDS
+            SpawnManager.cancelShield(target)
+            matchState.recordKill(killerId, targetId)
+            if (killerId in 0 until PlayerState.MAX_PLAYERS) {
+                players[killerId].kills = matchState.playerKills[killerId]
+            }
+            target.deaths = matchState.playerDeaths[targetId]
+            pendingKillValid = true
+            pendingKillKillerId = killerId
+            pendingKillVictimId = targetId
+            pendingKillWeaponId = weaponIndex.coerceIn(0, 255)
+            pendingKillHeadshot = isHeadshot
+            scoreboardDirty = true
+            scoreboardVersion++
+            if (!wasEnded && matchState.isEnded()) {
+                roundEndBurstPending = true
+            }
+            syncPublishedMatchStatsLocked()
         } else {
             target.hp = nextHp
         }
         target.lastSeenMs = if (targetId == 0) now else target.lastSeenMs
         if (targetId == 0) {
             localHp = target.hp
+            if (target.hp <= 0) {
+                localSpawnShieldUntilMs = 0L
+                localShieldActive = false
+                localShieldRemainingMs = 0
+            }
         }
     }
 
@@ -1134,6 +1628,7 @@ class NetworkManager(context: Context) {
         populateBroadcastTargets()
         var lastTickMs = System.currentTimeMillis()
         var lastBroadcastMs = 0L
+        var lastScoreboardMs = 0L
         var roundAccumSec = 0f
 
         while (running) {
@@ -1141,12 +1636,25 @@ class NetworkManager(context: Context) {
             val dtSec = ((now - lastTickMs).coerceIn(0L, 100L)) * 0.001f
             lastTickMs = now
 
-            // Count down round timer (auto-restarts round cleanly when reaching 0)
-            roundAccumSec += dtSec
-            if (roundAccumSec >= 1.0f) {
-                roundAccumSec -= 1.0f
-                val rem = remainingRoundSeconds - 1
-                remainingRoundSeconds = if (rem < 0) roundMinutes * 60 else rem
+            if (matchPhase == MatchState.PHASE_ACTIVE) {
+                roundAccumSec += dtSec
+                if (roundAccumSec >= 1.0f) {
+                    roundAccumSec -= 1.0f
+                    val rem = (remainingRoundSeconds - 1).coerceAtLeast(0)
+                    remainingRoundSeconds = rem
+                    if (rem <= 0) {
+                        synchronized(stateLock) {
+                            val wasEnded = matchState.isEnded()
+                            matchState.evaluateTimeExpired(0)
+                            if (!wasEnded && matchState.isEnded()) {
+                                roundEndBurstPending = true
+                                scoreboardDirty = true
+                                scoreboardVersion++
+                            }
+                            syncPublishedMatchStatsLocked()
+                        }
+                    }
+                }
             }
 
             val sock = gameSocket
@@ -1160,18 +1668,37 @@ class NetworkManager(context: Context) {
                 var payloadLen = 0
                 var activeCount = 0
                 var timedOutMask = 0
+                var emitKill = false
+                var killKId = -1
+                var killVId = -1
+                var killWId = 0
+                var killHs = false
+                var emitRoundEnd = false
+                var endModeCode = 0
+                var endReasonCode = 0
+                var endWinnerTeam = GameMode.TEAM_NONE
+                var endWinnerPid = -1
+                var endAlpha = 0
+                var endBravo = 0
+                var emitScoreboardNow = false
+
                 synchronized(stateLock) {
+                    val ended = matchState.isEnded()
                     for (i in 0 until PlayerState.MAX_PLAYERS) {
                         val p = players[i]
                         if (!p.active) continue
 
                         if (i != 0 && now - p.lastSeenMs > CLIENT_TIMEOUT_MS) {
                             p.reset()
+                            matchState.clearPlayerSlot(i)
+                            fastPlayerTeams[i] = GameMode.TEAM_NONE
                             clientAddresses[i] = null
                             clientPorts[i] = 0
                             hasHitSeq[i] = false
                             lastHitSeqs[i] = 0
                             timedOutMask = timedOutMask or (1 shl i)
+                            scoreboardDirty = true
+                            scoreboardVersion++
                             continue
                         }
 
@@ -1179,18 +1706,38 @@ class NetworkManager(context: Context) {
                             p.fired = false
                         }
 
-                        if (p.hp <= 0) {
+                        if (p.hp > 0) {
+                            SpawnManager.refreshShield(p, now)
+                        } else {
+                            SpawnManager.cancelShield(p)
+                        }
+
+                        if (!ended && p.hp <= 0) {
                             p.respawnTimer -= dtSec
                             if (p.respawnTimer <= 0f) {
                                 p.hp = PlayerState.MAX_HP
                                 p.respawnTimer = 0f
-                                p.x = SPAWN_X[i]
+                                respawnSeedCounter++
+                                SpawnManager.selectSafeSpawn(
+                                    playerId = i,
+                                    mode = matchState.gameMode,
+                                    playerTeam = p.team,
+                                    players = players,
+                                    seedCounter = respawnSeedCounter,
+                                    outSpawn = hostRespawnScratch
+                                )
+                                p.x = hostRespawnScratch[0]
                                 p.y = 0f
-                                p.z = SPAWN_Z[i]
-                                p.yaw = SPAWN_YAW[i]
+                                p.z = hostRespawnScratch[1]
+                                p.yaw = hostRespawnScratch[2]
                                 p.pitch = 0f
+                                SpawnManager.activateShield(p, now)
+                                scoreboardDirty = true
                                 if (i == 0) {
                                     localHp = PlayerState.MAX_HP
+                                    localSpawnShieldUntilMs = p.spawnShieldUntilMs
+                                    localShieldActive = true
+                                    localShieldRemainingMs = p.spawnShieldRemainingMs
                                     pendingRespawn = true
                                     respawnX = p.x
                                     respawnZ = p.z
@@ -1203,6 +1750,36 @@ class NetworkManager(context: Context) {
                     }
                     connectedCount = activeCount
                     localHp = players[0].hp
+                    localShieldActive = players[0].shieldActive
+                    localShieldRemainingMs = players[0].spawnShieldRemainingMs
+                    localSpawnShieldUntilMs = players[0].spawnShieldUntilMs
+                    syncPublishedMatchStatsLocked()
+
+                    if (pendingKillValid) {
+                        emitKill = true
+                        killKId = pendingKillKillerId
+                        killVId = pendingKillVictimId
+                        killWId = pendingKillWeaponId
+                        killHs = pendingKillHeadshot
+                        pendingKillValid = false
+                    }
+
+                    if (roundEndBurstPending) {
+                        emitRoundEnd = true
+                        roundEndBurstPending = false
+                        endModeCode = matchState.gameMode.wireCode
+                        endReasonCode = matchState.endReason
+                        endWinnerTeam = matchState.winnerTeam
+                        endWinnerPid = matchState.winnerPlayerId
+                        endAlpha = matchState.alphaScore
+                        endBravo = matchState.bravoScore
+                    }
+
+                    if (scoreboardDirty || (now - lastScoreboardMs >= SCOREBOARD_INTERVAL_MS)) {
+                        emitScoreboardNow = true
+                        scoreboardDirty = false
+                        lastScoreboardMs = now
+                    }
 
                     val worldSeq = udpLan.nextOutgoingSeq()
                     val hostTsMs = now
@@ -1227,6 +1804,22 @@ class NetworkManager(context: Context) {
                             ((p.posture and 0x03) shl 4) or
                             (p.skinId and 0x0F)
                         sendBuffer.put(flags.toByte())
+                    }
+                    // Bloque compacto de estado de partida, equipos y escudo de respawn (cero allocations)
+                    sendBuffer.put(matchState.gameMode.wireCode.toByte())
+                    sendBuffer.put(matchState.phase.toByte())
+                    sendBuffer.put(matchState.killLimit.coerceIn(5, 100).toByte())
+                    sendBuffer.putShort(matchState.alphaScore.coerceIn(0, 32000).toShort())
+                    sendBuffer.putShort(matchState.bravoScore.coerceIn(0, 32000).toShort())
+                    sendBuffer.put(matchState.winnerTeam.toByte())
+                    sendBuffer.put((if (matchState.winnerPlayerId >= 0) matchState.winnerPlayerId else 0xFF).toByte())
+                    for (i in 0 until PlayerState.MAX_PLAYERS) {
+                        val p = players[i]
+                        if (!p.active) continue
+                        val teamAndShield = (p.team and 0x03) or (if (p.shieldActive) 0x80 else 0)
+                        sendBuffer.put(teamAndShield.toByte())
+                        sendBuffer.put(matchState.playerKills[p.id].coerceIn(0, 255).toByte())
+                        sendBuffer.put(matchState.playerDeaths[p.id].coerceIn(0, 255).toByte())
                     }
                     payloadLen = sendBuffer.position()
                 }
@@ -1255,15 +1848,181 @@ class NetworkManager(context: Context) {
                         }
                     }
                 }
+
+                if (emitKill) {
+                    val killSeq = udpLan.nextOutgoingSeq()
+                    synchronized(stateLock) {
+                        pushKillFeedLocked(killKId, killVId, killWId, killHs, killSeq)
+                    }
+                    broadcastKillEvent(sock, killSeq, killKId, killVId, killWId, killHs)
+                }
+
+                if (emitScoreboardNow) {
+                    broadcastScoreboardSnap(sock)
+                }
+
+                if (emitRoundEnd) {
+                    val endSeq = udpLan.nextOutgoingSeq()
+                    for (attempt in 0 until ROUND_END_BURST_COUNT) {
+                        broadcastRoundEnd(
+                            sock,
+                            endSeq + attempt,
+                            endModeCode,
+                            endReasonCode,
+                            endWinnerTeam,
+                            endWinnerPid,
+                            endAlpha,
+                            endBravo
+                        )
+                    }
+                }
             }
 
             sleepRemainingTick(lastTickMs)
         }
     }
 
+    private fun broadcastScoreboardSnap(sock: DatagramSocket) {
+        if (sock.isClosed) return
+        val seq = udpLan.nextOutgoingSeq()
+        synchronized(eventSendLock) {
+            val len: Int
+            synchronized(stateLock) {
+                var activeCount = 0
+                for (i in 0 until PlayerState.MAX_PLAYERS) {
+                    if (players[i].active) activeCount++
+                }
+                LanProtocol.writeScoreboardHeader(
+                    scoreboardBuffer,
+                    seq = seq,
+                    gameModeCode = matchState.gameMode.wireCode,
+                    phase = matchState.phase,
+                    killLimit = matchState.killLimit,
+                    alphaScore = matchState.alphaScore,
+                    bravoScore = matchState.bravoScore,
+                    remainingSeconds = remainingRoundSeconds,
+                    entryCount = activeCount
+                )
+                for (i in 0 until PlayerState.MAX_PLAYERS) {
+                    val p = players[i]
+                    if (!p.active) continue
+                    LanProtocol.writeScoreboardEntry(
+                        scoreboardBuffer,
+                        playerId = p.id,
+                        team = p.team,
+                        kills = matchState.playerKills[p.id],
+                        deaths = matchState.playerDeaths[p.id],
+                        alive = p.hp > 0,
+                        shieldActive = p.shieldActive,
+                        activeSlot = p.activeSlot,
+                        weaponIndex = p.weaponIndex
+                    )
+                }
+                len = scoreboardBuffer.position()
+            }
+            scoreboardPacket.length = len
+            for (i in 1 until PlayerState.MAX_PLAYERS) {
+                val addr: InetAddress?
+                val port: Int
+                synchronized(stateLock) {
+                    addr = clientAddresses[i]
+                    port = clientPorts[i]
+                }
+                if (addr != null && port > 0) {
+                    try {
+                        scoreboardPacket.address = addr
+                        scoreboardPacket.port = port
+                        sock.send(scoreboardPacket)
+                    } catch (_: IOException) {
+                    }
+                }
+            }
+        }
+    }
+
+    private fun broadcastKillEvent(
+        sock: DatagramSocket,
+        seq: Int,
+        killerId: Int,
+        victimId: Int,
+        weaponId: Int,
+        isHeadshot: Boolean
+    ) {
+        if (sock.isClosed) return
+        synchronized(eventSendLock) {
+            val len = LanProtocol.writeKillEvent(
+                killEventBuffer,
+                seq = seq,
+                killerId = killerId,
+                victimId = victimId,
+                weaponId = weaponId,
+                isHeadshot = isHeadshot
+            )
+            killEventPacket.length = len
+            for (i in 1 until PlayerState.MAX_PLAYERS) {
+                val addr: InetAddress?
+                val port: Int
+                synchronized(stateLock) {
+                    addr = clientAddresses[i]
+                    port = clientPorts[i]
+                }
+                if (addr != null && port > 0) {
+                    try {
+                        killEventPacket.address = addr
+                        killEventPacket.port = port
+                        sock.send(killEventPacket)
+                    } catch (_: IOException) {
+                    }
+                }
+            }
+        }
+    }
+
+    private fun broadcastRoundEnd(
+        sock: DatagramSocket,
+        seq: Int,
+        gameModeCode: Int,
+        endReason: Int,
+        winnerTeam: Int,
+        winnerPlayerId: Int,
+        alphaScore: Int,
+        bravoScore: Int
+    ) {
+        if (sock.isClosed) return
+        synchronized(eventSendLock) {
+            val len = LanProtocol.writeRoundEnd(
+                roundEndBuffer,
+                seq = seq,
+                gameModeCode = gameModeCode,
+                endReason = endReason,
+                winnerTeam = winnerTeam,
+                winnerPlayerId = winnerPlayerId,
+                alphaScore = alphaScore,
+                bravoScore = bravoScore
+            )
+            roundEndPacket.length = len
+            for (i in 1 until PlayerState.MAX_PLAYERS) {
+                val addr: InetAddress?
+                val port: Int
+                synchronized(stateLock) {
+                    addr = clientAddresses[i]
+                    port = clientPorts[i]
+                }
+                if (addr != null && port > 0) {
+                    try {
+                        roundEndPacket.address = addr
+                        roundEndPacket.port = port
+                        sock.send(roundEndPacket)
+                    } catch (_: IOException) {
+                    }
+                }
+            }
+        }
+    }
+
     private fun updateBeaconPayload() {
         val flag = if (roomHasPassword) "1" else "0"
-        val text = "$BEACON_PREFIX|$roomName|$hostListenPort|$connectedCount|${PlayerState.MAX_PLAYERS}|$flag|$roundMinutes"
+        val text = "$BEACON_PREFIX|$roomName|$hostListenPort|$connectedCount|${PlayerState.MAX_PLAYERS}|$flag|$roundMinutes|${gameMode.wireCode}"
         val encoded = text.toByteArray(Charsets.UTF_8)
         val len = encoded.size.coerceAtMost(beaconBytes.size)
         System.arraycopy(encoded, 0, beaconBytes, 0, len)
@@ -1382,23 +2141,40 @@ class NetworkManager(context: Context) {
                         if (len >= 2) {
                             val assigned = recvBuffer.get().toInt() and 0xFF
                             val mins = if (len >= 3) (recvBuffer.get().toInt() and 0xFF) else roundMinutes
+                            val modeCode = if (len >= 4) (recvBuffer.get().toInt() and 0xFF) else gameMode.wireCode
+                            val assignedTeam = if (len >= 5) (recvBuffer.get().toInt() and 0xFF) else GameMode.TEAM_NONE
+                            val hostKillLimit = if (len >= 6) (recvBuffer.get().toInt() and 0xFF) else GameMode.fromCode(modeCode).defaultKillLimit
                             if (assigned in 1 until PlayerState.MAX_PLAYERS) {
+                                val resolvedMode = GameMode.fromCode(modeCode)
+                                val resolvedTeam = if (resolvedMode.allowsTeams) {
+                                    if (assignedTeam == GameMode.TEAM_BRAVO) GameMode.TEAM_BRAVO else GameMode.TEAM_ALPHA
+                                } else {
+                                    GameMode.TEAM_NONE
+                                }
+                                val initialSpawn = ArenaMapData.initialSpawnFor(assigned, resolvedMode, resolvedTeam)
                                 localPlayerId = assigned
                                 roundMinutes = mins
                                 remainingRoundSeconds = mins * 60
                                 lastHostPacketMs = System.currentTimeMillis()
                                 udpLan.updateClientEndpoint(assigned, targetHost, targetHostPort)
-                                statusText = "ID #$assigned conectado"
+                                statusText = "${resolvedMode.shortLabel} #$assigned"
                                 synchronized(stateLock) {
-                                    localX = SPAWN_X[assigned]
+                                    matchState.reset(resolvedMode, hostKillLimit)
+                                    matchState.setPlayerTeam(assigned, resolvedTeam)
+                                    fastPlayerTeams[assigned] = resolvedTeam
+                                    localSpawnShieldUntilMs = System.currentTimeMillis() + SpawnManager.DEFAULT_SPAWN_SHIELD_MS
+                                    localShieldActive = true
+                                    localShieldRemainingMs = SpawnManager.DEFAULT_SPAWN_SHIELD_MS.toInt()
+                                    syncPublishedMatchStatsLocked()
+                                    localX = initialSpawn.x
                                     localY = 0f
-                                    localZ = SPAWN_Z[assigned]
-                                    localYaw = SPAWN_YAW[assigned]
+                                    localZ = initialSpawn.z
+                                    localYaw = initialSpawn.yaw
                                     localPitch = 0f
                                     pendingRespawn = true
-                                    respawnX = SPAWN_X[assigned]
-                                    respawnZ = SPAWN_Z[assigned]
-                                    respawnYaw = SPAWN_YAW[assigned]
+                                    respawnX = initialSpawn.x
+                                    respawnZ = initialSpawn.z
+                                    respawnYaw = initialSpawn.yaw
                                 }
                             }
                         }
@@ -1423,6 +2199,15 @@ class NetworkManager(context: Context) {
                             lastHostPacketMs = nowMs
                             handleWorldStatePacket(len, nowMs, false)
                         }
+                    }
+                    PKT_SCOREBOARD_SNAP -> {
+                        handleScoreboardSnapPacket(len)
+                    }
+                    PKT_KILL_EVENT -> {
+                        handleKillEventPacket(len)
+                    }
+                    PKT_ROUND_END -> {
+                        handleRoundEndPacket(len)
                     }
                     PKT_NET_PONG -> {
                         if (len >= LanProtocol.NET_PONG_BYTES) {
@@ -1456,7 +2241,9 @@ class NetworkManager(context: Context) {
                             } else if (leftId in 0 until PlayerState.MAX_PLAYERS) {
                                 synchronized(stateLock) {
                                     players[leftId].reset()
+                                    matchState.clearPlayerSlot(leftId)
                                     connectedCount = countActiveLocked()
+                                    scoreboardVersion++
                                 }
                                 udpLan.evictRemotePlayer(leftId)
                             }
@@ -1480,6 +2267,100 @@ class NetworkManager(context: Context) {
                     continue
                 }
             }
+        }
+    }
+
+    private fun handleScoreboardSnapPacket(len: Int) {
+        if (!LanProtocol.readScoreboardSnap(recvBuffer, len, recvScoreboardSnap)) return
+        if (hasScoreboardSeq && (recvScoreboardSnap.seq - lastScoreboardSeq) <= 0) return
+        hasScoreboardSeq = true
+        lastScoreboardSeq = recvScoreboardSnap.seq
+
+        synchronized(stateLock) {
+            latestScoreboard.seq = recvScoreboardSnap.seq
+            latestScoreboard.gameModeCode = recvScoreboardSnap.gameModeCode
+            latestScoreboard.phase = recvScoreboardSnap.phase
+            latestScoreboard.killLimit = recvScoreboardSnap.killLimit
+            latestScoreboard.alphaScore = recvScoreboardSnap.alphaScore
+            latestScoreboard.bravoScore = recvScoreboardSnap.bravoScore
+            latestScoreboard.remainingSeconds = recvScoreboardSnap.remainingSeconds
+            latestScoreboard.entryCount = recvScoreboardSnap.entryCount
+
+            matchState.gameMode = GameMode.fromCode(recvScoreboardSnap.gameModeCode)
+            if (recvScoreboardSnap.phase == MatchState.PHASE_ENDED) {
+                matchState.phase = MatchState.PHASE_ENDED
+            }
+            matchState.killLimit = recvScoreboardSnap.killLimit
+            matchState.alphaScore = recvScoreboardSnap.alphaScore
+            matchState.bravoScore = recvScoreboardSnap.bravoScore
+            remainingRoundSeconds = recvScoreboardSnap.remainingSeconds
+
+            for (i in 0 until LanProtocol.MAX_SCOREBOARD_PLAYERS) {
+                val src = recvScoreboardSnap.entries[i]
+                val dst = latestScoreboard.entries[i]
+                if (i < recvScoreboardSnap.entryCount && src.active) {
+                    dst.active = true
+                    dst.playerId = src.playerId
+                    dst.team = src.team
+                    dst.kills = src.kills
+                    dst.deaths = src.deaths
+                    dst.alive = src.alive
+                    dst.shieldActive = src.shieldActive
+                    dst.activeSlot = src.activeSlot
+                    dst.weaponIndex = src.weaponIndex
+                    val pid = src.playerId
+                    if (pid in 0 until PlayerState.MAX_PLAYERS) {
+                        matchState.playerTeams[pid] = src.team
+                        matchState.playerKills[pid] = src.kills
+                        matchState.playerDeaths[pid] = src.deaths
+                        fastPlayerTeams[pid] = src.team
+                        players[pid].team = src.team
+                        players[pid].kills = src.kills
+                        players[pid].deaths = src.deaths
+                        players[pid].shieldActive = src.shieldActive
+                        players[pid].activeSlot = src.activeSlot
+                        players[pid].weaponIndex = src.weaponIndex
+                    }
+                } else {
+                    dst.reset()
+                }
+            }
+            scoreboardVersion++
+            syncPublishedMatchStatsLocked()
+        }
+    }
+
+    private fun handleKillEventPacket(len: Int) {
+        if (!LanProtocol.readKillEvent(recvBuffer, len, recvKillEvent)) return
+        if (hasKillEventSeq && (recvKillEvent.seq - lastKillEventSeq) <= 0) return
+        hasKillEventSeq = true
+        lastKillEventSeq = recvKillEvent.seq
+        synchronized(stateLock) {
+            pushKillFeedLocked(
+                recvKillEvent.killerId,
+                recvKillEvent.victimId,
+                recvKillEvent.weaponId,
+                recvKillEvent.isHeadshot,
+                recvKillEvent.seq
+            )
+        }
+    }
+
+    private fun handleRoundEndPacket(len: Int) {
+        if (!LanProtocol.readRoundEnd(recvBuffer, len, recvRoundEnd)) return
+        if (hasRoundEndSeq && (recvRoundEnd.seq - lastRoundEndSeq) <= 0) return
+        hasRoundEndSeq = true
+        lastRoundEndSeq = recvRoundEnd.seq
+        synchronized(stateLock) {
+            matchState.gameMode = GameMode.fromCode(recvRoundEnd.gameModeCode)
+            matchState.phase = MatchState.PHASE_ENDED
+            matchState.endReason = recvRoundEnd.endReason
+            matchState.winnerTeam = recvRoundEnd.winnerTeam
+            matchState.winnerPlayerId = recvRoundEnd.winnerPlayerId
+            matchState.alphaScore = recvRoundEnd.alphaScore
+            matchState.bravoScore = recvRoundEnd.bravoScore
+            scoreboardVersion++
+            syncPublishedMatchStatsLocked()
         }
     }
 
@@ -1517,6 +2398,7 @@ class NetworkManager(context: Context) {
                 sendBuffer.put(localMeleeIdBytes, 0, localMeleeIdLen)
             }
             sendBuffer.put(localActiveSlot.coerceIn(0, 2).toByte())
+            sendBuffer.put(gameMode.wireCode.toByte())
             sendPacket.address = addr
             sendPacket.port = port
             sendPacket.length = sendBuffer.position()
@@ -1609,6 +2491,7 @@ class NetworkManager(context: Context) {
             var active = 0
             for (i in 0 until entryCount) {
                 val id = recvBuffer.get().toInt() and 0xFF
+                parsedIdsScratch[i] = id
                 val x = recvBuffer.float
                 val y = recvBuffer.float
                 val z = recvBuffer.float
@@ -1628,7 +2511,14 @@ class NetworkManager(context: Context) {
                     active++
                     if (id == myId) {
                         localHp = hp
-                        if (prevHp <= 0 && hp > 0) {
+                        if (hp <= 0) {
+                            localSpawnShieldUntilMs = 0L
+                            localShieldActive = false
+                            localShieldRemainingMs = 0
+                        } else if (prevHp <= 0 && hp > 0) {
+                            localSpawnShieldUntilMs = System.currentTimeMillis() + SpawnManager.DEFAULT_SPAWN_SHIELD_MS
+                            localShieldActive = true
+                            localShieldRemainingMs = SpawnManager.DEFAULT_SPAWN_SHIELD_MS.toInt()
                             pendingRespawn = true
                             respawnX = x
                             respawnZ = z
@@ -1657,11 +2547,62 @@ class NetworkManager(context: Context) {
                             fired = fired,
                             skinId = skinId,
                             armModel = armModel,
-                            posture = posture
+                            posture = posture,
+                            shieldActive = players[id].shieldActive
                         )
                     }
                 }
             }
+
+            // Leer bloque opcional de modo, marcador, fase, equipos y escudo de respawn
+            if (recvBuffer.remaining() >= 9) {
+                val modeCode = recvBuffer.get().toInt() and 0xFF
+                val phase = recvBuffer.get().toInt() and 0xFF
+                val kLimit = recvBuffer.get().toInt() and 0xFF
+                val aScore = recvBuffer.short.toInt() and 0xFFFF
+                val bScore = recvBuffer.short.toInt() and 0xFFFF
+                val winTeam = recvBuffer.get().toInt() and 0xFF
+                val winPidRaw = recvBuffer.get().toInt() and 0xFF
+
+                matchState.gameMode = GameMode.fromCode(modeCode)
+                matchState.phase = if (phase == MatchState.PHASE_ENDED) MatchState.PHASE_ENDED else MatchState.PHASE_ACTIVE
+                matchState.killLimit = kLimit.coerceIn(5, 100)
+                matchState.alphaScore = aScore
+                matchState.bravoScore = bScore
+                matchState.winnerTeam = winTeam
+                matchState.winnerPlayerId = if (winPidRaw in 0 until PlayerState.MAX_PLAYERS) winPidRaw else -1
+
+                for (i in 0 until entryCount) {
+                    if (recvBuffer.remaining() < 3) break
+                    val pTeamRaw = recvBuffer.get().toInt() and 0xFF
+                    val pTeam = pTeamRaw and 0x03
+                    val pShield = (pTeamRaw and 0x80) != 0
+                    val pKills = recvBuffer.get().toInt() and 0xFF
+                    val pDeaths = recvBuffer.get().toInt() and 0xFF
+                    val pid = parsedIdsScratch[i]
+                    if (pid in 0 until PlayerState.MAX_PLAYERS) {
+                        players[pid].team = pTeam
+                        players[pid].shieldActive = pShield
+                        players[pid].kills = pKills
+                        players[pid].deaths = pDeaths
+                        matchState.playerTeams[pid] = pTeam
+                        matchState.playerKills[pid] = pKills
+                        matchState.playerDeaths[pid] = pDeaths
+                        fastPlayerTeams[pid] = pTeam
+                        if (pid == myId) {
+                            localShieldActive = pShield
+                            if (!pShield) {
+                                localSpawnShieldUntilMs = 0L
+                                localShieldRemainingMs = 0
+                            }
+                        } else {
+                            udpLan.updateRemoteShield(pid, pShield)
+                        }
+                    }
+                }
+                syncPublishedMatchStatsLocked()
+            }
+
             connectedCount = active
         }
         udpLan.markAllInactiveExceptSeen(activeMask)
@@ -1726,11 +2667,37 @@ class NetworkManager(context: Context) {
     private fun resetRosterLocked() {
         for (i in 0 until PlayerState.MAX_PLAYERS) {
             players[i].reset()
+            fastPlayerTeams[i] = GameMode.TEAM_NONE
             clientAddresses[i] = null
             clientPorts[i] = 0
             hasHitSeq[i] = false
             lastHitSeqs[i] = 0
         }
+        latestScoreboard.entryCount = 0
+        for (i in 0 until LanProtocol.MAX_SCOREBOARD_PLAYERS) {
+            latestScoreboard.entries[i].reset()
+        }
+        for (i in 0 until MAX_KILL_FEED) {
+            killFeedEvents[i].seq = 0
+            killFeedEvents[i].killerId = -1
+            killFeedEvents[i].victimId = -1
+            killFeedEvents[i].weaponId = 0
+            killFeedEvents[i].isHeadshot = false
+        }
+        killFeedCount = 0
+        killFeedHead = 0
+        lastScoreboardSeq = 0
+        hasScoreboardSeq = false
+        lastKillEventSeq = 0
+        hasKillEventSeq = false
+        lastRoundEndSeq = 0
+        hasRoundEndSeq = false
+        scoreboardDirty = false
+        roundEndBurstPending = false
+        pendingKillValid = false
+        localSpawnShieldUntilMs = 0L
+        localShieldActive = false
+        localShieldRemainingMs = 0
         localHitSeq = 0
         pendingConfirmZoneCode = -1
         pendingConfirmDamage = 0
@@ -1813,6 +2780,9 @@ class NetworkManager(context: Context) {
         const val PKT_HIT_CONFIRM: Int = LanProtocol.MSG_HIT_CONFIRM
         const val PKT_PLAYER_LEFT: Int = LanProtocol.MSG_PLAYER_LEFT
         const val PKT_ROOM_CLOSED: Int = LanProtocol.MSG_ROOM_CLOSED
+        const val PKT_SCOREBOARD_SNAP: Int = LanProtocol.MSG_SCOREBOARD_SNAP
+        const val PKT_KILL_EVENT: Int = LanProtocol.MSG_KILL_EVENT
+        const val PKT_ROUND_END: Int = LanProtocol.MSG_ROUND_END
 
         const val DENY_WRONG_PASSWORD: Int = LanProtocol.DENY_WRONG_PASSWORD
         const val DENY_ROOM_FULL: Int = LanProtocol.DENY_ROOM_FULL
@@ -1822,11 +2792,14 @@ class NetworkManager(context: Context) {
         private val BEACON_PREFIX_BYTES: ByteArray = BEACON_PREFIX.toByteArray(Charsets.US_ASCII)
 
         private const val TICK_INTERVAL_MS: Long = 50L // 20 Hz
+        private const val SCOREBOARD_INTERVAL_MS: Long = 300L // ~3.3 Hz (2-4 Hz)
         private const val DISCOVERY_INTERVAL_MS: Long = 1000L // 1 Hz
         private const val JOIN_RETRY_MS: Long = 500L
         private const val CLIENT_TIMEOUT_MS: Long = 5000L
         private const val SOCKET_TIMEOUT_MS: Int = 40
         private const val MUZZLE_HOLD_MS: Long = 150L
+        private const val ROUND_END_BURST_COUNT: Int = 3
+        const val MAX_KILL_FEED: Int = 4
 
         // type(1) + id(1) + x,y,z,yaw,pitch(20) + hp(1) + fired/target(1) + damage(1) = 25 bytes
         private const val CLIENT_STATE_PACKET_BYTES: Int = 25
@@ -1834,11 +2807,11 @@ class NetworkManager(context: Context) {
         private const val WORLD_ENTRY_BYTES: Int = 23
 
         private const val RECV_BUFFER_SIZE: Int = 512
-        private const val SEND_BUFFER_SIZE: Int = 256
+        private const val SEND_BUFFER_SIZE: Int = 384
         private const val MAX_BROADCAST_TARGETS: Int = 8
 
-        private val SPAWN_X: FloatArray = floatArrayOf(0f, 0f, -6.5f, 6.5f, -4.6f, 4.6f, -4.6f, 4.6f)
-        private val SPAWN_Z: FloatArray = floatArrayOf(6.5f, -6.5f, 0f, 0f, 4.6f, 4.6f, -4.6f, -4.6f)
-        private val SPAWN_YAW: FloatArray = floatArrayOf(0f, 3.1415927f, 1.5707964f, -1.5707964f, 0.7854f, -0.7854f, 2.3562f, -2.3562f)
+        private val SPAWN_X: FloatArray = floatArrayOf(0f, 0f, -11.2f, 11.2f, -11.2f, 11.2f, -11.9f, 11.9f)
+        private val SPAWN_Z: FloatArray = floatArrayOf(14.2f, -14.2f, 10.6f, -10.6f, -10.6f, 10.6f, 0f, 0f)
+        private val SPAWN_YAW: FloatArray = floatArrayOf(0f, 3.1415927f, 0.65f, -2.49f, 2.49f, -0.65f, 1.5707964f, -1.5707964f)
     }
 }

@@ -17,9 +17,14 @@ object CombatSystem {
 
     /**
      * Completa el daño autoritativo dentro de [hit] a partir del daño base del arma.
+     * Si el objetivo tiene escudo de respawn activo, ignora el daño en las 6 hitboxes.
      */
-    fun applyZoneDamage(hit: PlayerHitboxRig.RaycastHit, weaponBaseDamage: Int): Int {
-        if (!hit.hit || !hit.zone.isValidHit) {
+    fun applyZoneDamage(
+        hit: PlayerHitboxRig.RaycastHit,
+        weaponBaseDamage: Int,
+        targetShieldActive: Boolean = false
+    ): Int {
+        if (targetShieldActive || !hit.hit || !hit.zone.isValidHit) {
             hit.damage = 0
             return 0
         }
@@ -30,17 +35,27 @@ object CombatSystem {
 
     /**
      * Valida en el host un impacto reportado por un cliente o por el propio host.
-     * Devuelve el daño final aplicado (0 si el impacto se descarta).
+     * Devuelve el daño final aplicado (0 si el impacto se descarta o hay escudo activo).
      */
     fun validateHostHit(
         shooter: PlayerState,
         target: PlayerState,
         zone: HitboxZone,
-        reportedBaseDamage: Int
+        reportedBaseDamage: Int,
+        gameMode: GameMode = GameMode.FFA_SKIRMISH,
+        nowMs: Long = System.currentTimeMillis()
     ): Int {
         if (!shooter.active || shooter.hp <= 0) return 0
         if (!target.active || target.hp <= 0) return 0
         if (shooter.id == target.id) return 0
+        if (SpawnManager.hasActiveShield(target, nowMs)) return 0
+        if (!gameMode.allowsFriendlyFire &&
+            gameMode.allowsTeams &&
+            shooter.team != GameMode.TEAM_NONE &&
+            shooter.team == target.team
+        ) {
+            return 0
+        }
         if (!zone.isValidHit) return 0
 
         val dx = target.x - shooter.x

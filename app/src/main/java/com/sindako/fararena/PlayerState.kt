@@ -15,8 +15,15 @@ class PlayerState {
     var fired: Boolean = false
     var skinId: Int = 0
     var weaponIndex: Int = 0
+    var activeSlot: Int = 0
     var armModel: Int = 0 // 0 = CLASSIC, 1 = SLIM
     var posture: Int = POSTURE_STAND // 0 = STAND, 1 = CROUCH, 2 = SLIDE
+    var team: Int = GameMode.TEAM_NONE
+    var kills: Int = 0
+    var deaths: Int = 0
+    var shieldActive: Boolean = false
+    var spawnShieldRemainingMs: Int = 0
+    var spawnShieldUntilMs: Long = 0L
     var customSkinHash: String = ""
     var localSkinSlot: Int = -1 // -1 => usar fallback de skin base predefinida
 
@@ -36,8 +43,15 @@ class PlayerState {
         fired = false
         skinId = 0
         weaponIndex = 0
+        activeSlot = 0
         armModel = 0
         posture = POSTURE_STAND
+        team = GameMode.TEAM_NONE
+        kills = 0
+        deaths = 0
+        shieldActive = false
+        spawnShieldRemainingMs = 0
+        spawnShieldUntilMs = 0L
         customSkinHash = ""
         localSkinSlot = -1
         lastSeenMs = 0L
@@ -57,7 +71,8 @@ class PlayerState {
         fired: Boolean,
         skinId: Int = 0,
         armModel: Int = 0,
-        posture: Int = POSTURE_STAND
+        posture: Int = POSTURE_STAND,
+        shieldActive: Boolean = this.shieldActive
     ) {
         this.id = id
         this.active = active
@@ -71,6 +86,7 @@ class PlayerState {
         this.skinId = skinId
         this.armModel = armModel
         this.posture = posture
+        this.shieldActive = shieldActive
     }
 
     fun copyFrom(other: PlayerState) {
@@ -85,8 +101,15 @@ class PlayerState {
         fired = other.fired
         skinId = other.skinId
         weaponIndex = other.weaponIndex
+        activeSlot = other.activeSlot
         armModel = other.armModel
         posture = other.posture
+        team = other.team
+        kills = other.kills
+        deaths = other.deaths
+        shieldActive = other.shieldActive
+        spawnShieldRemainingMs = other.spawnShieldRemainingMs
+        spawnShieldUntilMs = other.spawnShieldUntilMs
         customSkinHash = other.customSkinHash
         localSkinSlot = other.localSkinSlot
         lastSeenMs = other.lastSeenMs

@@ -87,4 +87,50 @@
             android:textSize="13sp" />
     </LinearLayout>
 
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:background="#121318"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="14dp"
+        android:paddingTop="6dp"
+        android:paddingRight="14dp"
+        android:paddingBottom="6dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginRight="12dp"
+            android:text="@string/label_offline_mode"
+            android:textColor="#8A96B2"
+            android:textSize="12sp" />
+
+        <RadioGroup
+            android:id="@+id/rg_offline_mode"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/rb_offline_ffa"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginRight="14dp"
+                android:checked="true"
+                android:text="FFA"
+                android:textColor="#F2F4F8"
+                android:textSize="12sp" />
+
+            <RadioButton
+                android:id="@+id/rb_offline_tdm"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="TDM (ALPHA vs BRAVO)"
+                android:textColor="#F2F4F8"
+                android:textSize="12sp" />
+        </RadioGroup>
+    </LinearLayout>
+
 </LinearLayout>

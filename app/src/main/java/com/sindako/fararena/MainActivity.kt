@@ -2,7 +2,6 @@ package com.sindako.fararena
 
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -11,7 +10,6 @@ import android.view.Window
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.TextView
 import android.widget.Toast
 import com.sindako.fararena.network.LanProtocol
 
@@ -22,13 +20,11 @@ class MainActivity : Activity() {
     private var hudOverlayView: HudOverlayView? = null
     private var gameRendererRef: GameRenderer? = null
     private var pauseMenuController: PauseMenuController? = null
-    private var hpTextView: TextView? = null
-    private var ammoTextView: TextView? = null
-    private var timerTextView: TextView? = null
-    private var netStatusTextView: TextView? = null
-    private var netDebugTextView: TextView? = null
+    private var matchHudController: MatchHudController? = null
+    private var roundEndController: RoundEndController? = null
     private var showNetDebug: Boolean = false
     private var inGameView: Boolean = false
+    private var isExiting: Boolean = false
     private var currentWeaponId: Int = 0
     private val slotDisplayNames: Array<String> = arrayOf("", "", "")
     private var deniedShown: Boolean = false
@@ -72,6 +68,13 @@ class MainActivity : Activity() {
             intent.getIntExtra("roundMinutes", GamePrefs.DEFAULT_ROUND_MINUTES)
         }
         val passwordHash = intent.getStringExtra(GamePrefs.EXTRA_PASSWORD_HASH) ?: ""
+        val selectedMode = if (intent.hasExtra(GamePrefs.EXTRA_GAME_MODE)) {
+            GameMode.fromCode(intent.getIntExtra(GamePrefs.EXTRA_GAME_MODE, GameMode.FFA_SKIRMISH.wireCode))
+        } else {
+            GameMode.fromWireName(intent.getStringExtra("gameMode"))
+        }
+        val selectedKillLimit = intent.getIntExtra(GamePrefs.EXTRA_KILL_LIMIT, selectedMode.defaultKillLimit)
+            .coerceIn(5, 100)
 
         val weapons = LoadoutPrefs.WeaponsSnapshot.fromIntent(intent, this)
         val skin = SkinPrefs.SkinSnapshot.fromIntent(intent, this)
@@ -118,6 +121,7 @@ class MainActivity : Activity() {
         showNetDebug = SettingsPrefs.isNetStatsOverlayEnabled(this)
         currentWeaponId = weaponId
         deniedShown = false
+        isExiting = false
 
         networkManager.setInterpDelayMs(interpDelayMs)
         networkManager.setLocalProfile(weapons, skin)
@@ -128,19 +132,24 @@ class MainActivity : Activity() {
                 passwordHashHex = passwordHash,
                 skinId = skinId,
                 weaponDamage = weaponDamage,
-                port = hostPort
+                port = hostPort,
+                mode = selectedMode,
+                customKillLimit = selectedKillLimit
             )
             NetworkManager.Role.CLIENT -> networkManager.startClient(
                 manualHostIp = hostIp,
                 hostPort = hostPort,
                 passwordHashHex = passwordHash,
                 skinId = skinId,
-                weaponDamage = weaponDamage
+                weaponDamage = weaponDamage,
+                mode = selectedMode
             )
             NetworkManager.Role.OFFLINE -> networkManager.startOffline(
                 skinId = skinId,
                 weaponDamage = weaponDamage,
-                roundMins = roundMinutes
+                roundMins = roundMinutes,
+                mode = selectedMode,
+                customKillLimit = selectedKillLimit
             )
         }
 
@@ -192,22 +201,46 @@ class MainActivity : Activity() {
             )
         )
 
-        hpTextView = findViewById(R.id.tv_hud_hp)
-        ammoTextView = findViewById(R.id.tv_hud_ammo)
-        timerTextView = findViewById(R.id.tv_hud_timer)
-        netStatusTextView = findViewById(R.id.tv_hud_status)
-        netStatusTextView?.text = networkManager.statusText
+        val rootView = findViewById<View>(android.R.id.content)
+        matchHudController = MatchHudController(
+            activity = this,
+            rootView = rootView,
+            networkManager = networkManager,
+            slotDisplayNames = slotDisplayNames,
+            onScoreboardVisibilityChanged = { visible ->
+                if (visible) {
+                    hudOverlayView?.onHostPause()
+                } else {
+                    if (pauseMenuController?.isVisible != true && roundEndController?.isVisible != true) {
+                        hudOverlayView?.onHostResume()
+                    }
+                    applyImmersiveFullscreen()
+                }
+            }
+        ).apply {
+            setShowNetDebug(showNetDebug)
+        }
 
-        val debugBadge = findViewById<TextView>(R.id.tv_hud_net_debug)
-        debugBadge.visibility = if (showNetDebug) View.VISIBLE else View.GONE
-        netDebugTextView = debugBadge
+        val endOverlay = findViewById<View>(R.id.match_end_overlay)
+        roundEndController = RoundEndController(
+            overlayView = endOverlay,
+            networkManager = networkManager,
+            onReturnToRoom = {
+                exitMatch(toMenu = false)
+            },
+            onExitToMenu = {
+                exitMatch(toMenu = true)
+            }
+        )
 
         val pauseOverlay = findViewById<View>(R.id.pause_menu_overlay)
         pauseMenuController = PauseMenuController(
             activity = this,
             overlayView = pauseOverlay,
             onResume = {
-                hudOverlayView?.onHostResume()
+                if (roundEndController?.isVisible != true && matchHudController?.isScoreboardVisible() != true) {
+                    hudOverlayView?.onHostResume()
+                }
                 applyImmersiveFullscreen()
             },
             onOpenSettings = {
@@ -217,12 +250,14 @@ class MainActivity : Activity() {
                 startActivity(Intent(this@MainActivity, HudEditorActivity::class.java))
             },
             onConfirmExit = {
-                exitMatchToMenu()
+                exitMatch(toMenu = true)
             }
         )
 
         findViewById<Button>(R.id.btn_game_pause).setOnClickListener {
-            openPauseMenu()
+            if (roundEndController?.isVisible != true) {
+                openPauseMenu()
+            }
         }
 
         val camToggleBtn = findViewById<Button>(R.id.btn_game_cam)
@@ -237,6 +272,7 @@ class MainActivity : Activity() {
     }
 
     private fun openPauseMenu() {
+        matchHudController?.hideScoreboard()
         pauseMenuController?.show()
         hudOverlayView?.onHostPause()
     }
@@ -249,7 +285,7 @@ class MainActivity : Activity() {
         hudOverlayView?.reloadConfig(this)
         networkManager.setInterpDelayMs(SettingsPrefs.getInterpDelayMs(this).toLong())
         showNetDebug = SettingsPrefs.isNetStatsOverlayEnabled(this)
-        netDebugTextView?.visibility = if (showNetDebug) View.VISIBLE else View.GONE
+        matchHudController?.setShowNetDebug(showNetDebug)
         gameRendererRef?.applyLiveSettings(
             quality = SettingsPrefs.getQuality(this),
             targetFps = SettingsPrefs.getTargetFps(this),
@@ -265,84 +301,40 @@ class MainActivity : Activity() {
             deniedShown = true
             gameRendererRef?.stopNetworkSnapshots()
             Toast.makeText(this, endedMsg, Toast.LENGTH_LONG).show()
-            exitMatchToMenu(LanProtocol.REASON_TIMEOUT)
+            exitMatch(toMenu = false, reason = LanProtocol.REASON_TIMEOUT)
             return
         }
 
-        val hpView = hpTextView ?: return
-        val ammoView = ammoTextView
-        val timerView = timerTextView ?: return
-        val statusView = netStatusTextView ?: return
-
-        val r = gameRendererRef
-        if (ammoView != null && r != null) {
-            val slotTag = WeaponSlot.fromIndex(r.hudActiveSlot).shortTag
-            if (r.hudIsMelee) {
-                ammoView.text = "$slotTag · MELEE"
-                ammoView.setTextColor(Color.rgb(168, 178, 255))
-            } else if (r.hudIsReloading) {
-                ammoView.text = "RECARGANDO..."
-                ammoView.setTextColor(Color.rgb(168, 212, 255))
-            } else {
-                ammoView.text = "$slotTag · ${r.hudAmmoCurrent}/${r.hudAmmoMax}"
-                ammoView.setTextColor(
-                    if (r.hudAmmoCurrent <= 4) Color.rgb(245, 152, 86) else Color.rgb(228, 236, 255)
-                )
-            }
-        }
-
-        val hp = networkManager.localHp
-        if (hp <= 0) {
-            hpView.text = "HP: 0 (Respawn...)"
-            hpView.setTextColor(Color.rgb(245, 108, 102))
-        } else {
-            hpView.text = "HP: $hp"
-            hpView.setTextColor(
-                if (hp <= 25) Color.rgb(245, 152, 86) else Color.rgb(122, 232, 148)
-            )
-        }
-
-        val totalSec = networkManager.remainingRoundSeconds.coerceAtLeast(0)
-        val mins = totalSec / 60
-        val secs = totalSec % 60
-        val secStr = if (secs < 10) "0$secs" else "$secs"
-        val minStr = if (mins < 10) "0$mins" else "$mins"
-        timerView.text = "$minStr:$secStr"
-
-        val roleLabel = when (networkManager.role) {
-            NetworkManager.Role.HOST -> "HOST"
-            NetworkManager.Role.CLIENT -> "CLIENT"
-            NetworkManager.Role.OFFLINE -> "OFFLINE"
-        }
-        val activeSlotIdx = (r?.hudActiveSlot ?: 0).coerceIn(0, 2)
-        val weaponName = slotDisplayNames[activeSlotIdx].ifEmpty { WeaponCatalog.defaultForSlot(WeaponSlot.fromIndex(activeSlotIdx)).displayName }
-        val playersText = "${networkManager.connectedCount}/${PlayerState.MAX_PLAYERS}"
-        statusView.text = "$roleLabel · ${networkManager.statusText} · $weaponName · $playersText"
-
-        val dbgView = netDebugTextView
-        if (dbgView != null && showNetDebug) {
-            val jitterInt = networkManager.jitterMs.toInt()
-            val jitterDec = ((networkManager.jitterMs - jitterInt) * 10f).toInt().coerceIn(0, 9)
-            dbgView.text =
-                "RTT: ${networkManager.rttMs} ms · Jitter: $jitterInt.$jitterDec ms · " +
-                "Drop: ${networkManager.droppedPackets} · OoO: ${networkManager.outOfOrderPackets} · " +
-                "Interp: ${networkManager.getInterpDelayMs()} ms"
+        matchHudController?.update(gameRendererRef)
+        if (roundEndController?.checkAndRender() == true) {
+            matchHudController?.hideScoreboard()
+            pauseMenuController?.hide()
+            hudOverlayView?.onHostPause()
         }
     }
 
-    private fun exitMatchToMenu(
+    private fun exitMatch(
+        toMenu: Boolean,
         reason: Int = if (networkManager.role == NetworkManager.Role.HOST) {
             LanProtocol.REASON_HOST_LEFT
         } else {
             LanProtocol.REASON_VOLUNTARY
         }
     ) {
+        if (isExiting) return
+        isExiting = true
         stopHudUpdates()
         inGameView = false
         gameRendererRef?.stopNetworkSnapshots()
         hudOverlayView?.onHostPause()
         gameSurfaceView?.onPause()
         networkManager.closeSession(reason)
+        if (toMenu) {
+            val menuIntent = Intent(this, MenuActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            startActivity(menuIntent)
+        }
         finish()
     }
 
@@ -381,7 +373,10 @@ class MainActivity : Activity() {
         applyLiveSettingsFromPrefs()
         gameSurfaceView?.onResume()
         if (inGameView) {
-            if (pauseMenuController?.isVisible != true) {
+            if (pauseMenuController?.isVisible != true &&
+                matchHudController?.isScoreboardVisible() != true &&
+                roundEndController?.isVisible != true
+            ) {
                 hudOverlayView?.onHostResume()
             }
             startHudUpdates()
@@ -411,6 +406,14 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
+        if (roundEndController?.isVisible == true) {
+            exitMatch(toMenu = false)
+            return
+        }
+        if (matchHudController?.isScoreboardVisible() == true) {
+            matchHudController?.hideScoreboard()
+            return
+        }
         val controller = pauseMenuController
         if (inGameView && controller != null) {
             if (!controller.isVisible) {
@@ -419,7 +422,7 @@ class MainActivity : Activity() {
                 controller.showExitMatchConfirmation()
             }
         } else {
-            exitMatchToMenu()
+            exitMatch(toMenu = false)
         }
     }
 

@@ -437,7 +437,8 @@ class UdpLanManager {
         fired: Boolean,
         skinId: Int,
         armModel: Int,
-        posture: Int = PlayerState.POSTURE_STAND
+        posture: Int = PlayerState.POSTURE_STAND,
+        shieldActive: Boolean = false
     ) {
         if (sessionClosed.get() || id !in 0 until PlayerState.MAX_PLAYERS) return
         synchronized(lock) {
@@ -459,8 +460,16 @@ class UdpLanManager {
                 fired = fired,
                 skinId = skinId,
                 armModel = armModel,
-                posture = posture
+                posture = posture,
+                shieldActive = shieldActive
             )
+        }
+    }
+
+    fun updateRemoteShield(id: Int, shieldActive: Boolean) {
+        if (sessionClosed.get() || id !in 0 until PlayerState.MAX_PLAYERS) return
+        synchronized(lock) {
+            remoteBuffers[id].setLatestShield(shieldActive)
         }
     }
 

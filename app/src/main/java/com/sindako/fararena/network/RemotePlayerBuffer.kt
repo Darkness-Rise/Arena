@@ -25,6 +25,7 @@ class RemotePlayerBuffer {
     private val armModels: IntArray = IntArray(CAPACITY)
     private val postures: IntArray = IntArray(CAPACITY)
     private val firedFlags: BooleanArray = BooleanArray(CAPACITY)
+    private val shieldFlags: BooleanArray = BooleanArray(CAPACITY)
 
     private var head: Int = 0
     private var count: Int = 0
@@ -65,7 +66,8 @@ class RemotePlayerBuffer {
         fired: Boolean,
         skinId: Int,
         armModel: Int,
-        posture: Int = PlayerState.POSTURE_STAND
+        posture: Int = PlayerState.POSTURE_STAND,
+        shieldActive: Boolean = false
     ): Boolean {
         if (hasLastSeq && !isNewerSeq(seq, lastSeq)) {
             droppedCount++
@@ -90,12 +92,19 @@ class RemotePlayerBuffer {
         skinIds[slot] = skinId
         armModels[slot] = armModel
         postures[slot] = posture
+        shieldFlags[slot] = shieldActive
 
         head = (slot + 1) and INDEX_MASK
         if (count < CAPACITY) {
             count++
         }
         return true
+    }
+
+    fun setLatestShield(shieldActive: Boolean) {
+        if (count <= 0) return
+        val newestIdx = (head - 1 + CAPACITY) and INDEX_MASK
+        shieldFlags[newestIdx] = shieldActive
     }
 
     fun markInactive() {
@@ -176,7 +185,8 @@ class RemotePlayerBuffer {
             fired = firedFlags[idxB],
             skinId = skinIds[idxB],
             armModel = armModels[idxB],
-            posture = postures[idxB]
+            posture = postures[idxB],
+            shieldActive = shieldFlags[idxB]
         )
         return true
     }
@@ -194,7 +204,8 @@ class RemotePlayerBuffer {
             fired = firedFlags[idx],
             skinId = skinIds[idx],
             armModel = armModels[idx],
-            posture = postures[idx]
+            posture = postures[idx],
+            shieldActive = shieldFlags[idx]
         )
     }
 

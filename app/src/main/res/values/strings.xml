@@ -59,4 +59,15 @@
     <string name="badge_initial">INICIAL</string>
     <string name="label_initial_slot">CASILLA INICIAL AL ENTRAR</string>
     <string name="note_loadout_lan_sync">Sincronizado con el botón CAMBIAR ARMA del HUD y el perfil LAN al crear o unirte a una partida.</string>
+
+    <string name="label_game_mode">Modo de partida</string>
+    <string name="mode_ffa_title">Escaramuza FFA</string>
+    <string name="mode_tdm_title">Duelo por Equipos (ALPHA vs BRAVO)</string>
+    <string name="label_kill_limit">Límite de bajas</string>
+    <string name="label_offline_mode">Modo práctica offline:</string>
+    <string name="btn_return_menu">Salir al menú</string>
+    <string name="btn_return_room">Volver a sala</string>
+    <string name="btn_scoreboard">TABLA</string>
+    <string name="btn_close_scoreboard">Cerrar</string>
+    <string name="title_scoreboard">MARCADOR EN VIVO</string>
 </resources>

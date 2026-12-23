@@ -37,6 +37,9 @@ object LanProtocol {
     const val MSG_HIT_CONFIRM: Int = 14
     const val MSG_PLAYER_LEFT: Int = 15
     const val MSG_ROOM_CLOSED: Int = 16
+    const val MSG_SCOREBOARD_SNAP: Int = 17
+    const val MSG_KILL_EVENT: Int = 18
+    const val MSG_ROUND_END: Int = 19
 
     // Códigos de motivo para eventos de cierre de sesión LAN
     const val REASON_VOLUNTARY: Int = 0
@@ -48,12 +51,22 @@ object LanProtocol {
     const val CLIENT_STATE_SEQ_POSTURE_BYTES: Int = 38
     const val WORLD_STATE_HEADER_SEQ_BYTES: Int = 16
     const val NET_PONG_BYTES: Int = 9
-    // type(1) + attackerId(1) + targetId(1) + zone(1) + baseDamage(1) + seq(4) + flags(1) = 10 bytes
+    // type(1) + attackerId(1) + targetId(1) + zone(1) + baseDamage(1) + seq(4) + weaponIndex(1) = 10 bytes
     const val HIT_REPORT_BYTES: Int = 10
     // type(1) + targetId(1) + zone(1) + appliedDamage(1) + killed(1) + reserved(1) = 6 bytes
     const val HIT_CONFIRM_BYTES: Int = 6
     // type(1) + playerId(1) + seq(4) + reason(1) = 7 bytes
     const val SESSION_EVENT_BYTES: Int = 7
+    // type(1) + seq(4) + mode(1) + phase(1) + killLimit(1) + alpha(2) + bravo(2) + remSec(2) + count(1) = 15 bytes
+    const val SCOREBOARD_HEADER_BYTES: Int = 15
+    // playerId(1) + team(1) + kills(1) + deaths(1) + flags(1) + weaponIndex(1) = 6 bytes
+    const val SCOREBOARD_ENTRY_BYTES: Int = 6
+    const val MAX_SCOREBOARD_PLAYERS: Int = 8
+    const val SCOREBOARD_MAX_BYTES: Int = SCOREBOARD_HEADER_BYTES + MAX_SCOREBOARD_PLAYERS * SCOREBOARD_ENTRY_BYTES
+    // type(1) + seq(4) + killerId(1) + victimId(1) + weaponId(1) + isHeadshot(1) + reserved(1) = 10 bytes
+    const val KILL_EVENT_BYTES: Int = 10
+    // type(1) + seq(4) + mode(1) + endReason(1) + winnerTeam(1) + winnerPlayerId(1) + alpha(2) + bravo(2) = 13 bytes
+    const val ROUND_END_BYTES: Int = 13
 
     const val DENY_WRONG_PASSWORD: Int = 1
     const val DENY_ROOM_FULL: Int = 2
@@ -66,6 +79,7 @@ object LanProtocol {
         var maxPlayers: Int = 8
         var roundMinutes: Int = 5
         var hasPassword: Boolean = false
+        var gameModeCode: Int = 0
         val nameBytes: ByteArray = ByteArray(MAX_ROOM_NAME_BYTES)
         var nameLength: Int = 0
     }
@@ -83,6 +97,7 @@ object LanProtocol {
         val meleeOrPistolIdBytes: ByteArray = ByteArray(MAX_PROFILE_ID_BYTES)
         var meleeOrPistolIdLength: Int = 0
         var activeSlot: Int = 0
+        var requestedModeCode: Int = 0
         val skinIdBytes: ByteArray = ByteArray(MAX_PROFILE_ID_BYTES)
         var skinIdLength: Int = 0
         val customSkinHashBytes: ByteArray = ByteArray(MAX_SKIN_HASH_BYTES)
@@ -100,6 +115,60 @@ object LanProtocol {
         var playerId: Int = 0
         var seq: Int = 0
         var reason: Int = REASON_VOLUNTARY
+    }
+
+    class ScoreboardEntry {
+        var active: Boolean = false
+        var playerId: Int = -1
+        var team: Int = 0
+        var kills: Int = 0
+        var deaths: Int = 0
+        var alive: Boolean = false
+        var shieldActive: Boolean = false
+        var activeSlot: Int = 0
+        var weaponIndex: Int = 0
+
+        fun reset() {
+            active = false
+            playerId = -1
+            team = 0
+            kills = 0
+            deaths = 0
+            alive = false
+            shieldActive = false
+            activeSlot = 0
+            weaponIndex = 0
+        }
+    }
+
+    class ScoreboardSnapMessage {
+        var seq: Int = 0
+        var gameModeCode: Int = 0
+        var phase: Int = 0
+        var killLimit: Int = 20
+        var alphaScore: Int = 0
+        var bravoScore: Int = 0
+        var remainingSeconds: Int = 0
+        var entryCount: Int = 0
+        val entries: Array<ScoreboardEntry> = Array(MAX_SCOREBOARD_PLAYERS) { ScoreboardEntry() }
+    }
+
+    class KillEventMessage {
+        var seq: Int = 0
+        var killerId: Int = -1
+        var victimId: Int = -1
+        var weaponId: Int = 0
+        var isHeadshot: Boolean = false
+    }
+
+    class RoundEndMessage {
+        var seq: Int = 0
+        var gameModeCode: Int = 0
+        var endReason: Int = 0
+        var winnerTeam: Int = 0
+        var winnerPlayerId: Int = -1
+        var alphaScore: Int = 0
+        var bravoScore: Int = 0
     }
 
     fun hasMagic(buf: ByteBuffer, len: Int): Boolean {
@@ -128,7 +197,8 @@ object LanProtocol {
         playerCount: Int,
         maxPlayers: Int,
         roundMinutes: Int,
-        hasPassword: Boolean
+        hasPassword: Boolean,
+        gameModeCode: Int = 0
     ): Int {
         val safeLen = roomNameLength.coerceIn(0, MAX_ROOM_NAME_BYTES)
         writeHeader(out, MSG_ANNOUNCE)
@@ -141,6 +211,7 @@ object LanProtocol {
         if (safeLen > 0) {
             out.put(roomNameBytes, 0, safeLen)
         }
+        out.put(gameModeCode.coerceIn(0, 1).toByte())
         return out.position()
     }
 
@@ -161,6 +232,7 @@ object LanProtocol {
         if (nameLen > 0) {
             buf.get(dst.nameBytes, 0, nameLen)
         }
+        dst.gameModeCode = if (buf.remaining() >= 1) (buf.get().toInt() and 0xFF) else 0
         return true
     }
 
@@ -180,7 +252,8 @@ object LanProtocol {
         secondaryWeaponIdLength: Int = 0,
         meleeOrPistolIdBytes: ByteArray = EMPTY_BYTES,
         meleeOrPistolIdLength: Int = 0,
-        activeSlot: Int = 0
+        activeSlot: Int = 0,
+        requestedModeCode: Int = 0
     ): Int {
         writeHeader(out, MSG_JOIN_REQ)
         out.put(skinId.coerceIn(0, 255).toByte())
@@ -199,6 +272,7 @@ object LanProtocol {
         writeBoundedBytes(out, secondaryWeaponIdBytes, secondaryWeaponIdLength, MAX_PROFILE_ID_BYTES)
         writeBoundedBytes(out, meleeOrPistolIdBytes, meleeOrPistolIdLength, MAX_PROFILE_ID_BYTES)
         out.put(activeSlot.coerceIn(0, 2).toByte())
+        out.put(requestedModeCode.coerceIn(0, 1).toByte())
         return out.position()
     }
 
@@ -223,6 +297,7 @@ object LanProtocol {
         dst.secondaryWeaponIdLength = 0
         dst.meleeOrPistolIdLength = 0
         dst.activeSlot = 0
+        dst.requestedModeCode = 0
         dst.skinIdLength = 0
         dst.customSkinHashLength = 0
         if (buf.remaining() >= 4) {
@@ -240,6 +315,9 @@ object LanProtocol {
                 if (dst.meleeOrPistolIdLength < 0) return false
                 if (buf.remaining() < 1) return false
                 dst.activeSlot = (buf.get().toInt() and 0xFF).coerceIn(0, 2)
+                if (buf.remaining() >= 1) {
+                    dst.requestedModeCode = buf.get().toInt() and 0xFF
+                }
             }
         }
         return true
@@ -302,10 +380,20 @@ object LanProtocol {
         return out.position()
     }
 
-    fun writeJoinOk(out: ByteBuffer, assignedPlayerId: Int, roundMinutes: Int): Int {
+    fun writeJoinOk(
+        out: ByteBuffer,
+        assignedPlayerId: Int,
+        roundMinutes: Int,
+        gameModeCode: Int = 0,
+        team: Int = 0,
+        killLimit: Int = 20
+    ): Int {
         writeHeader(out, MSG_JOIN_OK)
         out.put(assignedPlayerId.coerceIn(0, 255).toByte())
         out.put(roundMinutes.coerceIn(1, 60).toByte())
+        out.put(gameModeCode.coerceIn(0, 1).toByte())
+        out.put(team.coerceIn(0, 2).toByte())
+        out.put(killLimit.coerceIn(5, 100).toByte())
         return out.position()
     }
 
@@ -327,7 +415,8 @@ object LanProtocol {
         maxPlayers: Int,
         roundMinutes: Int,
         roomNameBytes: ByteArray,
-        roomNameLength: Int
+        roomNameLength: Int,
+        gameModeCode: Int = 0
     ): Int {
         val safeLen = roomNameLength.coerceIn(0, MAX_ROOM_NAME_BYTES)
         writeHeader(out, MSG_ROOM_INFO_RESP)
@@ -339,6 +428,7 @@ object LanProtocol {
         if (safeLen > 0) {
             out.put(roomNameBytes, 0, safeLen)
         }
+        out.put(gameModeCode.coerceIn(0, 1).toByte())
         return out.position()
     }
 
@@ -356,7 +446,8 @@ object LanProtocol {
         targetId: Int,
         zoneCode: Int,
         baseDamage: Int,
-        seq: Int
+        seq: Int,
+        weaponIndex: Int = 0
     ): Int {
         out.clear()
         out.order(ByteOrder.BIG_ENDIAN)
@@ -366,7 +457,7 @@ object LanProtocol {
         out.put(zoneCode.coerceIn(0, 6).toByte())
         out.put(baseDamage.coerceIn(0, 100).toByte())
         out.putInt(seq)
-        out.put(0.toByte())
+        out.put(weaponIndex.coerceIn(0, 255).toByte())
         return out.position()
     }
 
@@ -432,6 +523,163 @@ object LanProtocol {
             dst.seq = 0
             dst.reason = if (type == MSG_ROOM_CLOSED) REASON_HOST_LEFT else REASON_VOLUNTARY
         }
+        return true
+    }
+
+    fun writeScoreboardHeader(
+        out: ByteBuffer,
+        seq: Int,
+        gameModeCode: Int,
+        phase: Int,
+        killLimit: Int,
+        alphaScore: Int,
+        bravoScore: Int,
+        remainingSeconds: Int,
+        entryCount: Int
+    ) {
+        out.clear()
+        out.order(ByteOrder.BIG_ENDIAN)
+        out.put(MSG_SCOREBOARD_SNAP.toByte())
+        out.putInt(seq)
+        out.put(gameModeCode.coerceIn(0, 1).toByte())
+        out.put(phase.coerceIn(0, 1).toByte())
+        out.put(killLimit.coerceIn(5, 100).toByte())
+        out.putShort(alphaScore.coerceIn(0, 32000).toShort())
+        out.putShort(bravoScore.coerceIn(0, 32000).toShort())
+        out.putShort(remainingSeconds.coerceIn(0, 32000).toShort())
+        out.put(entryCount.coerceIn(0, MAX_SCOREBOARD_PLAYERS).toByte())
+    }
+
+    fun writeScoreboardEntry(
+        out: ByteBuffer,
+        playerId: Int,
+        team: Int,
+        kills: Int,
+        deaths: Int,
+        alive: Boolean,
+        shieldActive: Boolean,
+        activeSlot: Int,
+        weaponIndex: Int
+    ) {
+        val flags = (if (alive) 0x01 else 0) or
+            (if (shieldActive) 0x02 else 0) or
+            ((activeSlot and 0x03) shl 2)
+        out.put(playerId.coerceIn(0, 255).toByte())
+        out.put(team.coerceIn(0, 2).toByte())
+        out.put(kills.coerceIn(0, 255).toByte())
+        out.put(deaths.coerceIn(0, 255).toByte())
+        out.put(flags.toByte())
+        out.put(weaponIndex.coerceIn(0, 255).toByte())
+    }
+
+    fun readScoreboardSnap(buf: ByteBuffer, len: Int, dst: ScoreboardSnapMessage): Boolean {
+        if (len < SCOREBOARD_HEADER_BYTES) return false
+        buf.position(0)
+        buf.limit(len)
+        if ((buf.get().toInt() and 0xFF) != MSG_SCOREBOARD_SNAP) return false
+
+        dst.seq = buf.int
+        dst.gameModeCode = buf.get().toInt() and 0xFF
+        dst.phase = buf.get().toInt() and 0xFF
+        dst.killLimit = (buf.get().toInt() and 0xFF).coerceIn(5, 100)
+        dst.alphaScore = buf.short.toInt() and 0xFFFF
+        dst.bravoScore = buf.short.toInt() and 0xFFFF
+        dst.remainingSeconds = buf.short.toInt() and 0xFFFF
+        val count = (buf.get().toInt() and 0xFF).coerceIn(0, MAX_SCOREBOARD_PLAYERS)
+        if (len < SCOREBOARD_HEADER_BYTES + count * SCOREBOARD_ENTRY_BYTES) return false
+        dst.entryCount = count
+
+        for (i in 0 until MAX_SCOREBOARD_PLAYERS) {
+            if (i < count) {
+                val e = dst.entries[i]
+                e.active = true
+                e.playerId = buf.get().toInt() and 0xFF
+                e.team = buf.get().toInt() and 0xFF
+                e.kills = buf.get().toInt() and 0xFF
+                e.deaths = buf.get().toInt() and 0xFF
+                val flags = buf.get().toInt() and 0xFF
+                e.alive = (flags and 0x01) != 0
+                e.shieldActive = (flags and 0x02) != 0
+                e.activeSlot = (flags ushr 2) and 0x03
+                e.weaponIndex = buf.get().toInt() and 0xFF
+            } else {
+                dst.entries[i].reset()
+            }
+        }
+        return true
+    }
+
+    fun writeKillEvent(
+        out: ByteBuffer,
+        seq: Int,
+        killerId: Int,
+        victimId: Int,
+        weaponId: Int,
+        isHeadshot: Boolean
+    ): Int {
+        out.clear()
+        out.order(ByteOrder.BIG_ENDIAN)
+        out.put(MSG_KILL_EVENT.toByte())
+        out.putInt(seq)
+        out.put((if (killerId >= 0) killerId else 0xFF).toByte())
+        out.put((if (victimId >= 0) victimId else 0xFF).toByte())
+        out.put(weaponId.coerceIn(0, 255).toByte())
+        out.put(if (isHeadshot) 1.toByte() else 0.toByte())
+        out.put(0.toByte())
+        return out.position()
+    }
+
+    fun readKillEvent(buf: ByteBuffer, len: Int, dst: KillEventMessage): Boolean {
+        if (len < KILL_EVENT_BYTES) return false
+        buf.position(0)
+        buf.limit(len)
+        if ((buf.get().toInt() and 0xFF) != MSG_KILL_EVENT) return false
+        dst.seq = buf.int
+        val rawKiller = buf.get().toInt() and 0xFF
+        val rawVictim = buf.get().toInt() and 0xFF
+        dst.killerId = if (rawKiller == 0xFF) -1 else rawKiller
+        dst.victimId = if (rawVictim == 0xFF) -1 else rawVictim
+        dst.weaponId = buf.get().toInt() and 0xFF
+        dst.isHeadshot = (buf.get().toInt() and 0xFF) != 0
+        return true
+    }
+
+    fun writeRoundEnd(
+        out: ByteBuffer,
+        seq: Int,
+        gameModeCode: Int,
+        endReason: Int,
+        winnerTeam: Int,
+        winnerPlayerId: Int,
+        alphaScore: Int,
+        bravoScore: Int
+    ): Int {
+        out.clear()
+        out.order(ByteOrder.BIG_ENDIAN)
+        out.put(MSG_ROUND_END.toByte())
+        out.putInt(seq)
+        out.put(gameModeCode.coerceIn(0, 1).toByte())
+        out.put(endReason.coerceIn(0, 1).toByte())
+        out.put(winnerTeam.coerceIn(0, 2).toByte())
+        out.put((if (winnerPlayerId >= 0) winnerPlayerId else 0xFF).toByte())
+        out.putShort(alphaScore.coerceIn(0, 32000).toShort())
+        out.putShort(bravoScore.coerceIn(0, 32000).toShort())
+        return out.position()
+    }
+
+    fun readRoundEnd(buf: ByteBuffer, len: Int, dst: RoundEndMessage): Boolean {
+        if (len < ROUND_END_BYTES) return false
+        buf.position(0)
+        buf.limit(len)
+        if ((buf.get().toInt() and 0xFF) != MSG_ROUND_END) return false
+        dst.seq = buf.int
+        dst.gameModeCode = buf.get().toInt() and 0xFF
+        dst.endReason = buf.get().toInt() and 0xFF
+        dst.winnerTeam = buf.get().toInt() and 0xFF
+        val rawWinnerPid = buf.get().toInt() and 0xFF
+        dst.winnerPlayerId = if (rawWinnerPid == 0xFF) -1 else rawWinnerPid
+        dst.alphaScore = buf.short.toInt() and 0xFFFF
+        dst.bravoScore = buf.short.toInt() and 0xFFFF
         return true
     }
 

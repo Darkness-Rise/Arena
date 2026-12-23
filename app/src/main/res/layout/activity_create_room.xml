@@ -131,13 +131,110 @@
             android:textColorHint="#6B7280"
             android:textSize="14sp" />
 
-        <!-- Contenedor extensible para futuras opciones o modos de partida -->
+        <!-- Selector de modo de partida y límite de bajas -->
         <LinearLayout
             android:id="@+id/layout_future_options"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:orientation="vertical" />
+            android:layout_marginTop="12dp"
+            android:background="#121318"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/label_game_mode"
+                android:textColor="#9CA8C2"
+                android:textSize="12sp" />
+
+            <RadioGroup
+                android:id="@+id/rg_game_mode"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="horizontal">
+
+                <RadioButton
+                    android:id="@+id/rb_mode_ffa"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginRight="18dp"
+                    android:checked="true"
+                    android:text="@string/mode_ffa_title"
+                    android:textColor="#F2F4F8"
+                    android:textSize="13sp" />
+
+                <RadioButton
+                    android:id="@+id/rb_mode_tdm"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/mode_tdm_title"
+                    android:textColor="#F2F4F8"
+                    android:textSize="13sp" />
+            </RadioGroup>
+
+            <TextView
+                android:id="@+id/tv_game_mode_desc"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Todos contra todos táctico · Bajas individuales"
+                android:textColor="#7D89A8"
+                android:textSize="11sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@string/label_kill_limit"
+                android:textColor="#9CA8C2"
+                android:textSize="12sp" />
+
+            <RadioGroup
+                android:id="@+id/rg_kill_limit"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="horizontal">
+
+                <RadioButton
+                    android:id="@+id/rb_limit_15"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginRight="16dp"
+                    android:text="15 bajas"
+                    android:textColor="#F2F4F8"
+                    android:textSize="13sp" />
+
+                <RadioButton
+                    android:id="@+id/rb_limit_20"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginRight="16dp"
+                    android:checked="true"
+                    android:text="20 bajas"
+                    android:textColor="#F2F4F8"
+                    android:textSize="13sp" />
+
+                <RadioButton
+                    android:id="@+id/rb_limit_30"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginRight="16dp"
+                    android:text="30 bajas"
+                    android:textColor="#F2F4F8"
+                    android:textSize="13sp" />
+
+                <RadioButton
+                    android:id="@+id/rb_limit_40"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="40 bajas"
+                    android:textColor="#F2F4F8"
+                    android:textSize="13sp" />
+            </RadioGroup>
+        </LinearLayout>
 
         <Button
             android:id="@+id/btn_start_room"

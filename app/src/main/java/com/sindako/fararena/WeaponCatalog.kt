@@ -377,4 +377,16 @@ object WeaponCatalog {
             else -> 0
         }
     }
+
+    fun indexOfId(weaponId: String?): Int {
+        if (weaponId.isNullOrEmpty()) return 0
+        for (i in ALL_WEAPONS.indices) {
+            if (ALL_WEAPONS[i].id == weaponId) return i
+        }
+        return 0
+    }
+
+    fun displayNameForIndex(index: Int): String {
+        return if (index in ALL_WEAPONS.indices) ALL_WEAPONS[index].displayName else "Arma"
+    }
 }

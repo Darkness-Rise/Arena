@@ -10,6 +10,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioGroup
+import android.widget.TextView
 
 class CreateRoomActivity : Activity() {
 
@@ -25,11 +26,36 @@ class CreateRoomActivity : Activity() {
         val roundGroup = findViewById<RadioGroup>(R.id.rg_round_time)
         val passwordInput = findViewById<EditText>(R.id.et_room_password)
         val futureOptionsContainer = findViewById<LinearLayout>(R.id.layout_future_options)
+        val modeGroup = findViewById<RadioGroup>(R.id.rg_game_mode)
+        val modeDescView = findViewById<TextView>(R.id.tv_game_mode_desc)
+        val killLimitGroup = findViewById<RadioGroup>(R.id.rg_kill_limit)
 
         roomNameInput.setText(GamePrefs.getLastRoomName(this))
+        futureOptionsContainer.visibility = View.VISIBLE
 
-        // TODO: opciones futuras de partida (modos, límite de bajas, fuego amigo, mapas)
-        futureOptionsContainer.visibility = View.GONE
+        val savedMode = GamePrefs.getLastGameMode(this)
+        if (savedMode == GameMode.TEAM_DEATHMATCH) {
+            modeGroup.check(R.id.rb_mode_tdm)
+            killLimitGroup.check(R.id.rb_limit_30)
+        } else {
+            modeGroup.check(R.id.rb_mode_ffa)
+            killLimitGroup.check(R.id.rb_limit_20)
+        }
+        modeDescView.text = savedMode.description
+
+        modeGroup.setOnCheckedChangeListener { _, checkedId ->
+            val selected = if (checkedId == R.id.rb_mode_tdm) {
+                GameMode.TEAM_DEATHMATCH
+            } else {
+                GameMode.FFA_SKIRMISH
+            }
+            modeDescView.text = selected.description
+            if (selected == GameMode.TEAM_DEATHMATCH) {
+                killLimitGroup.check(R.id.rb_limit_30)
+            } else {
+                killLimitGroup.check(R.id.rb_limit_20)
+            }
+        }
 
         findViewById<Button>(R.id.btn_create_back).setOnClickListener {
             finish()
@@ -45,6 +71,20 @@ class CreateRoomActivity : Activity() {
                 else -> 5
             }
 
+            val selectedMode = if (modeGroup.checkedRadioButtonId == R.id.rb_mode_tdm) {
+                GameMode.TEAM_DEATHMATCH
+            } else {
+                GameMode.FFA_SKIRMISH
+            }
+            GamePrefs.setLastGameMode(this, selectedMode)
+
+            val killLimit = when (killLimitGroup.checkedRadioButtonId) {
+                R.id.rb_limit_15 -> 15
+                R.id.rb_limit_30 -> 30
+                R.id.rb_limit_40 -> 40
+                else -> 20
+            }
+
             val rawPassword = passwordInput.text.toString()
             val hasPassword = rawPassword.isNotEmpty()
             val passwordHash = if (hasPassword) GamePrefs.sha256Hex(rawPassword) else ""
@@ -57,6 +97,8 @@ class CreateRoomActivity : Activity() {
                 putExtra(GamePrefs.EXTRA_HOST_PORT, NetworkManager.HOST_PORT)
                 putExtra(GamePrefs.EXTRA_ROOM_NAME, roomName)
                 putExtra(GamePrefs.EXTRA_ROUND_MINUTES, roundMinutes)
+                putExtra(GamePrefs.EXTRA_GAME_MODE, selectedMode.wireCode)
+                putExtra(GamePrefs.EXTRA_KILL_LIMIT, killLimit)
                 putExtra(GamePrefs.EXTRA_HAS_PASSWORD, hasPassword)
                 putExtra(GamePrefs.EXTRA_PASSWORD_HASH, passwordHash)
                 putExtra(GamePrefs.EXTRA_CUSTOM_SKIN_PATH, skin.resolveCustomSkinPath(this@CreateRoomActivity))

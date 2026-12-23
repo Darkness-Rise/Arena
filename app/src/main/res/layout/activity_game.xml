@@ -10,7 +10,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Barra superior de estado en partida -->
+    <!-- Barra superior de estado en partida (compacta y compatible API 19) -->
     <LinearLayout
         android:id="@+id/game_top_bar"
         android:layout_width="wrap_content"
@@ -27,9 +27,9 @@
             android:background="#C30B0B0A"
             android:minWidth="0dp"
             android:minHeight="0dp"
-            android:paddingLeft="12dp"
+            android:paddingLeft="11dp"
             android:paddingTop="6dp"
-            android:paddingRight="12dp"
+            android:paddingRight="11dp"
             android:paddingBottom="6dp"
             android:text="PAUSA"
             android:textAllCaps="false"
@@ -41,11 +41,11 @@
             android:id="@+id/tv_hud_hp"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="8dp"
+            android:layout_marginLeft="6dp"
             android:background="#AF0B0B0A"
-            android:paddingLeft="10dp"
+            android:paddingLeft="9dp"
             android:paddingTop="6dp"
-            android:paddingRight="10dp"
+            android:paddingRight="9dp"
             android:paddingBottom="6dp"
             android:text="HP: 100"
             android:textColor="#7AE894"
@@ -56,11 +56,11 @@
             android:id="@+id/tv_hud_ammo"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="8dp"
+            android:layout_marginLeft="6dp"
             android:background="#AF0B0B0A"
-            android:paddingLeft="10dp"
+            android:paddingLeft="9dp"
             android:paddingTop="6dp"
-            android:paddingRight="10dp"
+            android:paddingRight="9dp"
             android:paddingBottom="6dp"
             android:text="30/30"
             android:textColor="#E4ECFF"
@@ -70,11 +70,11 @@
             android:id="@+id/tv_hud_timer"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="8dp"
+            android:layout_marginLeft="6dp"
             android:background="#AF2D2B8C"
-            android:paddingLeft="10dp"
+            android:paddingLeft="9dp"
             android:paddingTop="6dp"
-            android:paddingRight="10dp"
+            android:paddingRight="9dp"
             android:paddingBottom="6dp"
             android:text="05:00"
             android:textColor="#F2F4F8"
@@ -82,30 +82,95 @@
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/tv_hud_team_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="6dp"
+            android:background="#BE2D2B8C"
+            android:paddingLeft="8dp"
+            android:paddingTop="6dp"
+            android:paddingRight="8dp"
+            android:paddingBottom="6dp"
+            android:text="ALPHA"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tv_hud_mode_score"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="6dp"
+            android:background="#AF121318"
+            android:paddingLeft="9dp"
+            android:paddingTop="6dp"
+            android:paddingRight="9dp"
+            android:paddingBottom="6dp"
+            android:text="FFA · 0/20"
+            android:textColor="#F2F4F8"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tv_hud_shield"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="6dp"
+            android:background="#CC2D2B8C"
+            android:paddingLeft="8dp"
+            android:paddingTop="6dp"
+            android:paddingRight="8dp"
+            android:paddingBottom="6dp"
+            android:text="ESCUDO 1.7s"
+            android:textColor="#A8E8FF"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btn_hud_scoreboard"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="6dp"
+            android:background="#BE191B28"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingLeft="9dp"
+            android:paddingTop="6dp"
+            android:paddingRight="9dp"
+            android:paddingBottom="6dp"
+            android:text="@string/btn_scoreboard"
+            android:textAllCaps="false"
+            android:textColor="#D6DFFF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
             android:id="@+id/tv_hud_status"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="8dp"
+            android:layout_marginLeft="6dp"
             android:background="#AF0B0B0A"
-            android:paddingLeft="10dp"
+            android:paddingLeft="9dp"
             android:paddingTop="6dp"
-            android:paddingRight="10dp"
+            android:paddingRight="9dp"
             android:paddingBottom="6dp"
             android:text="OFFLINE"
             android:textColor="#E1E8F0"
-            android:textSize="12sp" />
+            android:textSize="11sp" />
 
         <Button
             android:id="@+id/btn_game_cam"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="8dp"
+            android:layout_marginLeft="6dp"
             android:background="#BE2D2B8C"
             android:minWidth="0dp"
             android:minHeight="0dp"
-            android:paddingLeft="10dp"
+            android:paddingLeft="9dp"
             android:paddingTop="6dp"
-            android:paddingRight="10dp"
+            android:paddingRight="9dp"
             android:paddingBottom="6dp"
             android:text="1P"
             android:textAllCaps="false"
@@ -113,23 +178,203 @@
             android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- Overlay opcional de estadísticas de red UDP LAN -->
-    <TextView
-        android:id="@+id/tv_hud_net_debug"
+    <!-- Columna superior derecha: estadísticas de red opcionales + killfeed en vivo -->
+    <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
         android:layout_marginTop="10dp"
         android:layout_marginRight="10dp"
-        android:background="#AA0B0B0A"
-        android:paddingLeft="8dp"
-        android:paddingTop="4dp"
-        android:paddingRight="8dp"
-        android:paddingBottom="4dp"
-        android:text=""
-        android:textColor="#A8E0FF"
-        android:textSize="10sp"
-        android:visibility="gone" />
+        android:gravity="end"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/tv_hud_net_debug"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="#AA0B0B0A"
+            android:paddingLeft="8dp"
+            android:paddingTop="4dp"
+            android:paddingRight="8dp"
+            android:paddingBottom="4dp"
+            android:text=""
+            android:textColor="#A8E0FF"
+            android:textSize="10sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tv_hud_killfeed"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="#9E0B0B0A"
+            android:gravity="end"
+            android:lineSpacingExtra="2dp"
+            android:paddingLeft="8dp"
+            android:paddingTop="4dp"
+            android:paddingRight="8dp"
+            android:paddingBottom="4dp"
+            android:text=""
+            android:textColor="#E2E8F5"
+            android:textSize="10sp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- Tabla desplegable/modal de marcador en vivo (API 19, cero allocs por frame) -->
+    <FrameLayout
+        android:id="@+id/scoreboard_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#C40B0B0A"
+        android:clickable="true"
+        android:paddingLeft="24dp"
+        android:paddingTop="18dp"
+        android:paddingRight="24dp"
+        android:paddingBottom="18dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:background="#14151C"
+            android:orientation="vertical">
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="3dp"
+                android:background="#2D2B8C" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingLeft="14dp"
+                android:paddingTop="10dp"
+                android:paddingRight="14dp"
+                android:paddingBottom="8dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tv_scoreboard_header"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/title_scoreboard"
+                        android:textColor="#F2F4F8"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_scoreboard_team_summary"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="ESCARAMUZA FFA"
+                        android:textColor="#9AA7C8"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btn_scoreboard_close"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:background="#2D2B8C"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingLeft="12dp"
+                    android:paddingRight="12dp"
+                    android:text="@string/btn_close_scoreboard"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Encabezado de columnas -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="#0F1016"
+                android:orientation="horizontal"
+                android:paddingLeft="14dp"
+                android:paddingTop="6dp"
+                android:paddingRight="14dp"
+                android:paddingBottom="6dp"
+                android:weightSum="10">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="3.2"
+                    android:text="JUGADOR"
+                    android:textColor="#7D89A6"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1.4"
+                    android:gravity="center"
+                    android:text="EQ"
+                    android:textColor="#7D89A6"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1.2"
+                    android:gravity="center"
+                    android:text="BAJ"
+                    android:textColor="#7D89A6"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1.2"
+                    android:gravity="center"
+                    android:text="MUE"
+                    android:textColor="#7D89A6"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="3.0"
+                    android:gravity="end"
+                    android:text="ESTADO / ARMA"
+                    android:textColor="#7D89A6"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fadeScrollbars="false">
+
+                <LinearLayout
+                    android:id="@+id/scoreboard_rows_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingLeft="14dp"
+                    android:paddingTop="4dp"
+                    android:paddingRight="14dp"
+                    android:paddingBottom="10dp" />
+            </ScrollView>
+        </LinearLayout>
+    </FrameLayout>
 
     <!-- Menú de pausa en partida -->
     <FrameLayout
@@ -212,6 +457,151 @@
                 android:textColor="#F5827D"
                 android:textSize="14sp" />
         </LinearLayout>
+    </FrameLayout>
+
+    <!-- Resumen oscuro de fin de ronda (API 19) -->
+    <FrameLayout
+        android:id="@+id/match_end_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#CC0B0B0A"
+        android:clickable="true"
+        android:padding="14dp"
+        android:visibility="gone">
+
+        <ScrollView
+            android:layout_width="380dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:fadeScrollbars="false">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="#14151C"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="4dp"
+                    android:background="#2D2B8C" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:padding="18dp">
+
+                    <TextView
+                        android:id="@+id/tv_match_end_mode"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="ESCARAMUZA FFA"
+                        android:textColor="#8E9BE2"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_match_end_title"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:gravity="center"
+                        android:text="FIN DE RONDA"
+                        android:textColor="#F2F4F8"
+                        android:textSize="22sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_match_end_reason"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:gravity="center"
+                        android:text=""
+                        android:textColor="#9AA7C8"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/tv_match_end_score"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:background="#0B0B0A"
+                        android:gravity="center"
+                        android:paddingLeft="12dp"
+                        android:paddingTop="8dp"
+                        android:paddingRight="12dp"
+                        android:paddingBottom="8dp"
+                        android:text="Marcador final"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_match_end_details"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center"
+                        android:text="Bajas: 0 · Muertes: 0"
+                        android:textColor="#D0DAEE"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/tv_match_end_standings"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="#0F1016"
+                        android:lineSpacingExtra="2dp"
+                        android:paddingLeft="10dp"
+                        android:paddingTop="7dp"
+                        android:paddingRight="10dp"
+                        android:paddingBottom="7dp"
+                        android:text=""
+                        android:textColor="#A8B5D1"
+                        android:textSize="11sp"
+                        android:visibility="gone" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:orientation="horizontal"
+                        android:weightSum="2">
+
+                        <Button
+                            android:id="@+id/btn_match_end_lobby"
+                            android:layout_width="0dp"
+                            android:layout_height="44dp"
+                            android:layout_marginRight="6dp"
+                            android:layout_weight="1"
+                            android:background="#222430"
+                            android:text="@string/btn_return_room"
+                            android:textAllCaps="false"
+                            android:textColor="#F2F4F8"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btn_match_end_exit"
+                            android:layout_width="0dp"
+                            android:layout_height="44dp"
+                            android:layout_marginLeft="6dp"
+                            android:layout_weight="1"
+                            android:background="#2D2B8C"
+                            android:text="@string/btn_return_menu"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFF"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
     </FrameLayout>
 
 </FrameLayout>

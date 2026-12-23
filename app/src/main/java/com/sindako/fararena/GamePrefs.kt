@@ -21,6 +21,7 @@ object GamePrefs {
     private const val KEY_NET_DEBUG_OVERLAY: String = "net_debug_overlay"
     private const val KEY_INTERP_DELAY_MS: String = "interp_delay_ms"
     private const val KEY_DEBUG_HITBOXES: String = "debug_hitboxes_wireframe"
+    private const val KEY_LAST_GAME_MODE: String = "last_game_mode"
 
     // Intent extras passed from menus into MainActivity
     const val EXTRA_ROLE: String = "extra_role"
@@ -29,6 +30,8 @@ object GamePrefs {
     const val EXTRA_HOST_PORT: String = "extra_host_port"
     const val EXTRA_ROOM_NAME: String = "extra_room_name"
     const val EXTRA_ROUND_MINUTES: String = "extra_round_minutes"
+    const val EXTRA_GAME_MODE: String = "extra_game_mode"
+    const val EXTRA_KILL_LIMIT: String = "extra_kill_limit"
     const val EXTRA_HAS_PASSWORD: String = "extra_has_password"
     const val EXTRA_PASSWORD_HASH: String = "extra_password_hash"
     const val EXTRA_WEAPON_ID: String = "extra_weapon_id"
@@ -213,6 +216,15 @@ object GamePrefs {
             else -> 100
         }
         prefs(context).edit().putInt(KEY_INTERP_DELAY_MS, clean).apply()
+    }
+
+    fun getLastGameMode(context: Context): GameMode {
+        val code = prefs(context).getInt(KEY_LAST_GAME_MODE, GameMode.FFA_SKIRMISH.wireCode)
+        return GameMode.fromCode(code)
+    }
+
+    fun setLastGameMode(context: Context, mode: GameMode) {
+        prefs(context).edit().putInt(KEY_LAST_GAME_MODE, mode.wireCode).apply()
     }
 
     fun sanitizeRoomName(input: String): String {
