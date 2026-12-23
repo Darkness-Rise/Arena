@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace 'com.lanarena.fps'
+    namespace 'com.sindako.fararena'
     compileSdk 34
 
     defaultConfig {
-        applicationId "com.lanarena.fps"
+        applicationId "com.sindako.fararena"
         minSdk 19
         targetSdk 34
         versionCode 1

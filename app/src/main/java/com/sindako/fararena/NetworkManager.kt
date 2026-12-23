@@ -1,4 +1,4 @@
-package com.lanarena.fps
+package com.sindako.fararena
 
 import android.content.Context
 import android.net.wifi.WifiManager
@@ -116,7 +116,7 @@ class NetworkManager(context: Context) {
     init {
         val wifi = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         if (wifi != null) {
-            multicastLock = wifi.createMulticastLock("LanArenaFPS:LanDiscovery").apply {
+            multicastLock = wifi.createMulticastLock("FARArenaFPS:LanDiscovery").apply {
                 setReferenceCounted(false)
             }
         }

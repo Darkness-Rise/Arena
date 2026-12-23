@@ -1,4 +1,4 @@
-package com.lanarena.fps
+package com.sindako.fararena
 
 import android.content.Context
 import android.graphics.Canvas

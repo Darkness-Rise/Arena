@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FAR: Arena FPS</string>
+    <string name="emblem_desc">Emblema de FAR: Arena FPS</string>
+    <string name="splash_status">Inicializando Arena OpenGL ES 2.0...</string>
+    <string name="btn_enter">ENTRAR</string>
+    <string name="btn_host">HOST (Crear Sala)</string>
+    <string name="btn_join">JOIN (Buscar Sala)</string>
+    <string name="btn_offline">ENTRAR A LA ARENA (Offline)</string>
+</resources>

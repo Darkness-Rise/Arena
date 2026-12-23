@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="far_bg_dark">#0B0B0A</color>
+    <color name="far_accent">#2D2B8C</color>
+
+    <style name="Theme.FarArena.Splash" parent="@android:style/Theme.NoTitleBar.Fullscreen">
+        <item name="android:windowBackground">@color/far_bg_dark</item>
+    </style>
+</resources>

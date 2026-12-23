@@ -1,4 +1,4 @@
-package com.lanarena.fps
+package com.sindako.fararena
 
 class PlayerState {
     var id: Int = -1
