@@ -23,6 +23,7 @@ class RemotePlayerBuffer {
     private val hps: IntArray = IntArray(CAPACITY)
     private val skinIds: IntArray = IntArray(CAPACITY)
     private val armModels: IntArray = IntArray(CAPACITY)
+    private val postures: IntArray = IntArray(CAPACITY)
     private val firedFlags: BooleanArray = BooleanArray(CAPACITY)
 
     private var head: Int = 0
@@ -63,7 +64,8 @@ class RemotePlayerBuffer {
         hp: Int,
         fired: Boolean,
         skinId: Int,
-        armModel: Int
+        armModel: Int,
+        posture: Int = PlayerState.POSTURE_STAND
     ): Boolean {
         if (hasLastSeq && !isNewerSeq(seq, lastSeq)) {
             droppedCount++
@@ -87,6 +89,7 @@ class RemotePlayerBuffer {
         firedFlags[slot] = fired
         skinIds[slot] = skinId
         armModels[slot] = armModel
+        postures[slot] = posture
 
         head = (slot + 1) and INDEX_MASK
         if (count < CAPACITY) {
@@ -172,7 +175,8 @@ class RemotePlayerBuffer {
             hp = hps[idxB],
             fired = firedFlags[idxB],
             skinId = skinIds[idxB],
-            armModel = armModels[idxB]
+            armModel = armModels[idxB],
+            posture = postures[idxB]
         )
         return true
     }
@@ -189,7 +193,8 @@ class RemotePlayerBuffer {
             hp = hps[idx],
             fired = firedFlags[idx],
             skinId = skinIds[idx],
-            armModel = armModels[idx]
+            armModel = armModels[idx],
+            posture = postures[idx]
         )
     }
 

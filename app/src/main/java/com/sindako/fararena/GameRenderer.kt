@@ -18,7 +18,7 @@ import kotlin.math.sqrt
 
 class GameRenderer(
     private val networkManager: NetworkManager,
-    private val inputController: InputController
+    private val hudOverlay: HudOverlayView
 ) : GLSurfaceView.Renderer {
 
     // Shader sólido para escenario (suelo, paredes, sombras, arma)
@@ -93,13 +93,20 @@ class GameRenderer(
     private val lightDirY: Float
     private val lightDirZ: Float
 
+    // Controlador contextual de movimiento (STAND, CROUCH, SLIDE, sprint, ADS FOV)
+    private val movementController: MovementController = MovementController()
+
     // Estado físico y cámara local
     private var playerX: Float = 0f
     private var playerY: Float = 0f
     private var playerZ: Float = 6.5f
     private var playerVelY: Float = 0f
     private var isGrounded: Boolean = true
-    private var isCrouching: Boolean = false
+    private var localPosture: Int = PlayerState.POSTURE_STAND
+    private var isAdsActive: Boolean = false
+    private var adsBlend: Float = 0f
+    private var aspectRatio: Float = 16f / 9f
+    private var lastAppliedFov: Float = -1f
     private var cameraYaw: Float = 0f
     private var cameraPitch: Float = -0.04f
     private var lookDirX: Float = 0f
@@ -114,11 +121,37 @@ class GameRenderer(
     private var hitMarkerTimer: Float = 0f
     private var offlineTargetPhase: Float = 0f
     private var offlineFireTimer: Float = 0f
+    private var reloadTimer: Float = 0f
+    private var reloadTotalSec: Float = 1.5f
+    private var swapAnimTimer: Float = 0f
 
-    // Configuración recibida desde Intent/Ajustes
+    // Configuración de armas primaria y secundaria (cero allocations)
+    private var primaryWeaponId: Int = 0
+    private var secondaryWeaponIndex: Int = 0 // 0 = pistola, 1 = micro subfusil, 2 = ninguna
+    private var usingSecondary: Boolean = false
     private var weaponId: Int = 0
     private var weaponCooldownSec: Float = GamePrefs.WEAPON_COOLDOWNS[0]
     private var weaponDamage: Int = GamePrefs.WEAPON_DAMAGES[0]
+    private var primaryAmmo: Int = PRIMARY_MAG_SIZES[0]
+    private var secondaryAmmo: Int = SECONDARY_MAG_SIZES[0]
+
+    // Snapshot ligero leído por el HUD de MainActivity cada 150 ms
+    @Volatile
+    var hudAmmoCurrent: Int = PRIMARY_MAG_SIZES[0]
+        private set
+
+    @Volatile
+    var hudAmmoMax: Int = PRIMARY_MAG_SIZES[0]
+        private set
+
+    @Volatile
+    var hudIsReloading: Boolean = false
+        private set
+
+    @Volatile
+    var hudUsingSecondary: Boolean = false
+        private set
+
     private var localSkinId: Int = 0
     private var localCustomSkinPath: String = ""
     private var localArmModel: ArmModel = ArmModel.CLASSIC
@@ -138,12 +171,18 @@ class GameRenderer(
         customSkinPath: String = "",
         armModelCode: Int = GamePrefs.ARM_CLASSIC,
         overlayEnabled: Boolean = true,
-        linearSkinFilter: Boolean = false
+        linearSkinFilter: Boolean = false,
+        secondaryWeaponIndex: Int = 0
     ) {
         val wIdx = weaponId.coerceIn(0, GamePrefs.WEAPON_DAMAGES.size - 1)
-        this.weaponId = wIdx
-        weaponCooldownSec = GamePrefs.WEAPON_COOLDOWNS[wIdx]
-        weaponDamage = GamePrefs.WEAPON_DAMAGES[wIdx]
+        primaryWeaponId = wIdx
+        this.secondaryWeaponIndex = secondaryWeaponIndex.coerceIn(0, SECONDARY_MAG_SIZES.size - 1)
+        usingSecondary = false
+        primaryAmmo = PRIMARY_MAG_SIZES[wIdx]
+        secondaryAmmo = SECONDARY_MAG_SIZES[this.secondaryWeaponIndex]
+        reloadTimer = 0f
+        swapAnimTimer = 0f
+        applyActiveWeaponStats()
         localSkinId = skinId.coerceIn(0, GamePrefs.SKIN_NAMES.size - 1)
         localCustomSkinPath = customSkinPath
         localArmModel = ArmModel.fromCode(armModelCode)
@@ -151,6 +190,27 @@ class GameRenderer(
         useLinearSkinFilter = linearSkinFilter
         qualityLevel = quality.coerceIn(GamePrefs.QUALITY_LOW, GamePrefs.QUALITY_HIGH)
         minFrameTimeNanos = if (targetFps == 30) 33_333_333L else 0L
+    }
+
+    private fun applyActiveWeaponStats() {
+        if (usingSecondary && secondaryWeaponIndex < 2) {
+            weaponId = if (secondaryWeaponIndex == 1) 1 else 0
+            weaponCooldownSec = SECONDARY_COOLDOWNS[secondaryWeaponIndex]
+            weaponDamage = SECONDARY_DAMAGES[secondaryWeaponIndex]
+            reloadTotalSec = SECONDARY_RELOAD_SECS[secondaryWeaponIndex]
+            hudAmmoCurrent = secondaryAmmo
+            hudAmmoMax = SECONDARY_MAG_SIZES[secondaryWeaponIndex]
+        } else {
+            usingSecondary = false
+            weaponId = primaryWeaponId
+            weaponCooldownSec = GamePrefs.WEAPON_COOLDOWNS[primaryWeaponId]
+            weaponDamage = GamePrefs.WEAPON_DAMAGES[primaryWeaponId]
+            reloadTotalSec = PRIMARY_RELOAD_SECS[primaryWeaponId]
+            hudAmmoCurrent = primaryAmmo
+            hudAmmoMax = PRIMARY_MAG_SIZES[primaryWeaponId]
+        }
+        hudUsingSecondary = usingSecondary
+        hudIsReloading = reloadTimer > 0f
     }
 
     fun setThirdPersonView(enabled: Boolean) {
@@ -235,7 +295,9 @@ class GameRenderer(
         GLES20.glViewport(0, 0, safeWidth, safeHeight)
 
         val ratio = safeWidth.toFloat() / safeHeight.toFloat()
-        Matrix.perspectiveM(projectionMatrix, 0, 70f, ratio, 0.12f, 80f)
+        aspectRatio = ratio
+        lastAppliedFov = movementController.currentFovDeg
+        Matrix.perspectiveM(projectionMatrix, 0, lastAppliedFov, ratio, 0.12f, 80f)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -265,6 +327,12 @@ class GameRenderer(
             reconcileErrX = 0f
             reconcileErrY = 0f
             reconcileErrZ = 0f
+            localPosture = PlayerState.POSTURE_STAND
+            movementController.reset()
+            primaryAmmo = PRIMARY_MAG_SIZES[primaryWeaponId]
+            secondaryAmmo = SECONDARY_MAG_SIZES[secondaryWeaponIndex]
+            reloadTimer = 0f
+            applyActiveWeaponStats()
             localAnimator.reset()
         }
 
@@ -305,11 +373,54 @@ class GameRenderer(
             if (abs(reconcileErrZ) < 0.004f) reconcileErrZ = 0f
         }
 
-        // Entradas (cero allocations)
-        val wantFire = inputController.consumeInputs(inputScratch)
-        val actionFlags = inputController.consumeActionFlags()
-        val wantJump = (actionFlags and InputController.FLAG_JUMP) != 0
-        isCrouching = (actionFlags and InputController.FLAG_CROUCH) != 0
+        // Entradas multitáctiles (cero allocations)
+        val wantFire = hudOverlay.consumeInputs(inputScratch)
+        val actionFlags = hudOverlay.consumeActionFlags()
+        val wantJump = (actionFlags and HudOverlayView.FLAG_JUMP) != 0
+        val crouchHeld = (actionFlags and HudOverlayView.FLAG_CROUCH) != 0
+        val wantAds = (actionFlags and HudOverlayView.FLAG_ADS) != 0
+        val wantReload = (actionFlags and HudOverlayView.FLAG_RELOAD) != 0
+        val wantSwap = (actionFlags and HudOverlayView.FLAG_SWAP_WEAPON) != 0
+
+        isAdsActive = wantAds && networkManager.localHp > 0
+        val targetAdsBlend = if (isAdsActive) 1f else 0f
+        adsBlend += (targetAdsBlend - adsBlend) * (deltaTime * 14f).coerceIn(0f, 1f)
+
+        if (swapAnimTimer > 0f) {
+            swapAnimTimer -= deltaTime
+            if (swapAnimTimer < 0f) swapAnimTimer = 0f
+        }
+
+        // Cambio rápido entre arma principal y secundaria
+        if (wantSwap && secondaryWeaponIndex < 2 && networkManager.localHp > 0) {
+            usingSecondary = !usingSecondary
+            reloadTimer = 0f
+            fireCooldown = 0.22f
+            swapAnimTimer = 0.22f
+            applyActiveWeaponStats()
+        }
+
+        // Recarga manual
+        if (wantReload && reloadTimer <= 0f && networkManager.localHp > 0) {
+            val maxMag = if (usingSecondary) SECONDARY_MAG_SIZES[secondaryWeaponIndex] else PRIMARY_MAG_SIZES[primaryWeaponId]
+            val curMag = if (usingSecondary) secondaryAmmo else primaryAmmo
+            if (curMag < maxMag) {
+                reloadTimer = reloadTotalSec
+            }
+        }
+        if (reloadTimer > 0f) {
+            reloadTimer -= deltaTime
+            if (reloadTimer <= 0f) {
+                reloadTimer = 0f
+                if (usingSecondary) {
+                    secondaryAmmo = SECONDARY_MAG_SIZES[secondaryWeaponIndex]
+                } else {
+                    primaryAmmo = PRIMARY_MAG_SIZES[primaryWeaponId]
+                }
+            }
+        }
+        hudAmmoCurrent = if (usingSecondary) secondaryAmmo else primaryAmmo
+        hudIsReloading = reloadTimer > 0f
 
         val moveX = inputScratch[0]
         val moveY = inputScratch[1]
@@ -325,30 +436,25 @@ class GameRenderer(
         lookDirY = sin(cameraPitch.toDouble()).toFloat()
         lookDirZ = -cosYaw * cosPitch
 
-        // Movimiento horizontal + salto/gravedad
+        // Movimiento contextual (STAND / CROUCH / SLIDE / sprint / ADS)
         var localSpeed = 0f
         if (networkManager.localHp > 0) {
-            val fwdX = sinYaw
-            val fwdZ = -cosYaw
-            val rightX = cosYaw
-            val rightZ = sinYaw
+            movementController.step(
+                moveX = moveX,
+                moveY = moveY,
+                sinYaw = sinYaw,
+                cosYaw = cosYaw,
+                grounded = isGrounded,
+                crouchHeld = crouchHeld,
+                adsActive = isAdsActive,
+                wantJump = wantJump,
+                dt = deltaTime
+            )
+            localPosture = movementController.posture
+            localSpeed = movementController.horizSpeed
 
-            var wishX = fwdX * moveY + rightX * moveX
-            var wishZ = fwdZ * moveY + rightZ * moveX
-            val wishLenSq = wishX * wishX + wishZ * wishZ
-            if (wishLenSq > 1.0f) {
-                val inv = 1.0f / sqrt(wishLenSq)
-                wishX *= inv
-                wishZ *= inv
-            }
-
-            val speedLimit = if (isCrouching) PLAYER_CROUCH_SPEED else PLAYER_MOVE_SPEED
-            val vx = wishX * speedLimit
-            val vz = wishZ * speedLimit
-            localSpeed = sqrt(vx * vx + vz * vz)
-
-            playerX += vx * deltaTime
-            playerZ += vz * deltaTime
+            playerX += movementController.outVelX * deltaTime
+            playerZ += movementController.outVelZ * deltaTime
 
             val limit = ARENA_HALF_SIZE - PLAYER_WALL_MARGIN
             if (playerX > limit) playerX = limit
@@ -369,6 +475,15 @@ class GameRenderer(
                     isGrounded = true
                 }
             }
+        } else {
+            localPosture = PlayerState.POSTURE_STAND
+        }
+
+        // Actualizar FOV dinámico (ADS / sprint / slide) solo cuando cambia
+        val desiredFov = movementController.currentFovDeg
+        if (abs(desiredFov - lastAppliedFov) > 0.08f) {
+            lastAppliedFov = desiredFov
+            Matrix.perspectiveM(projectionMatrix, 0, desiredFov, aspectRatio, 0.12f, 80f)
         }
 
         val isOffline = networkManager.role == NetworkManager.Role.OFFLINE
@@ -379,46 +494,73 @@ class GameRenderer(
             networkManager.sampleInterpolatedPlayers(renderPlayers, System.currentTimeMillis())
         }
 
-        // Disparo raycast desde posición de ojo real
-        val eyeHeightOffset = if (isCrouching) CROUCH_EYE_OFFSET else 0f
-        val eyeY = playerY + PlayerState.EYE_HEIGHT + eyeHeightOffset
+        // Disparo raycast desde posición de ojo real (ajustada por CROUCH/SLIDE)
+        val eyeY = playerY + PlayerState.EYE_HEIGHT + movementController.currentEyeOffset
         var didShootThisFrame = false
-        if (wantFire && fireCooldown <= 0f && networkManager.localHp > 0) {
-            fireCooldown = weaponCooldownSec
-            localMuzzleFlash = 0.08f
-            didShootThisFrame = true
-            localAnimator.triggerShot()
-            val hitId = performShotRaycast(
-                playerX, eyeY, playerZ,
-                lookDirX, lookDirY, lookDirZ,
-                isOffline, localId
-            )
-            if (hitId != NetworkManager.NO_TARGET) {
-                hitMarkerTimer = 0.14f
-            }
-            if (isOffline) {
-                if (hitId == offlineTarget.id) {
-                    val nextHp = offlineTarget.hp - weaponDamage
-                    if (nextHp <= 0) {
-                        offlineTarget.hp = 0
-                        offlineTarget.respawnTimer = PlayerState.RESPAWN_SECONDS
-                    } else {
-                        offlineTarget.hp = nextHp
-                    }
-                }
+        if (wantFire && fireCooldown <= 0f && reloadTimer <= 0f && networkManager.localHp > 0) {
+            val curMag = if (usingSecondary) secondaryAmmo else primaryAmmo
+            if (curMag <= 0) {
+                reloadTimer = reloadTotalSec
+                hudIsReloading = true
             } else {
-                networkManager.recordLocalShot(hitId, weaponDamage)
+                if (usingSecondary) {
+                    secondaryAmmo--
+                    hudAmmoCurrent = secondaryAmmo
+                } else {
+                    primaryAmmo--
+                    hudAmmoCurrent = primaryAmmo
+                }
+                fireCooldown = weaponCooldownSec
+                localMuzzleFlash = 0.08f
+                didShootThisFrame = true
+                localAnimator.triggerShot()
+                val hitId = performShotRaycast(
+                    playerX, eyeY, playerZ,
+                    lookDirX, lookDirY, lookDirZ,
+                    isOffline, localId
+                )
+                if (hitId != NetworkManager.NO_TARGET) {
+                    hitMarkerTimer = 0.14f
+                }
+                if (isOffline) {
+                    if (hitId == offlineTarget.id) {
+                        val nextHp = offlineTarget.hp - weaponDamage
+                        if (nextHp <= 0) {
+                            offlineTarget.hp = 0
+                            offlineTarget.respawnTimer = PlayerState.RESPAWN_SECONDS
+                        } else {
+                            offlineTarget.hp = nextHp
+                        }
+                    }
+                } else {
+                    networkManager.recordLocalShot(hitId, weaponDamage)
+                }
             }
         }
 
-        // Actualizar animador local
+        // Retroalimentación ligera para el HUD multitáctil (cero allocations)
+        val reloadProgress = if (reloadTimer > 0f && reloadTotalSec > 0.01f) {
+            (1f - reloadTimer / reloadTotalSec).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        hudOverlay.updateHudFeedback(
+            posture = localPosture,
+            reloadProgress = reloadProgress,
+            hitActive = hitMarkerTimer > 0f,
+            secondaryActive = usingSecondary,
+            sprinting = movementController.isSprinting && localSpeed >= MovementController.SLIDE_MIN_SPEED
+        )
+
+        // Actualizar animador local (incluye CROUCH / SLIDE)
         localAnimator.update(
             horizontalSpeed = localSpeed,
             verticalVelocity = playerVelY,
             grounded = isGrounded,
-            crouching = isCrouching,
+            crouching = localPosture == PlayerState.POSTURE_CROUCH,
             firing = didShootThisFrame,
-            dt = deltaTime
+            dt = deltaTime,
+            posture = localPosture
         )
         localAnimator.computeMatrices(
             playerX, playerY, playerZ,
@@ -426,10 +568,15 @@ class GameRenderer(
             localArmModel
         )
 
-        // Sincronizar con NetworkManager (20 Hz UDP)
-        networkManager.updateLocalState(playerX, playerY, playerZ, cameraYaw, cameraPitch)
+        // Sincronizar con NetworkManager (20 Hz UDP incluyendo postura CROUCH/SLIDE)
+        networkManager.updateLocalState(playerX, playerY, playerZ, cameraYaw, cameraPitch, localPosture)
 
-        // Cámara: 1P (ojos) o 3P (detrás del jugador para ver el rig completo)
+        // Cámara: 1P (ojos + ligero roll durante slide) o 3P
+        val rollRad = movementController.slideCameraRollDeg * 0.017453292f
+        val upX = sin(rollRad.toDouble()).toFloat() * cosYaw
+        val upY = cos(rollRad.toDouble()).toFloat()
+        val upZ = sin(rollRad.toDouble()).toFloat() * sinYaw
+
         if (thirdPersonView) {
             val camDist = 2.9f
             var camX = playerX - sinYaw * camDist
@@ -451,7 +598,7 @@ class GameRenderer(
                 viewMatrix, 0,
                 playerX, eyeY, playerZ,
                 playerX + lookDirX, eyeY + lookDirY, playerZ + lookDirZ,
-                0f, 1f, 0f
+                upX, upY, upZ
             )
         }
         Matrix.multiplyMM(vpMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
@@ -563,7 +710,13 @@ class GameRenderer(
                 if (!p.active || p.id == localId || p.hp <= 0) continue
                 val anim = remoteAnimators[i]
                 val remoteArmModel = ArmModel.fromCode(p.armModel)
-                anim.updateFromWorldPos(p.x, p.y, p.z, false, p.fired, deltaTime)
+                anim.updateFromWorldPos(
+                    p.x, p.y, p.z,
+                    crouching = p.posture == PlayerState.POSTURE_CROUCH,
+                    firing = p.fired,
+                    dt = deltaTime,
+                    posture = p.posture
+                )
                 anim.computeMatrices(p.x, p.y, p.z, p.yaw, p.pitch, remoteArmModel)
                 val sIdx = p.skinId.coerceIn(0, builtInSkinTexIds.size - 1)
                 // Si el cliente remoto no tiene la skin personalizada localmente, usa fallback base sin bloqueo
@@ -692,13 +845,18 @@ class GameRenderer(
         val bob = localAnimator.bobY * 0.45f
         val recoilZ = localAnimator.recoilZ * 0.9f
         val recoilPitch = localAnimator.recoilPitchDeg * 0.7f
+        val adsX = 0.34f - adsBlend * 0.16f
+        val adsY = -0.34f + adsBlend * 0.08f
+        val adsZ = -0.46f + adsBlend * 0.06f
+        val swapDip = if (swapAnimTimer > 0f) -(swapAnimTimer / 0.22f) * 0.22f else 0f
+        val reloadDip = if (reloadTimer > 0f) -0.14f else 0f
 
         // Matriz del brazo derecho en espacio de vista (cámara fija en origen mirando -Z)
         Matrix.setIdentityM(vmArmMatrix, 0)
-        Matrix.translateM(vmArmMatrix, 0, 0.34f, -0.34f + bob, -0.46f + recoilZ)
+        Matrix.translateM(vmArmMatrix, 0, adsX, adsY + bob + swapDip + reloadDip, adsZ + recoilZ)
         Matrix.rotateM(vmArmMatrix, 0, 68f + recoilPitch, 1f, 0f, 0f)
-        Matrix.rotateM(vmArmMatrix, 0, -10f, 0f, 1f, 0f)
-        Matrix.rotateM(vmArmMatrix, 0, 8f, 0f, 0f, 1f)
+        Matrix.rotateM(vmArmMatrix, 0, -10f + adsBlend * 6f, 0f, 1f, 0f)
+        Matrix.rotateM(vmArmMatrix, 0, 8f - adsBlend * 4f, 0f, 0f, 1f)
 
         GLES20.glUseProgram(rigProgramHandle)
         GLES20.glUniform3f(rigLightDirHandle, 0.25f, 0.78f, 0.58f)
@@ -817,12 +975,13 @@ class GameRenderer(
         for (i in 0 until PlayerState.MAX_PLAYERS) {
             val p = renderPlayers[i]
             if (!p.active || p.id == localId || p.hp <= 0) continue
+            val hitboxH = PlayerState.hitboxHeightForPosture(p.posture)
             val d = rayIntersectsAabb(
                 ox, oy, oz, dx, dy, dz,
                 p.x - PlayerState.HALF_WIDTH,
                 p.x + PlayerState.HALF_WIDTH,
                 p.y,
-                p.y + PlayerState.HEIGHT,
+                p.y + hitboxH,
                 p.z - PlayerState.HALF_WIDTH,
                 p.z + PlayerState.HALF_WIDTH
             )
@@ -1027,11 +1186,15 @@ class GameRenderer(
         const val ARENA_HALF_SIZE: Float = 10.0f
         const val WALL_HEIGHT: Float = 3.5f
         const val PLAYER_WALL_MARGIN: Float = 0.7f
-        const val PLAYER_MOVE_SPEED: Float = 5.5f
-        const val PLAYER_CROUCH_SPEED: Float = 2.8f
         const val JUMP_VELOCITY: Float = 6.2f
         const val GRAVITY: Float = 16.5f
-        const val CROUCH_EYE_OFFSET: Float = -0.34f
+
+        val PRIMARY_MAG_SIZES: IntArray = intArrayOf(30, 32, 8)
+        val PRIMARY_RELOAD_SECS: FloatArray = floatArrayOf(1.45f, 1.25f, 1.75f)
+        val SECONDARY_MAG_SIZES: IntArray = intArrayOf(15, 24, 0)
+        val SECONDARY_DAMAGES: IntArray = intArrayOf(18, 12, 0)
+        val SECONDARY_COOLDOWNS: FloatArray = floatArrayOf(0.18f, 0.09f, 0.25f)
+        val SECONDARY_RELOAD_SECS: FloatArray = floatArrayOf(1.10f, 1.20f, 1.0f)
 
         const val FLOOR_VERTEX_COUNT: Int = 6
         const val WEAPON_VERTEX_COUNT: Int = 72 // 2 cajas * 36

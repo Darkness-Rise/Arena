@@ -144,6 +144,7 @@ class NetworkManager(context: Context) {
     private var localZ: Float = SPAWN_Z[0]
     private var localYaw: Float = SPAWN_YAW[0]
     private var localPitch: Float = 0f
+    private var localPosture: Int = PlayerState.POSTURE_STAND
     private var pendingLocalShot: Boolean = false
     private var pendingHitTargetId: Int = NO_TARGET
     private var pendingDamage: Int = PlayerState.DAMAGE_PER_SHOT
@@ -421,13 +422,22 @@ class NetworkManager(context: Context) {
         releaseMulticastLock()
     }
 
-    fun updateLocalState(x: Float, y: Float, z: Float, yaw: Float, pitch: Float) {
+    fun updateLocalState(
+        x: Float,
+        y: Float,
+        z: Float,
+        yaw: Float,
+        pitch: Float,
+        posture: Int = PlayerState.POSTURE_STAND
+    ) {
+        val safePosture = posture.coerceIn(PlayerState.POSTURE_STAND, PlayerState.POSTURE_SLIDE)
         synchronized(stateLock) {
             localX = x
             localY = y
             localZ = z
             localYaw = yaw
             localPitch = pitch
+            localPosture = safePosture
             if (role == Role.HOST) {
                 val p0 = players[0]
                 if (p0.active && p0.hp > 0) {
@@ -436,6 +446,7 @@ class NetworkManager(context: Context) {
                     p0.z = z
                     p0.yaw = yaw
                     p0.pitch = pitch
+                    p0.posture = safePosture
                 }
             }
         }
@@ -754,6 +765,11 @@ class NetworkManager(context: Context) {
         } else {
             PlayerState.DAMAGE_PER_SHOT
         }
+        val posture = if (recvBuffer.remaining() >= 1) {
+            (recvBuffer.get().toInt() and 0x03).coerceIn(PlayerState.POSTURE_STAND, PlayerState.POSTURE_SLIDE)
+        } else {
+            PlayerState.POSTURE_STAND
+        }
         if (playerId !in 1 until PlayerState.MAX_PLAYERS || clientHpIgnored < 0) return
 
         // Descartar paquetes duplicados o fuera de orden (seq <= lastSeq)
@@ -780,6 +796,7 @@ class NetworkManager(context: Context) {
                 p.z = z
                 p.yaw = yaw
                 p.pitch = pitch
+                p.posture = posture
             }
             if (didFire) {
                 p.fired = true
@@ -807,7 +824,8 @@ class NetworkManager(context: Context) {
             hp = snapHp,
             fired = snapFired,
             skinId = snapSkinId,
-            armModel = snapArmModel
+            armModel = snapArmModel,
+            posture = posture
         )
 
         if (hasSeqHeader && clientTsMs > 0L) {
@@ -946,7 +964,8 @@ class NetworkManager(context: Context) {
                         sendBuffer.put(p.hp.coerceIn(0, PlayerState.MAX_HP).toByte())
                         val flags = (if (p.fired) 0x80 else 0) or
                             (if (p.armModel == LanProtocol.ARM_SLIM) 0x40 else 0) or
-                            (p.skinId and 0x3F)
+                            ((p.posture and 0x03) shl 4) or
+                            (p.skinId and 0x0F)
                         sendBuffer.put(flags.toByte())
                     }
                     payloadLen = sendBuffer.position()
@@ -1198,6 +1217,7 @@ class NetworkManager(context: Context) {
         val yaw: Float
         val pitch: Float
         val hp: Int
+        val postureByte: Int
         val firedByte: Int
         val dmg: Int
         val myId = localPlayerId
@@ -1209,6 +1229,7 @@ class NetworkManager(context: Context) {
             yaw = localYaw
             pitch = localPitch
             hp = localHp
+            postureByte = localPosture and 0x03
             val targetId = if (pendingLocalShot) {
                 pendingHitTargetId.coerceIn(0, NO_TARGET)
             } else {
@@ -1236,10 +1257,11 @@ class NetworkManager(context: Context) {
             sendBuffer.put(hp.coerceIn(0, PlayerState.MAX_HP).toByte())
             sendBuffer.put(firedByte.toByte())
             sendBuffer.put(dmg.toByte())
+            sendBuffer.put(postureByte.toByte())
 
             sendPacket.address = targetHost
             sendPacket.port = targetPort
-            sendPacket.length = LanProtocol.CLIENT_STATE_SEQ_BYTES
+            sendPacket.length = LanProtocol.CLIENT_STATE_SEQ_POSTURE_BYTES
             sock.send(sendPacket)
         } catch (_: IOException) {
         }
@@ -1281,11 +1303,12 @@ class NetworkManager(context: Context) {
                 val flags = recvBuffer.get().toInt() and 0xFF
                 val fired = (flags and 0x80) != 0
                 val armModel = if ((flags and 0x40) != 0) LanProtocol.ARM_SLIM else LanProtocol.ARM_CLASSIC
-                val skinId = (flags and 0x3F).coerceIn(0, GamePrefs.SKIN_NAMES.size - 1)
+                val posture = ((flags ushr 4) and 0x03).coerceIn(PlayerState.POSTURE_STAND, PlayerState.POSTURE_SLIDE)
+                val skinId = (flags and 0x0F).coerceIn(0, GamePrefs.SKIN_NAMES.size - 1)
 
                 if (id in 0 until PlayerState.MAX_PLAYERS) {
                     val p = players[id]
-                    p.set(id, true, x, y, z, yaw, pitch, hp, fired, skinId, armModel)
+                    p.set(id, true, x, y, z, yaw, pitch, hp, fired, skinId, armModel, posture)
                     activeMask = activeMask or (1 shl id)
                     active++
                     if (id == myId) {
@@ -1318,7 +1341,8 @@ class NetworkManager(context: Context) {
                             hp = hp,
                             fired = fired,
                             skinId = skinId,
-                            armModel = armModel
+                            armModel = armModel,
+                            posture = posture
                         )
                     }
                 }

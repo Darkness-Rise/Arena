@@ -16,6 +16,7 @@ class PlayerState {
     var skinId: Int = 0
     var weaponIndex: Int = 0
     var armModel: Int = 0 // 0 = CLASSIC, 1 = SLIM
+    var posture: Int = POSTURE_STAND // 0 = STAND, 1 = CROUCH, 2 = SLIDE
     var customSkinHash: String = ""
     var localSkinSlot: Int = -1 // -1 => usar fallback de skin base predefinida
 
@@ -36,6 +37,7 @@ class PlayerState {
         skinId = 0
         weaponIndex = 0
         armModel = 0
+        posture = POSTURE_STAND
         customSkinHash = ""
         localSkinSlot = -1
         lastSeenMs = 0L
@@ -54,7 +56,8 @@ class PlayerState {
         hp: Int,
         fired: Boolean,
         skinId: Int = 0,
-        armModel: Int = 0
+        armModel: Int = 0,
+        posture: Int = POSTURE_STAND
     ) {
         this.id = id
         this.active = active
@@ -67,6 +70,7 @@ class PlayerState {
         this.fired = fired
         this.skinId = skinId
         this.armModel = armModel
+        this.posture = posture
     }
 
     fun copyFrom(other: PlayerState) {
@@ -82,6 +86,7 @@ class PlayerState {
         skinId = other.skinId
         weaponIndex = other.weaponIndex
         armModel = other.armModel
+        posture = other.posture
         customSkinHash = other.customSkinHash
         localSkinSlot = other.localSkinSlot
         lastSeenMs = other.lastSeenMs
@@ -95,8 +100,22 @@ class PlayerState {
         const val DAMAGE_PER_SHOT: Int = 25
         const val RESPAWN_SECONDS: Float = 1.5f
 
+        const val POSTURE_STAND: Int = 0
+        const val POSTURE_CROUCH: Int = 1
+        const val POSTURE_SLIDE: Int = 2
+
         const val EYE_HEIGHT: Float = 1.65f
         const val HALF_WIDTH: Float = 0.45f
         const val HEIGHT: Float = 1.85f
+        const val CROUCH_HEIGHT: Float = 1.32f
+        const val SLIDE_HEIGHT: Float = 1.02f
+
+        fun hitboxHeightForPosture(posture: Int): Float {
+            return when (posture) {
+                POSTURE_SLIDE -> SLIDE_HEIGHT
+                POSTURE_CROUCH -> CROUCH_HEIGHT
+                else -> HEIGHT
+            }
+        }
     }
 }

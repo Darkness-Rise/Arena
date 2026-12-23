@@ -35,6 +35,7 @@ object LanProtocol {
 
     const val DEFAULT_INTERP_DELAY_MS: Long = 100L
     const val CLIENT_STATE_SEQ_BYTES: Int = 37
+    const val CLIENT_STATE_SEQ_POSTURE_BYTES: Int = 38
     const val WORLD_STATE_HEADER_SEQ_BYTES: Int = 16
     const val NET_PONG_BYTES: Int = 9
 

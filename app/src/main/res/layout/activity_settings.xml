@@ -248,5 +248,74 @@
             android:textColor="#F2F4F8"
             android:textSize="14sp" />
 
+        <TextView
+            android:id="@+id/tv_ads_sens_label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Sensibilidad ADS (apuntado): 55%"
+            android:textColor="#D0D6E4"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sb_ads_sens"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:max="90" />
+
+        <TextView
+            android:id="@+id/tv_dead_zone_label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Zona muerta del joystick: 10%"
+            android:textColor="#D0D6E4"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sb_dead_zone"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:max="31" />
+
+        <CheckBox
+            android:id="@+id/cb_gyro_enabled"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Activar giroscopio para apuntado fino"
+            android:textColor="#F2F4F8"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/tv_gyro_sens_label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Sensibilidad de giroscopio: 45%"
+            android:textColor="#D0D6E4"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sb_gyro_sens"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:max="90" />
+
+        <Button
+            android:id="@+id/btn_open_hud_editor"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="16dp"
+            android:background="#2D2B8C"
+            android:text="Personalizar HUD táctil (posiciones / escala / alfa)"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
     </LinearLayout>
 </ScrollView>

@@ -1,6 +1,7 @@
 package com.sindako.fararena
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.view.Window
@@ -116,6 +117,64 @@ class SettingsActivity : Activity() {
         netDebugCheck.isChecked = GamePrefs.isNetDebugOverlayEnabled(this)
         netDebugCheck.setOnCheckedChangeListener { _, isChecked ->
             GamePrefs.setNetDebugOverlayEnabled(this, isChecked)
+        }
+
+        val adsSensLabel = findViewById<TextView>(R.id.tv_ads_sens_label)
+        val adsSensSeek = findViewById<SeekBar>(R.id.sb_ads_sens)
+        val currentAdsPct = HudPrefs.getAdsSensitivityPct(this)
+        adsSensSeek.progress = currentAdsPct - 10
+        adsSensLabel.text = "Sensibilidad ADS (apuntado): $currentAdsPct%"
+        adsSensSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val pct = 10 + progress
+                adsSensLabel.text = "Sensibilidad ADS (apuntado): $pct%"
+                HudPrefs.setAdsSensitivityPct(this@SettingsActivity, pct)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        val dzLabel = findViewById<TextView>(R.id.tv_dead_zone_label)
+        val dzSeek = findViewById<SeekBar>(R.id.sb_dead_zone)
+        val currentDzPct = (HudPrefs.getJoystickDeadZone(this) * 100f).toInt().coerceIn(4, 35)
+        dzSeek.progress = currentDzPct - 4
+        dzLabel.text = "Zona muerta del joystick: $currentDzPct%"
+        dzSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val pct = 4 + progress
+                dzLabel.text = "Zona muerta del joystick: $pct%"
+                HudPrefs.setJoystickDeadZone(this@SettingsActivity, pct / 100f)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        val gyroCheck = findViewById<CheckBox>(R.id.cb_gyro_enabled)
+        gyroCheck.isChecked = HudPrefs.isGyroEnabled(this)
+        gyroCheck.setOnCheckedChangeListener { _, isChecked ->
+            HudPrefs.setGyroEnabled(this, isChecked)
+        }
+
+        val gyroSensLabel = findViewById<TextView>(R.id.tv_gyro_sens_label)
+        val gyroSensSeek = findViewById<SeekBar>(R.id.sb_gyro_sens)
+        val currentGyroPct = HudPrefs.getGyroSensitivityPct(this)
+        gyroSensSeek.progress = currentGyroPct - 10
+        gyroSensLabel.text = "Sensibilidad de giroscopio: $currentGyroPct%"
+        gyroSensSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val pct = 10 + progress
+                gyroSensLabel.text = "Sensibilidad de giroscopio: $pct%"
+                HudPrefs.setGyroSensitivityPct(this@SettingsActivity, pct)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        findViewById<Button>(R.id.btn_open_hud_editor).setOnClickListener {
+            startActivity(Intent(this, HudEditorActivity::class.java))
         }
 
         findViewById<Button>(R.id.btn_settings_back).setOnClickListener {

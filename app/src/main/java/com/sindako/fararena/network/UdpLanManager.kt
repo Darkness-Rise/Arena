@@ -185,7 +185,8 @@ class UdpLanManager {
         hp: Int,
         fired: Boolean,
         skinId: Int,
-        armModel: Int
+        armModel: Int,
+        posture: Int = PlayerState.POSTURE_STAND
     ) {
         if (id !in 0 until PlayerState.MAX_PLAYERS) return
         synchronized(lock) {
@@ -207,7 +208,8 @@ class UdpLanManager {
                 hp = hp,
                 fired = fired,
                 skinId = skinId,
-                armModel = armModel
+                armModel = armModel,
+                posture = posture
             )
         }
     }

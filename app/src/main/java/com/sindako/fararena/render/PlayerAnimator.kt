@@ -1,6 +1,7 @@
 package com.sindako.fararena.render
 
 import android.opengl.Matrix
+import com.sindako.fararena.PlayerState
 import com.sindako.fararena.render.MinecraftSkinMapper.ArmModel
 import kotlin.math.abs
 import kotlin.math.sin
@@ -20,8 +21,8 @@ class PlayerAnimator {
         JUMP,
         FALL,
         CROUCH,
+        SLIDE,
         SHOOT
-        // TODO: implementar deslizamiento en fase posterior (SLIDE)
     }
 
     var state: AnimState = AnimState.IDLE
@@ -103,14 +104,15 @@ class PlayerAnimator {
         z: Float,
         crouching: Boolean,
         firing: Boolean,
-        dt: Float
+        dt: Float,
+        posture: Int = if (crouching) PlayerState.POSTURE_CROUCH else PlayerState.POSTURE_STAND
     ) {
         if (!hasPrevPos || dt <= 0.0001f) {
             prevX = x
             prevY = y
             prevZ = z
             hasPrevPos = true
-            update(0f, 0f, y <= 0.04f, crouching, firing, dt)
+            update(0f, 0f, y <= 0.04f, crouching, firing, dt, posture)
             return
         }
 
@@ -131,7 +133,7 @@ class PlayerAnimator {
         if (abs(rawVert) < 22f) {
             smoothedVertVel = lerp(smoothedVertVel, rawVert, velAlpha)
         }
-        update(smoothedHorizSpeed, smoothedVertVel, y <= 0.04f, crouching, firing, dt)
+        update(smoothedHorizSpeed, smoothedVertVel, y <= 0.04f, crouching, firing, dt, posture)
     }
 
     /**
@@ -143,7 +145,8 @@ class PlayerAnimator {
         grounded: Boolean,
         crouching: Boolean,
         firing: Boolean,
-        dt: Float
+        dt: Float,
+        posture: Int = if (crouching) PlayerState.POSTURE_CROUCH else PlayerState.POSTURE_STAND
     ) {
         val safeDt = if (dt > 0.05f) 0.05f else if (dt < 0f) 0f else dt
         smoothedHorizSpeed = horizontalSpeed
@@ -156,7 +159,7 @@ class PlayerAnimator {
             if (shootPulse < 0f) shootPulse = 0f
         }
 
-        state = resolveState(horizontalSpeed, verticalVelocity, grounded, crouching, shootPulse > 0.08f)
+        state = resolveState(horizontalSpeed, verticalVelocity, grounded, crouching, posture, shootPulse > 0.08f)
 
         idlePhase += safeDt * 2.2f
         if (idlePhase > TWO_PI) idlePhase -= TWO_PI
@@ -242,13 +245,35 @@ class PlayerAnimator {
                 targetArmRightPitch = 66f
             }
 
+            AnimState.SLIDE -> {
+                // Deslizamiento táctico bajo: torso inclinado atrás, pierna frontal extendida
+                targetTorsoPitch = -28f
+                targetTorsoDropY = SLIDE_DROP_Y
+                targetLegLeftPitch = 66f
+                targetLegRightPitch = -36f
+                targetArmLeftPitch = -22f
+                targetArmLeftRoll = -16f
+                targetArmRightPitch = 92f
+                targetArmRightRoll = 6f
+            }
+
             AnimState.SHOOT -> {
                 val moveAmp = (horizontalSpeed / 5.5f).coerceIn(0f, 1f)
-                targetTorsoPitch = (if (crouching) 24f else 4f) - shootPulse * 3.5f
-                targetTorsoDropY = (if (crouching) CROUCH_DROP_Y else 0f) + bobSin * 0.025f * moveAmp
-                targetLegLeftPitch = swingSin * 30f * moveAmp
-                targetLegRightPitch = -swingSin * 30f * moveAmp
-                targetArmLeftPitch = 56f + shootPulse * 10f
+                val isSlide = posture == PlayerState.POSTURE_SLIDE
+                val isCrouch = posture == PlayerState.POSTURE_CROUCH || crouching
+                targetTorsoPitch = when {
+                    isSlide -> -26f - shootPulse * 2.5f
+                    isCrouch -> 24f - shootPulse * 3.5f
+                    else -> 4f - shootPulse * 3.5f
+                }
+                targetTorsoDropY = when {
+                    isSlide -> SLIDE_DROP_Y
+                    isCrouch -> CROUCH_DROP_Y + bobSin * 0.02f * moveAmp
+                    else -> bobSin * 0.025f * moveAmp
+                }
+                targetLegLeftPitch = if (isSlide) 66f else swingSin * 30f * moveAmp
+                targetLegRightPitch = if (isSlide) -36f else -swingSin * 30f * moveAmp
+                targetArmLeftPitch = if (isSlide) -18f else 56f + shootPulse * 10f
                 targetArmRightPitch = 88f + shootPulse * 12f
             }
         }
@@ -353,14 +378,15 @@ class PlayerAnimator {
         verticalVelocity: Float,
         grounded: Boolean,
         crouching: Boolean,
+        posture: Int,
         isShooting: Boolean
     ): AnimState {
-        // TODO: implementar deslizamiento en fase posterior (SLIDE)
         return when {
             !grounded && verticalVelocity > 0.35f -> AnimState.JUMP
             !grounded && verticalVelocity < -0.35f -> AnimState.FALL
             isShooting -> AnimState.SHOOT
-            crouching -> AnimState.CROUCH
+            posture == PlayerState.POSTURE_SLIDE -> AnimState.SLIDE
+            posture == PlayerState.POSTURE_CROUCH || crouching -> AnimState.CROUCH
             horizontalSpeed > RUN_THRESHOLD -> AnimState.RUN
             horizontalSpeed > WALK_THRESHOLD -> AnimState.WALK
             else -> AnimState.IDLE
@@ -377,6 +403,7 @@ class PlayerAnimator {
 
     companion object {
         const val CROUCH_DROP_Y: Float = -0.22f
+        const val SLIDE_DROP_Y: Float = -0.44f
         private const val WALK_THRESHOLD: Float = 0.25f
         private const val RUN_THRESHOLD: Float = 4.1f
         private const val BLEND_SPEED: Float = 11.0f
