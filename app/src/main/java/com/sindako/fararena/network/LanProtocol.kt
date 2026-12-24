@@ -53,8 +53,8 @@ object LanProtocol {
     const val NET_PONG_BYTES: Int = 9
     // type(1) + attackerId(1) + targetId(1) + zone(1) + baseDamage(1) + seq(4) + weaponIndex(1) = 10 bytes
     const val HIT_REPORT_BYTES: Int = 10
-    // type(1) + targetId(1) + zone(1) + appliedDamage(1) + killed(1) + reserved(1) = 6 bytes
-    const val HIT_CONFIRM_BYTES: Int = 6
+    // type(1) + targetId(1) + zone(1) + appliedDamage(1) + killed(1) + hitKind(1) + seq(4) = 10 bytes
+    const val HIT_CONFIRM_BYTES: Int = 10
     // type(1) + playerId(1) + seq(4) + reason(1) = 7 bytes
     const val SESSION_EVENT_BYTES: Int = 7
     // type(1) + seq(4) + mode(1) + phase(1) + killLimit(1) + alpha(2) + bravo(2) + remSec(2) + round(1) + roundsToWin(1) + phaseRemMs(4) + count(1) = 21 bytes
@@ -494,7 +494,9 @@ object LanProtocol {
         targetId: Int,
         zoneCode: Int,
         appliedDamage: Int,
-        killed: Boolean
+        killed: Boolean,
+        hitKindCode: Int = 0,
+        hitSeq: Int = 0
     ): Int {
         out.clear()
         out.order(ByteOrder.BIG_ENDIAN)
@@ -503,7 +505,8 @@ object LanProtocol {
         out.put(zoneCode.coerceIn(0, 6).toByte())
         out.put(appliedDamage.coerceIn(0, 100).toByte())
         out.put(if (killed) 1.toByte() else 0.toByte())
-        out.put(0.toByte())
+        out.put(hitKindCode.coerceIn(0, 255).toByte())
+        out.putInt(hitSeq)
         return out.position()
     }
 

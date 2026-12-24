@@ -2,6 +2,7 @@ package com.sindako.fararena
 
 import android.content.Context
 import android.net.wifi.WifiManager
+import android.os.SystemClock
 import com.sindako.fararena.network.LanProtocol
 import com.sindako.fararena.network.UdpLanManager
 import java.io.IOException
@@ -14,6 +15,7 @@ import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicInteger
 
 class NetworkManager(context: Context) {
 
@@ -255,6 +257,7 @@ class NetworkManager(context: Context) {
             localActiveSlot = safeSlot
             localWeaponIndex = safeWeapon
             if (role == Role.HOST || role == Role.OFFLINE) {
+                fastPlayerWeapons[0] = safeWeapon
                 val p0 = players[0]
                 if (p0.active) {
                     p0.activeSlot = safeSlot
@@ -291,6 +294,7 @@ class NetworkManager(context: Context) {
     private val matchState: MatchState = MatchState()
     private val teamMatchController: TeamMatchController = TeamMatchController()
     private val fastPlayerTeams: IntArray = IntArray(PlayerState.MAX_PLAYERS)
+    private val fastPlayerWeapons: IntArray = IntArray(PlayerState.MAX_PLAYERS)
     private val hostRespawnScratch: FloatArray = FloatArray(3)
     private val clientClampScratch: FloatArray = FloatArray(3)
     private val parsedIdsScratch: IntArray = IntArray(PlayerState.MAX_PLAYERS)
@@ -402,13 +406,22 @@ class NetworkManager(context: Context) {
     private val lastHitSeqs: IntArray = IntArray(PlayerState.MAX_PLAYERS)
     private val hasHitSeq: BooleanArray = BooleanArray(PlayerState.MAX_PLAYERS)
     private var localHitSeq: Int = 0
+    private val hostHitValidationScratch: CombatSystem.HostHitValidation = CombatSystem.HostHitValidation()
+    private var hasConfirmedClientHitSeq: Boolean = false
+    private var lastConfirmedClientHitSeq: Int = 0
 
-    // Confirmación ligera de impacto recibida del host (consumida por GameRenderer)
-    @Volatile
-    private var pendingConfirmZoneCode: Int = -1
+    // Estado unificado de hitmarkers (fuente única para offline, host y confirmaciones UDP)
+    private val hitMarkerLock: Any = Any()
+    private val _hitEventSeq: AtomicInteger = AtomicInteger(0)
+    val hitEventSeq: Int get() = _hitEventSeq.get()
 
     @Volatile
-    private var pendingConfirmDamage: Int = 0
+    var lastHitKind: HitKind = HitKind.NONE
+        private set
+
+    @Volatile
+    var hitExpireAtMs: Long = 0L
+        private set
 
     private val candidateHashBytes: ByteArray = ByteArray(LanProtocol.SHA256_BYTES)
 
@@ -536,6 +549,10 @@ class NetworkManager(context: Context) {
 
     fun getPlayerTeam(playerId: Int): Int {
         return if (playerId in 0 until PlayerState.MAX_PLAYERS) fastPlayerTeams[playerId] else GameMode.TEAM_NONE
+    }
+
+    fun getPlayerWeaponIndex(playerId: Int): Int {
+        return if (playerId in 0 until PlayerState.MAX_PLAYERS) fastPlayerWeapons[playerId] else 0
     }
 
     fun isTeammate(playerId: Int): Boolean {
@@ -1067,6 +1084,7 @@ class NetworkManager(context: Context) {
             p0.team = myTeam
             p0.activeSlot = localActiveSlot
             p0.weaponIndex = localWeaponIndex
+            fastPlayerWeapons[0] = localWeaponIndex
             SpawnManager.activateShield(p0, now)
             localSpawnShieldUntilMs = p0.spawnShieldUntilMs
             localShieldActive = true
@@ -1076,6 +1094,7 @@ class NetworkManager(context: Context) {
             p1.set(1, true, 0f, 0f, -2.6f, 0f, 0f, PlayerState.MAX_HP, false)
             p1.team = botTeam
             p1.weaponIndex = 0
+            fastPlayerWeapons[1] = 0
             p1.shieldActive = true
 
             scoreboardVersion++
@@ -1159,6 +1178,7 @@ class NetworkManager(context: Context) {
             p0.team = hostTeam
             p0.activeSlot = localActiveSlot
             p0.weaponIndex = localWeaponIndex
+            fastPlayerWeapons[0] = localWeaponIndex
             p0.lastSeenMs = now
             SpawnManager.activateShield(p0, now)
             localSpawnShieldUntilMs = p0.spawnShieldUntilMs
@@ -1339,14 +1359,26 @@ class NetworkManager(context: Context) {
                 if (!p0.isAlive()) return
                 SpawnManager.cancelShield(p0)
                 p0.weaponIndex = safeWeaponIdx
+                fastPlayerWeapons[0] = safeWeaponIdx
                 p0.fired = true
                 p0.firedUntilMs = now + MUZZLE_HOLD_MS
                 if (hitTargetId in 1 until PlayerState.MAX_PLAYERS && hitZone.isValidHit) {
-                    val finalDmg = CombatSystem.validateHostHit(p0, players[hitTargetId], hitZone, baseDamage, matchState.gameMode, now)
-                    if (finalDmg > 0) {
+                    CombatSystem.validateHostHitDetailed(
+                        shooter = p0,
+                        target = players[hitTargetId],
+                        zone = hitZone,
+                        reportedBaseDamage = baseDamage,
+                        gameMode = matchState.gameMode,
+                        nowMs = now,
+                        outValidation = hostHitValidationScratch
+                    )
+                    val kind = hostHitValidationScratch.hitKind
+                    val finalDmg = hostHitValidationScratch.appliedDamage
+                    if (kind == HitKind.SHIELD) {
+                        triggerLocalHitMarker(HitKind.SHIELD)
+                    } else if (finalDmg > 0 && kind != HitKind.NONE) {
                         applyHitLocked(hitTargetId, finalDmg, 0, now, safeWeaponIdx, hitZone.isHead, isMelee)
-                        pendingConfirmZoneCode = hitZone.code
-                        pendingConfirmDamage = finalDmg
+                        triggerLocalHitMarker(kind)
                     }
                 }
             } else if (role == Role.CLIENT) {
@@ -1362,17 +1394,23 @@ class NetworkManager(context: Context) {
         }
     }
 
-    /**
-     * Consume la última confirmación de impacto recibida del host (zona + daño) sin allocs.
-     * Devuelve el código de [HitboxZone] o `-1` si no hay confirmación pendiente.
-     */
-    fun consumeHitConfirm(outDamage: IntArray): Int {
-        val z = pendingConfirmZoneCode
-        if (z < 0) return -1
-        outDamage[0] = pendingConfirmDamage
-        pendingConfirmZoneCode = -1
-        pendingConfirmDamage = 0
-        return z
+    fun triggerLocalHitMarker(kind: HitKind, durationMs: Long = defaultHitMarkerDurationMs(kind)) {
+        if (kind == HitKind.NONE) return
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val safeDur = durationMs.coerceAtLeast(80L)
+        synchronized(hitMarkerLock) {
+            lastHitKind = kind
+            hitExpireAtMs = nowElapsed + safeDur
+            _hitEventSeq.incrementAndGet()
+        }
+    }
+
+    private fun clearLocalHitMarker() {
+        synchronized(hitMarkerLock) {
+            lastHitKind = HitKind.NONE
+            hitExpireAtMs = 0L
+            _hitEventSeq.incrementAndGet()
+        }
     }
 
     private fun sendHitReportPacket(targetId: Int, zone: HitboxZone, baseDamage: Int, weaponIndex: Int) {
@@ -1635,6 +1673,7 @@ class NetworkManager(context: Context) {
                     players[i].armModel = remoteArmModel
                     players[i].weaponIndex = remoteWeaponIdx
                     players[i].activeSlot = remoteActiveSlot
+                    fastPlayerWeapons[i] = remoteWeaponIdx
                     players[i].customSkinHash = remoteSkinHash
                     players[i].localSkinSlot = safeFallbackSlot
                     break
@@ -1685,6 +1724,7 @@ class NetworkManager(context: Context) {
                         players[i].deaths = 0
                         players[i].weaponIndex = remoteWeaponIdx
                         players[i].activeSlot = remoteActiveSlot
+                        fastPlayerWeapons[i] = remoteWeaponIdx
                         players[i].customSkinHash = remoteSkinHash
                         players[i].localSkinSlot = safeFallbackSlot
                         players[i].lastSeenMs = now
@@ -1914,6 +1954,7 @@ class NetworkManager(context: Context) {
 
         var appliedDamage = 0
         var killed = false
+        var confirmedHitKind = HitKind.NONE
         synchronized(stateLock) {
             if (matchState.phase != MatchState.PHASE_ACTIVE) return
             val shooter = players[attackerId]
@@ -1930,9 +1971,23 @@ class NetworkManager(context: Context) {
             // Cancelar escudo de quien ataca inmediatamente
             SpawnManager.cancelShield(shooter)
             shooter.weaponIndex = reportedWeaponIdx
+            fastPlayerWeapons[attackerId] = reportedWeaponIdx
 
-            appliedDamage = CombatSystem.validateHostHit(shooter, target, zone, baseDamage, matchState.gameMode, now)
-            if (appliedDamage > 0) {
+            CombatSystem.validateHostHitDetailed(
+                shooter = shooter,
+                target = target,
+                zone = zone,
+                reportedBaseDamage = baseDamage,
+                gameMode = matchState.gameMode,
+                nowMs = now,
+                outValidation = hostHitValidationScratch
+            )
+            confirmedHitKind = hostHitValidationScratch.hitKind
+            appliedDamage = hostHitValidationScratch.appliedDamage
+            if (confirmedHitKind == HitKind.SHIELD) {
+                shooter.fired = true
+                shooter.firedUntilMs = now + MUZZLE_HOLD_MS
+            } else if (appliedDamage > 0 && confirmedHitKind != HitKind.NONE) {
                 val beforeLife = target.lifeState
                 val beforeHp = target.hp
                 applyHitLocked(targetId, appliedDamage, attackerId, now, reportedWeaponIdx, zone.isHead, isMeleeReport)
@@ -1943,7 +1998,7 @@ class NetworkManager(context: Context) {
             }
         }
 
-        if (appliedDamage > 0) {
+        if (confirmedHitKind != HitKind.NONE) {
             val sock = gameSocket
             if (sock != null && !sock.isClosed) {
                 try {
@@ -1952,7 +2007,9 @@ class NetworkManager(context: Context) {
                         targetId = targetId,
                         zoneCode = zone.code,
                         appliedDamage = appliedDamage,
-                        killed = killed
+                        killed = killed,
+                        hitKindCode = confirmedHitKind.code,
+                        hitSeq = hitSeq
                     )
                     hitConfirmPacket.address = addr
                     hitConfirmPacket.port = port
@@ -1978,6 +2035,7 @@ class NetworkManager(context: Context) {
                 players[playerId].reset()
                 matchState.clearPlayerSlot(playerId)
                 fastPlayerTeams[playerId] = GameMode.TEAM_NONE
+                fastPlayerWeapons[playerId] = 0
                 clientAddresses[playerId] = null
                 clientPorts[playerId] = 0
                 hasHitSeq[playerId] = false
@@ -2185,6 +2243,7 @@ class NetworkManager(context: Context) {
                             p.reset()
                             matchState.clearPlayerSlot(i)
                             fastPlayerTeams[i] = GameMode.TEAM_NONE
+                            fastPlayerWeapons[i] = 0
                             clientAddresses[i] = null
                             clientPorts[i] = 0
                             hasHitSeq[i] = false
@@ -2832,13 +2891,31 @@ class NetworkManager(context: Context) {
                         }
                     }
                     PKT_HIT_CONFIRM -> {
-                        if (len >= LanProtocol.HIT_CONFIRM_BYTES) {
+                        if (len >= 6) {
                             recvBuffer.get() // targetId
                             val zoneCode = recvBuffer.get().toInt() and 0xFF
                             val appliedDmg = recvBuffer.get().toInt() and 0xFF
-                            if (zoneCode in 0 until HitboxZone.ZONE_COUNT && appliedDmg > 0) {
-                                pendingConfirmDamage = appliedDmg
-                                pendingConfirmZoneCode = zoneCode
+                            recvBuffer.get() // killed
+                            val kindCode = recvBuffer.get().toInt() and 0xFF
+                            val hasSeq = len >= LanProtocol.HIT_CONFIRM_BYTES
+                            val confirmSeq = if (hasSeq) recvBuffer.int else 0
+                            val isNewSeq = !hasSeq || !hasConfirmedClientHitSeq || (confirmSeq - lastConfirmedClientHitSeq) > 0
+                            if (isNewSeq) {
+                                if (hasSeq) {
+                                    hasConfirmedClientHitSeq = true
+                                    lastConfirmedClientHitSeq = confirmSeq
+                                }
+                                val parsedKind = HitKind.fromCode(kindCode)
+                                val resolvedKind = when {
+                                    parsedKind != HitKind.NONE -> parsedKind
+                                    appliedDmg > 0 && zoneCode in 0 until HitboxZone.ZONE_COUNT -> {
+                                        if (HitboxZone.fromCode(zoneCode).isHead) HitKind.HEAD else HitKind.BODY
+                                    }
+                                    else -> HitKind.NONE
+                                }
+                                if (resolvedKind != HitKind.NONE) {
+                                    triggerLocalHitMarker(resolvedKind)
+                                }
                             }
                         }
                     }
@@ -2948,6 +3025,7 @@ class NetworkManager(context: Context) {
                         players[pid].shieldActive = src.shieldActive
                         players[pid].activeSlot = src.activeSlot
                         players[pid].weaponIndex = src.weaponIndex
+                        fastPlayerWeapons[pid] = src.weaponIndex
                         players[pid].lifeState = src.lifeState
                         players[pid].bleedPct = src.bleedPct
                         players[pid].revivePct = src.revivePct
@@ -3361,6 +3439,7 @@ class NetworkManager(context: Context) {
         for (i in 0 until PlayerState.MAX_PLAYERS) {
             players[i].reset()
             fastPlayerTeams[i] = GameMode.TEAM_NONE
+            fastPlayerWeapons[i] = 0
             clientAddresses[i] = null
             clientPorts[i] = 0
             hasHitSeq[i] = false
@@ -3408,8 +3487,9 @@ class NetworkManager(context: Context) {
         localShieldActive = false
         localShieldRemainingMs = 0
         localHitSeq = 0
-        pendingConfirmZoneCode = -1
-        pendingConfirmDamage = 0
+        hasConfirmedClientHitSeq = false
+        lastConfirmedClientHitSeq = 0
+        clearLocalHitMarker()
         udpLan.reset()
     }
 
@@ -3522,5 +3602,12 @@ class NetworkManager(context: Context) {
         private val SPAWN_X: FloatArray = floatArrayOf(0f, 0f, -11.2f, 11.2f, -11.2f, 11.2f, -11.9f, 11.9f)
         private val SPAWN_Z: FloatArray = floatArrayOf(14.2f, -14.2f, 10.6f, -10.6f, -10.6f, 10.6f, 0f, 0f)
         private val SPAWN_YAW: FloatArray = floatArrayOf(0f, 3.1415927f, 0.65f, -2.49f, 2.49f, -0.65f, 1.5707964f, -1.5707964f)
+
+        private fun defaultHitMarkerDurationMs(kind: HitKind): Long = when (kind) {
+            HitKind.HEAD -> 210L
+            HitKind.SHIELD -> 170L
+            HitKind.BODY -> 150L
+            HitKind.NONE -> 0L
+        }
     }
 }

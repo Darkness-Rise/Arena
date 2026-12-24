@@ -9,6 +9,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.min
@@ -73,18 +74,34 @@ class HudOverlayView(context: Context) : View(context), SensorEventListener {
     private var reloadQueued: Boolean = false
     private var swapQueued: Boolean = false
 
-    // Retroalimentación de combate/movimiento actualizada desde GL thread (volátiles, sin alloc)
+    // Retroalimentación de combate/movimiento actualizada desde GL/Net thread (volátiles, sin alloc)
     @Volatile
     private var feedbackPosture: Int = PlayerState.POSTURE_STAND
 
     @Volatile
-    private var feedbackReloadProgress: Float = 0f
+    private var feedbackReloading: Boolean = false
 
     @Volatile
-    private var feedbackHitActive: Boolean = false
+    private var feedbackReloadStartMs: Long = 0L
 
     @Volatile
-    private var feedbackHeadshotActive: Boolean = false
+    private var feedbackReloadDurationMs: Long = 0L
+
+    @Volatile
+    private var feedbackReloadSlot: Int = -1
+
+    @Volatile
+    private var feedbackHitEventSeq: Int = 0
+
+    @Volatile
+    private var feedbackHitKind: HitKind = HitKind.NONE
+
+    @Volatile
+    private var feedbackHitExpireAtMs: Long = 0L
+
+    // Seguimiento en hilo UI para reiniciar alpha exactamente al cambiar hitEventSeq
+    private var lastSeenHitEventSeq: Int = 0
+    private var activeHitStartMs: Long = 0L
 
     @Volatile
     private var feedbackSecondaryActive: Boolean = false
@@ -193,12 +210,17 @@ class HudOverlayView(context: Context) : View(context), SensorEventListener {
         strokeWidth = 2.6f
     }
     private val hitMarkerPaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(240, 126, 214, 255)
-        strokeWidth = 2.6f
+        color = Color.argb(255, 255, 86, 86)
+        strokeWidth = 2.8f
     }
     private val headshotMarkerPaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(255, 255, 58, 92)
-        strokeWidth = 3.4f
+        color = Color.argb(255, 255, 32, 68)
+        strokeWidth = 3.6f
+    }
+    private val shieldMarkerPaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(255, 86, 198, 255)
+        style = Paint.Style.STROKE
+        strokeWidth = 3.0f
     }
     private val iconPaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(220, 228, 248)
@@ -277,25 +299,58 @@ class HudOverlayView(context: Context) : View(context), SensorEventListener {
         // Sin uso
     }
 
+    fun clearReloadFeedback() {
+        feedbackReloading = false
+        feedbackReloadStartMs = 0L
+        feedbackReloadDurationMs = 0L
+        feedbackReloadSlot = -1
+        synchronized(inputLock) {
+            reloadQueued = false
+        }
+        postInvalidate()
+    }
+
     /**
      * Actualiza feedback visual de postura, recarga y hitmarker sin asignaciones.
      */
     fun updateHudFeedback(
         posture: Int,
-        reloadProgress: Float,
-        hitActive: Boolean,
+        isReloading: Boolean,
+        reloadStartMs: Long,
+        reloadDurationMs: Long,
+        reloadSlot: Int,
+        hitEventSeq: Int,
+        hitKind: HitKind,
+        hitExpireAtMs: Long,
         secondaryActive: Boolean,
         sprinting: Boolean,
-        headshotActive: Boolean = false,
         activeSlot: Int = if (secondaryActive) 1 else 0
     ) {
+        val prevReloading = feedbackReloading
+        val prevHitSeq = feedbackHitEventSeq
         feedbackPosture = posture
-        feedbackReloadProgress = reloadProgress
-        feedbackHitActive = hitActive
-        feedbackHeadshotActive = headshotActive
+        feedbackReloading = isReloading
+        feedbackReloadStartMs = reloadStartMs
+        feedbackReloadDurationMs = reloadDurationMs
+        feedbackReloadSlot = reloadSlot
+        feedbackHitEventSeq = hitEventSeq
+        feedbackHitKind = hitKind
+        feedbackHitExpireAtMs = hitExpireAtMs
         feedbackSecondaryActive = secondaryActive
         feedbackActiveSlot = activeSlot.coerceIn(0, 2)
         feedbackSprintReady = sprinting
+        if (hitEventSeq != prevHitSeq || isReloading != prevReloading) {
+            postInvalidate()
+        }
+    }
+
+    private fun computeReloadProgress(nowElapsedMs: Long): Float {
+        val active = feedbackReloading
+        val startMs = feedbackReloadStartMs
+        val durMs = feedbackReloadDurationMs
+        val rSlot = feedbackReloadSlot
+        if (!active || durMs <= 0L || rSlot != feedbackActiveSlot) return 0f
+        return ((nowElapsedMs - startMs).toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
     }
 
     /**
@@ -374,23 +429,32 @@ class HudOverlayView(context: Context) : View(context), SensorEventListener {
         stickKnobAccentPaint.strokeWidth = ref * 0.0045f
         progressArcPaint.strokeWidth = ref * 0.0075f
         crosshairPaint.strokeWidth = ref * 0.0045f
-        hitMarkerPaint.strokeWidth = ref * 0.0048f
-        headshotMarkerPaint.strokeWidth = ref * 0.0064f
+        hitMarkerPaint.strokeWidth = ref * 0.0050f
+        headshotMarkerPaint.strokeWidth = ref * 0.0066f
+        shieldMarkerPaint.strokeWidth = ref * 0.0052f
         iconPaint.strokeWidth = ref * 0.0042f
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 
+        val nowElapsedMs = SystemClock.elapsedRealtime()
+        val reloadProgress = computeReloadProgress(nowElapsedMs)
         val ref = min(viewWidth, viewHeight)
         drawJoystick(canvas)
         drawFireButton(canvas, ref)
         drawAdsButton(canvas, ref)
         drawJumpButton(canvas, ref)
         drawCrouchSlideButton(canvas, ref)
-        drawReloadButton(canvas, ref)
+        drawReloadButton(canvas, ref, reloadProgress)
         drawSwapWeaponButton(canvas, ref)
-        drawCrosshair(canvas, ref)
+        drawCrosshair(canvas, ref, reloadProgress, nowElapsedMs)
+
+        val activeReloadArc = feedbackReloading && feedbackReloadDurationMs > 0L && feedbackReloadSlot == feedbackActiveSlot
+        val activeHitMarker = feedbackHitKind != HitKind.NONE && nowElapsedMs < feedbackHitExpireAtMs
+        if (activeReloadArc || activeHitMarker) {
+            postInvalidateOnAnimation()
+        }
     }
 
     private fun drawJoystick(canvas: Canvas) {
@@ -529,14 +593,14 @@ class HudOverlayView(context: Context) : View(context), SensorEventListener {
         if (ref < 0f) return
     }
 
-    private fun drawReloadButton(canvas: Canvas, ref: Float) {
+    private fun drawReloadButton(canvas: Canvas, ref: Float, reloadProgress: Float) {
         val idx = TouchHudLayout.CTRL_RELOAD
         val x = layout.cx[idx]
         val y = layout.cy[idx]
         val r = layout.radius[idx]
         val a = toAlphaInt(layout.alpha[idx])
 
-        val reloading = feedbackReloadProgress > 0.001f
+        val reloading = feedbackReloading && feedbackReloadSlot == feedbackActiveSlot
         val fill = if (reloadHeld || reloading) auxActivePaint else auxIdlePaint
         fill.alpha = (a * (if (reloadHeld || reloading) 0.90f else 0.68f)).toInt()
         stickRingPaint.alpha = a
@@ -546,10 +610,10 @@ class HudOverlayView(context: Context) : View(context), SensorEventListener {
         canvas.drawCircle(x, y, r, fill)
         canvas.drawCircle(x, y, r, stickRingPaint)
 
-        if (reloading) {
+        if (reloading && reloadProgress > 0.001f) {
             progressArcPaint.alpha = a
             arcRect.set(x - r * 0.92f, y - r * 0.92f, x + r * 0.92f, y + r * 0.92f)
-            canvas.drawArc(arcRect, -90f, feedbackReloadProgress * 360f, false, progressArcPaint)
+            canvas.drawArc(arcRect, -90f, reloadProgress * 360f, false, progressArcPaint)
         }
 
         val offsetY = (auxTextPaint.descent() + auxTextPaint.ascent()) * 0.5f
@@ -587,7 +651,7 @@ class HudOverlayView(context: Context) : View(context), SensorEventListener {
         if (ref < 0f) return
     }
 
-    private fun drawCrosshair(canvas: Canvas, ref: Float) {
+    private fun drawCrosshair(canvas: Canvas, ref: Float, reloadProgress: Float, nowElapsedMs: Long) {
         val cx = viewWidth * 0.5f
         val cy = viewHeight * 0.5f
         val postureFactor = when (feedbackPosture) {
@@ -605,31 +669,55 @@ class HudOverlayView(context: Context) : View(context), SensorEventListener {
         canvas.drawLine(cx, cy + gap, cx, cy + arm, crosshairPaint)
         canvas.drawPoint(cx, cy, crosshairPaint)
 
-        if (feedbackHitActive) {
-            val isHs = feedbackHeadshotActive
-            val p = if (isHs) headshotMarkerPaint else hitMarkerPaint
-            val hOuter = ref * (if (isHs) 0.032f else 0.024f)
+        val seq = feedbackHitEventSeq
+        val kind = feedbackHitKind
+        val expireAt = feedbackHitExpireAtMs
+        if (seq != lastSeenHitEventSeq) {
+            lastSeenHitEventSeq = seq
+            activeHitStartMs = nowElapsedMs
+        }
+
+        if (kind != HitKind.NONE && nowElapsedMs < expireAt) {
+            val totalDur = (expireAt - activeHitStartMs).coerceAtLeast(1L)
+            val remMs = (expireAt - nowElapsedMs).coerceAtLeast(0L)
+            val norm = (remMs.toFloat() / totalDur.toFloat()).coerceIn(0f, 1f)
+            val fadeFactor = if (norm >= 0.55f) 1f else (norm / 0.55f)
+            val alphaInt = (255f * fadeFactor).toInt().coerceIn(0, 255)
+
+            val isHs = kind == HitKind.HEAD
+            val isShield = kind == HitKind.SHIELD
+            val p = when (kind) {
+                HitKind.HEAD -> headshotMarkerPaint
+                HitKind.SHIELD -> shieldMarkerPaint
+                HitKind.BODY, HitKind.NONE -> hitMarkerPaint
+            }
+            p.alpha = alphaInt
+
+            val hOuter = ref * (if (isHs) 0.032f else if (isShield) 0.025f else 0.024f)
             val hInner = ref * (if (isHs) 0.011f else 0.010f)
             canvas.drawLine(cx - hOuter, cy - hOuter, cx - hInner, cy - hInner, p)
             canvas.drawLine(cx + hInner, cy - hInner, cx + hOuter, cy - hOuter, p)
             canvas.drawLine(cx - hOuter, cy + hOuter, cx - hInner, cy + hInner, p)
             canvas.drawLine(cx + hInner, cy + hInner, cx + hOuter, cy + hOuter, p)
             if (isHs) {
-                // Doble chevron exterior carmesí para confirmar headshot (estilo Blood Strike)
+                // Doble chevron exterior carmesí para confirmar headshot crítico
                 val hOuter2 = ref * 0.044f
                 val hInner2 = ref * 0.036f
                 canvas.drawLine(cx - hOuter2, cy - hOuter2, cx - hInner2, cy - hInner2, p)
                 canvas.drawLine(cx + hInner2, cy - hInner2, cx + hOuter2, cy - hOuter2, p)
                 canvas.drawLine(cx - hOuter2, cy + hOuter2, cx - hInner2, cy + hInner2, p)
                 canvas.drawLine(cx + hInner2, cy + hInner2, cx + hOuter2, cy + hOuter2, p)
+            } else if (isShield) {
+                // Aro azul sutil para distinguir impacto bloqueado por escudo de respawn
+                canvas.drawCircle(cx, cy, ref * 0.018f, p)
             }
         }
 
-        if (feedbackReloadProgress > 0.001f) {
+        if (feedbackReloading && feedbackReloadSlot == feedbackActiveSlot && reloadProgress > 0.001f) {
             val rr = ref * 0.034f
             progressArcPaint.alpha = 215
             arcRect.set(cx - rr, cy - rr, cx + rr, cy + rr)
-            canvas.drawArc(arcRect, -90f, feedbackReloadProgress * 360f, false, progressArcPaint)
+            canvas.drawArc(arcRect, -90f, reloadProgress * 360f, false, progressArcPaint)
         }
     }
 
@@ -695,8 +783,10 @@ class HudOverlayView(context: Context) : View(context), SensorEventListener {
                         if (reloadPointerId == MotionEvent.INVALID_POINTER_ID) {
                             reloadPointerId = pid
                             reloadHeld = true
-                            synchronized(inputLock) {
-                                reloadQueued = true
+                            if (!feedbackReloading) {
+                                synchronized(inputLock) {
+                                    reloadQueued = true
+                                }
                             }
                             invalidate()
                             return true
@@ -707,6 +797,7 @@ class HudOverlayView(context: Context) : View(context), SensorEventListener {
                             swapPointerId = pid
                             swapHeld = true
                             synchronized(inputLock) {
+                                reloadQueued = false
                                 swapQueued = true
                             }
                             invalidate()

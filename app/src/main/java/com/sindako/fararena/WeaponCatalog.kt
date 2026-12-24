@@ -386,6 +386,10 @@ object WeaponCatalog {
         return 0
     }
 
+    fun idForIndex(index: Int): String {
+        return if (index in ALL_WEAPONS.indices) ALL_WEAPONS[index].id else DEFAULT_PRIMARY_ID
+    }
+
     fun displayNameForIndex(index: Int): String {
         return if (index in ALL_WEAPONS.indices) ALL_WEAPONS[index].displayName else "Arma"
     }

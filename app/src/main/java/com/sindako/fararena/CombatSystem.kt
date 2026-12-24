@@ -34,6 +34,19 @@ object CombatSystem {
     }
 
     /**
+     * Contenedor reutilizable para el resultado de validación de impacto en el host (cero allocs).
+     */
+    class HostHitValidation {
+        var appliedDamage: Int = 0
+        var hitKind: HitKind = HitKind.NONE
+
+        fun reset() {
+            appliedDamage = 0
+            hitKind = HitKind.NONE
+        }
+    }
+
+    /**
      * Valida en el host un impacto reportado por un cliente o por el propio host.
      * Devuelve el daño final aplicado (0 si el impacto se descarta o hay escudo activo).
      */
@@ -45,28 +58,67 @@ object CombatSystem {
         gameMode: GameMode = GameMode.FFA_SKIRMISH,
         nowMs: Long = System.currentTimeMillis()
     ): Int {
-        if (!shooter.active || shooter.hp <= 0 || shooter.lifeState != PlayerLifeState.ALIVE.code) return 0
-        if (!target.active || target.hp <= 0 || target.lifeState == PlayerLifeState.ELIMINATED.code) return 0
-        if (shooter.id == target.id) return 0
+        if (!passesBaseHostChecks(shooter, target, zone, gameMode)) return 0
         if (SpawnManager.hasActiveShield(target, nowMs)) return 0
+        val safeBase = reportedBaseDamage.coerceIn(1, DamageConfig.MAX_ALLOWED_BASE_DAMAGE)
+        return DamageConfig.computeDamage(safeBase, zone)
+    }
+
+    /**
+     * Valida en el host distinguiendo entre impacto bloqueado por `SPAWN_SHIELD` ([HitKind.SHIELD])
+     * y daño real ([HitKind.BODY] / [HitKind.HEAD]) sobre objetivos `ALIVE` o `KNOCKED`.
+     */
+    fun validateHostHitDetailed(
+        shooter: PlayerState,
+        target: PlayerState,
+        zone: HitboxZone,
+        reportedBaseDamage: Int,
+        gameMode: GameMode = GameMode.FFA_SKIRMISH,
+        nowMs: Long = System.currentTimeMillis(),
+        outValidation: HostHitValidation
+    ) {
+        outValidation.reset()
+        if (!passesBaseHostChecks(shooter, target, zone, gameMode)) return
+        if (SpawnManager.hasActiveShield(target, nowMs)) {
+            outValidation.appliedDamage = 0
+            outValidation.hitKind = HitKind.SHIELD
+            return
+        }
+        val safeBase = reportedBaseDamage.coerceIn(1, DamageConfig.MAX_ALLOWED_BASE_DAMAGE)
+        val dmg = DamageConfig.computeDamage(safeBase, zone)
+        if (dmg > 0) {
+            outValidation.appliedDamage = dmg
+            outValidation.hitKind = if (zone.isHead) HitKind.HEAD else HitKind.BODY
+        }
+    }
+
+    private fun passesBaseHostChecks(
+        shooter: PlayerState,
+        target: PlayerState,
+        zone: HitboxZone,
+        gameMode: GameMode
+    ): Boolean {
+        if (!shooter.active || shooter.hp <= 0 || shooter.lifeState != PlayerLifeState.ALIVE.code) return false
+        if (!target.active || target.hp <= 0 || target.lifeState == PlayerLifeState.ELIMINATED.code) return false
+        if (shooter.id == target.id) return false
         if (!gameMode.allowsFriendlyFire &&
             gameMode.allowsTeams &&
             shooter.team != GameMode.TEAM_NONE &&
             shooter.team == target.team
         ) {
-            return 0
+            return false
         }
-        if (!zone.isValidHit) return 0
+        if (!zone.isValidHit) return false
 
         val dx = target.x - shooter.x
         val dy = target.y - shooter.y
         val dz = target.z - shooter.z
         val distSq = dx * dx + dy * dy + dz * dz
-        if (distSq > MAX_HIT_DISTANCE_SQ) return 0
+        if (distSq > MAX_HIT_DISTANCE_SQ) return false
 
         // Verificación básica de rango vertical acorde a postura sincronizada del objetivo
         val expectedHeight = PlayerState.hitboxHeightForPosture(target.posture) + MAX_POSTURE_HEIGHT_MARGIN
-        if (dy > expectedHeight + 4.5f || dy < -(expectedHeight + 4.5f)) return 0
+        if (dy > expectedHeight + 4.5f || dy < -(expectedHeight + 4.5f)) return false
 
         // Verificación angular ligera para descartar reportes imposibles (detrás del tirador)
         val horizDistSq = dx * dx + dz * dz
@@ -78,10 +130,8 @@ object CombatSystem {
             val lookZ = -kotlin.math.cos(shooter.yaw.toDouble()).toFloat()
             val dot = toTargetX * lookX + toTargetZ * lookZ
             // Margen amplio por latencia LAN (permite hasta ~105° respecto al yaw actual)
-            if (dot < -0.25f) return 0
+            if (dot < -0.25f) return false
         }
-
-        val safeBase = reportedBaseDamage.coerceIn(1, DamageConfig.MAX_ALLOWED_BASE_DAMAGE)
-        return DamageConfig.computeDamage(safeBase, zone)
+        return true
     }
 }

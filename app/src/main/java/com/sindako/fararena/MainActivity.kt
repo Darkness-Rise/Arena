@@ -248,6 +248,7 @@ class MainActivity : Activity() {
             activity = this,
             overlayView = pauseOverlay,
             onResume = {
+                renderer.setPaused(false)
                 if (roundEndController?.isVisible != true && matchHudController?.isScoreboardVisible() != true) {
                     hudOverlayView?.onHostResume()
                 }
@@ -298,6 +299,8 @@ class MainActivity : Activity() {
 
     private fun openPauseMenu() {
         matchHudController?.hideScoreboard()
+        gameRendererRef?.setPaused(true)
+        hudOverlayView?.clearReloadFeedback()
         pauseMenuController?.show()
         hudOverlayView?.onHostPause()
     }
@@ -397,6 +400,9 @@ class MainActivity : Activity() {
         super.onResume()
         applyImmersiveFullscreen()
         applyLiveSettingsFromPrefs()
+        if (pauseMenuController?.isVisible != true && roundEndController?.isVisible != true) {
+            gameRendererRef?.setPaused(false)
+        }
         gameSurfaceView?.onResume()
         if (inGameView) {
             if (pauseMenuController?.isVisible != true &&
@@ -412,6 +418,8 @@ class MainActivity : Activity() {
     override fun onPause() {
         stopHudUpdates()
         networkManager.setLocalReviveHeld(false)
+        gameRendererRef?.setPaused(true)
+        hudOverlayView?.clearReloadFeedback()
         hudOverlayView?.onHostPause()
         gameSurfaceView?.onPause()
         super.onPause()
