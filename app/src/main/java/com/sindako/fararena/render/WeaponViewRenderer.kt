@@ -3,6 +3,7 @@ package com.sindako.fararena.render
 import android.opengl.GLES20
 import android.opengl.Matrix
 import com.sindako.fararena.render.MinecraftSkinMapper.ArmModel
+import kotlin.math.sin
 
 /**
  * Renderizador en primera persona (viewmodel) del arma equipada y brazos Minecraft.
@@ -56,7 +57,8 @@ class WeaponViewRenderer(
         weaponTintHandle: Int,
         weaponPosHandle: Int,
         weaponNormalHandle: Int,
-        weaponColorHandle: Int
+        weaponColorHandle: Int,
+        shotCycleProgress: Float = 0f
     ) {
         // Limpiar profundidad para evitar clipping del viewmodel contra paredes cercanas
         GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
@@ -68,12 +70,19 @@ class WeaponViewRenderer(
         val reloadDip = if (isReloading) -0.15f else 0f
         val reloadPitch = if (isReloading) -16f else 0f
 
-        val wx = lerp(HIP_OFFSET_X, spec.adsOffsetX, adsBlend)
-        val wy = lerp(HIP_OFFSET_Y, spec.adsOffsetY, adsBlend) + bob + swapDip + reloadDip
-        val wz = lerp(HIP_OFFSET_Z, spec.adsOffsetZ, adsBlend) + recoilZ
-        val wyaw = lerp(HIP_YAW_DEG, 0f, adsBlend)
-        val wroll = lerp(HIP_ROLL_DEG, 0f, adsBlend)
-        val wpitch = recoilPitch * 0.45f + reloadPitch
+        // Ciclo de palanca de acción para M1887 entre disparos (sin allocations)
+        var leverCycleWave = 0f
+        if (spec.meshId == WeaponVisualRegistry.MESH_M1887 && !isReloading && shotCycleProgress > 0.08f && shotCycleProgress < 0.84f) {
+            val norm = (shotCycleProgress - 0.08f) / 0.76f
+            leverCycleWave = sin((norm * Math.PI).toFloat().toDouble()).toFloat()
+        }
+
+        val wx = lerp(HIP_OFFSET_X, spec.adsOffsetX, adsBlend) - leverCycleWave * 0.020f * (1f - adsBlend * 0.5f)
+        val wy = lerp(HIP_OFFSET_Y, spec.adsOffsetY, adsBlend) + bob + swapDip + reloadDip - leverCycleWave * 0.018f
+        val wz = lerp(HIP_OFFSET_Z, spec.adsOffsetZ, adsBlend) + recoilZ + leverCycleWave * 0.026f
+        val wyaw = lerp(HIP_YAW_DEG, 0f, adsBlend) + leverCycleWave * 5.0f
+        val wroll = lerp(HIP_ROLL_DEG, 0f, adsBlend) - leverCycleWave * (15.0f - adsBlend * 7.0f)
+        val wpitch = recoilPitch * 0.45f + reloadPitch + leverCycleWave * 10.5f
 
         // Pose del arma sin escala para anclaje anatómico de brazos 1:1
         Matrix.setIdentityM(vmWeaponPoseMatrix, 0)
@@ -105,16 +114,46 @@ class WeaponViewRenderer(
         GLES20.glEnableVertexAttribArray(rigTexCoordHandle)
         playerRig.bind(armModel, rigPosHandle, rigNormalHandle, rigTexCoordHandle)
 
-        // Brazo derecho anclado a la empuñadura de pistola
+        // Brazo derecho anclado a la empuñadura o al aro de la palanca
+        val rightX: Float
+        val rightY: Float
+        val rightZ: Float
+        when (spec.meshId) {
+            WeaponVisualRegistry.MESH_M1887 -> {
+                rightX = 0.008f
+                rightY = -0.072f - leverCycleWave * 0.045f
+                rightZ = 0.118f - leverCycleWave * 0.048f
+            }
+            WeaponVisualRegistry.MESH_BENELLI -> {
+                rightX = 0.015f
+                rightY = -0.092f
+                rightZ = 0.056f
+            }
+            WeaponVisualRegistry.MESH_M16 -> {
+                rightX = 0.015f
+                rightY = -0.086f
+                rightZ = 0.052f
+            }
+            WeaponVisualRegistry.MESH_BERETTA -> {
+                rightX = 0.014f
+                rightY = spec.gripOffsetY
+                rightZ = spec.gripOffsetZ
+            }
+            else -> {
+                rightX = RIGHT_GRIP_ANCHOR_X
+                rightY = RIGHT_GRIP_ANCHOR_Y
+                rightZ = RIGHT_GRIP_ANCHOR_Z
+            }
+        }
         Matrix.setIdentityM(vmScratchMatrix, 0)
         Matrix.translateM(
             vmScratchMatrix, 0,
-            RIGHT_GRIP_ANCHOR_X * spec.scale,
-            RIGHT_GRIP_ANCHOR_Y * spec.scale,
-            RIGHT_GRIP_ANCHOR_Z * spec.scale
+            rightX * spec.scale,
+            rightY * spec.scale,
+            rightZ * spec.scale
         )
         Matrix.rotateM(vmScratchMatrix, 0, 14f - adsBlend * 4f, 0f, 1f, 0f)
-        Matrix.rotateM(vmScratchMatrix, 0, 106f, 1f, 0f, 0f)
+        Matrix.rotateM(vmScratchMatrix, 0, 106f + leverCycleWave * 16f, 1f, 0f, 0f)
         Matrix.translateM(vmScratchMatrix, 0, 0f, -PlayerRig.HAND_OFFSET_Y, 0f)
         Matrix.multiplyMM(vmArmMatrix, 0, vmWeaponPoseMatrix, 0, vmScratchMatrix, 0)
 

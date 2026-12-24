@@ -1247,6 +1247,11 @@ class GameRenderer(
 
         // --- PASADA 4: Viewmodel FPS (brazos Minecraft + arma modular equipada) ---
         if (!thirdPersonView && networkManager.localHp > 0 && localLife == PlayerLifeState.ALIVE.code) {
+            val shotCycleProgress = if (fireCooldown > 0f && weaponCooldownSec > 0.05f) {
+                (fireCooldown / weaponCooldownSec).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
             weaponViewRenderer.draw(
                 spec = localWeaponSpec,
                 animator = localAnimator,
@@ -1276,7 +1281,8 @@ class GameRenderer(
                 weaponTintHandle = weaponTintHandle,
                 weaponPosHandle = weaponPosHandle,
                 weaponNormalHandle = weaponNormalHandle,
-                weaponColorHandle = weaponColorHandle
+                weaponColorHandle = weaponColorHandle,
+                shotCycleProgress = shotCycleProgress
             )
         }
 
