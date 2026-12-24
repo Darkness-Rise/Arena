@@ -4,10 +4,10 @@ package com.sindako.fararena
  * Controlador autoritativo para el modo 4v4 sin respawn (`GameMode.TEAM_DEATHMATCH`).
  *
  * - Capacidad máxima: 4 jugadores por equipo (`ALPHA` vs `BRAVO`), sin fuego amigo.
- * - Ciclo de vida por ronda: `ALIVE` -> `KNOCKED` (sangrado 20s) -> `ELIMINATED` (o `ALIVE` vía `REVIVE`).
+ * - Ciclo por ronda: `ROUND_PREP` (bloqueo en zona de spawn) -> `ROUND_ACTIVE` -> `ROUND_INTERMISSION`.
+ * - Supervivencia: `ALIVE` -> `KNOCKED` (sangrado 20s) -> `ELIMINATED` (o `ALIVE` vía `REVIVE`).
  * - Remate (`FINISH`): impacto armado o `MELEE` sobre un objetivo `KNOCKED` lo elimina al instante.
- * - Múltiples rondas (Mejor de 3 / Mejor de 5) con intermedio breve antes del siguiente round
- *   y cierre final (`MatchState.PHASE_ENDED`) al alcanzar `roundsToWin`.
+ * - Victoria de partida: primero en alcanzar `TARGET_ROUND_WINS` (4 rondas ganadas).
  * - Cero asignaciones de memoria durante el bucle de tick.
  */
 class TeamMatchController {
@@ -41,6 +41,7 @@ class TeamMatchController {
 
         var roundEnded: Boolean = false
         var matchEnded: Boolean = false
+        var prepEnded: Boolean = false
         var startNextRound: Boolean = false
         var roundWinnerTeam: Int = GameMode.TEAM_NONE
         var roundEndReason: Int = MatchState.END_REASON_TEAM_WIPED
@@ -50,6 +51,7 @@ class TeamMatchController {
             bleedElimCount = 0
             roundEnded = false
             matchEnded = false
+            prepEnded = false
             startNextRound = false
             roundWinnerTeam = GameMode.TEAM_NONE
             roundEndReason = MatchState.END_REASON_TEAM_WIPED
@@ -60,21 +62,40 @@ class TeamMatchController {
     val damageOutcome: DamageOutcome = DamageOutcome()
     val tickEvent: TickEvent = TickEvent()
 
+    var alphaWins: Int = 0
+        private set
+    var bravoWins: Int = 0
+        private set
+    var roundNumber: Int = 1
+        private set
+    var roundPhase: Int = MatchState.PHASE_ROUND_PREP
+        private set
+    var phaseRemainingMs: Long = PlayerLifeState.PREP_DURATION_MS
+        private set
+
     private var roundElapsedMs: Long = 0L
+    private var prepRemainingMs: Long = 0L
     private var intermissionRemainingMs: Long = 0L
 
-    fun resetMatch(matchState: MatchState, roundsToWin: Int) {
-        val safeRounds = roundsToWin.coerceIn(1, 10)
+    fun resetMatch(matchState: MatchState, roundsToWin: Int = TARGET_ROUND_WINS) {
+        val safeRounds = if (roundsToWin <= 0) TARGET_ROUND_WINS else roundsToWin.coerceIn(1, 10)
         matchState.roundsToWin = safeRounds
         matchState.killLimit = safeRounds
         matchState.currentRound = 1
-        matchState.phase = MatchState.PHASE_ACTIVE
+        matchState.phase = MatchState.PHASE_ROUND_PREP
+        matchState.phaseRemainingMs = PlayerLifeState.PREP_DURATION_MS.toInt()
         matchState.alphaScore = 0
         matchState.bravoScore = 0
         matchState.winnerTeam = GameMode.TEAM_NONE
         matchState.winnerPlayerId = -1
         matchState.lastRoundWinnerTeam = GameMode.TEAM_NONE
         matchState.lastRoundEndReason = MatchState.END_REASON_TEAM_WIPED
+        alphaWins = 0
+        bravoWins = 0
+        roundNumber = 1
+        roundPhase = MatchState.PHASE_ROUND_PREP
+        prepRemainingMs = PlayerLifeState.PREP_DURATION_MS
+        phaseRemainingMs = prepRemainingMs
         roundElapsedMs = 0L
         intermissionRemainingMs = 0L
         damageOutcome.reset()
@@ -145,7 +166,12 @@ class TeamMatchController {
     fun startNewRound(players: Array<PlayerState>, matchState: MatchState) {
         roundElapsedMs = 0L
         intermissionRemainingMs = 0L
-        matchState.phase = MatchState.PHASE_ACTIVE
+        prepRemainingMs = PlayerLifeState.PREP_DURATION_MS
+        roundNumber = matchState.currentRound
+        roundPhase = MatchState.PHASE_ROUND_PREP
+        phaseRemainingMs = prepRemainingMs
+        matchState.phase = MatchState.PHASE_ROUND_PREP
+        matchState.phaseRemainingMs = prepRemainingMs.toInt()
         for (i in 0 until players.size) {
             val p = players[i]
             if (p.active) {
@@ -281,11 +307,17 @@ class TeamMatchController {
     ): TickEvent {
         tickEvent.reset()
         if (matchState.phase == MatchState.PHASE_ENDED) {
+            roundPhase = MatchState.PHASE_ENDED
+            phaseRemainingMs = 0L
+            matchState.phaseRemainingMs = 0
             return tickEvent
         }
 
         if (matchState.phase == MatchState.PHASE_ROUND_INTERMISSION) {
             intermissionRemainingMs = (intermissionRemainingMs - dtMs).coerceAtLeast(0L)
+            roundPhase = MatchState.PHASE_ROUND_INTERMISSION
+            phaseRemainingMs = intermissionRemainingMs
+            matchState.phaseRemainingMs = intermissionRemainingMs.toInt()
             if (intermissionRemainingMs <= 0L) {
                 matchState.currentRound++
                 startNewRound(players, matchState)
@@ -294,6 +326,25 @@ class TeamMatchController {
             return tickEvent
         }
 
+        if (matchState.phase == MatchState.PHASE_ROUND_PREP) {
+            prepRemainingMs = (prepRemainingMs - dtMs).coerceAtLeast(0L)
+            roundPhase = MatchState.PHASE_ROUND_PREP
+            phaseRemainingMs = prepRemainingMs
+            matchState.phaseRemainingMs = prepRemainingMs.toInt()
+            if (prepRemainingMs <= 0L) {
+                matchState.phase = MatchState.PHASE_ACTIVE
+                roundPhase = MatchState.PHASE_ACTIVE
+                phaseRemainingMs = (roundSecondsRemaining.coerceAtLeast(0) * 1000L)
+                matchState.phaseRemainingMs = phaseRemainingMs.toInt().coerceAtMost(600_000)
+                tickEvent.prepEnded = true
+            }
+            return tickEvent
+        }
+
+        roundPhase = MatchState.PHASE_ACTIVE
+        roundNumber = matchState.currentRound
+        phaseRemainingMs = (roundSecondsRemaining.coerceAtLeast(0) * 1000L)
+        matchState.phaseRemainingMs = phaseRemainingMs.toInt().coerceAtMost(600_000)
         roundElapsedMs += dtMs
 
         // Limpiar referencias previas de target de reanimación en jugadores activos
@@ -501,6 +552,9 @@ class TeamMatchController {
         } else if (winningTeam == GameMode.TEAM_BRAVO) {
             matchState.bravoScore++
         }
+        alphaWins = matchState.alphaScore
+        bravoWins = matchState.bravoScore
+        roundNumber = completedRound
         matchState.lastRoundWinnerTeam = winningTeam
         matchState.lastRoundEndReason = endReason
 
@@ -509,11 +563,11 @@ class TeamMatchController {
         tickEvent.roundEndReason = endReason
 
         val matchFinished = matchState.alphaScore >= matchState.roundsToWin ||
-            matchState.bravoScore >= matchState.roundsToWin ||
-            (endReason == MatchState.END_REASON_TIME_EXPIRED && completedRound >= (matchState.roundsToWin * 2 - 1))
+            matchState.bravoScore >= matchState.roundsToWin
 
         if (matchFinished) {
             matchState.phase = MatchState.PHASE_ENDED
+            matchState.phaseRemainingMs = 0
             matchState.endReason = endReason
             matchState.winnerTeam = when {
                 matchState.alphaScore > matchState.bravoScore -> GameMode.TEAM_ALPHA
@@ -521,16 +575,22 @@ class TeamMatchController {
                 else -> winningTeam
             }
             matchState.winnerPlayerId = -1
+            roundPhase = MatchState.PHASE_ENDED
+            phaseRemainingMs = 0L
             tickEvent.matchEnded = true
         } else {
             matchState.phase = MatchState.PHASE_ROUND_INTERMISSION
             intermissionRemainingMs = PlayerLifeState.INTERMISSION_MS
+            roundPhase = MatchState.PHASE_ROUND_INTERMISSION
+            phaseRemainingMs = intermissionRemainingMs
+            matchState.phaseRemainingMs = intermissionRemainingMs.toInt()
             tickEvent.roundEnded = true
         }
     }
 
     companion object {
         const val MAX_TEAM_SIZE: Int = 4
+        const val TARGET_ROUND_WINS: Int = 4
         private const val LATE_JOIN_GRACE_MS: Long = 10_000L
     }
 }

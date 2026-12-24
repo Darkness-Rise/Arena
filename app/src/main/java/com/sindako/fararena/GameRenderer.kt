@@ -531,26 +531,28 @@ class GameRenderer(
 
         val isOffline = networkManager.role == NetworkManager.Role.OFFLINE
         val netActive = !networkSnapshotStopped && !networkManager.isSessionClosed
-        val matchLocked = networkManager.matchPhase != MatchState.PHASE_ACTIVE
-        if (isOffline && !matchLocked) {
-            networkManager.stepOfflineTimer(deltaTime)
-        } else if (isOffline && networkManager.matchPhase == MatchState.PHASE_ROUND_INTERMISSION) {
+        val curPhase = networkManager.matchPhase
+        val isPrepPhase = curPhase == MatchState.PHASE_ROUND_PREP
+        val matchLocked = curPhase != MatchState.PHASE_ACTIVE
+        if (isOffline && curPhase != MatchState.PHASE_ENDED) {
             networkManager.stepOfflineTimer(deltaTime)
         }
 
         val localLife = networkManager.localLifeState
         val localAlive = !matchLocked && networkManager.localHp > 0 && localLife == PlayerLifeState.ALIVE.code
+        val localPrepAlive = isPrepPhase && networkManager.localHp > 0 && localLife == PlayerLifeState.ALIVE.code
         val localKnocked = !matchLocked && networkManager.localHp > 0 && localLife == PlayerLifeState.KNOCKED.code
-        val localCanMove = localAlive || localKnocked
+        val localCanMove = localAlive || localKnocked || localPrepAlive
+        val canControlGear = localAlive || localPrepAlive
 
         // Entradas multitáctiles (cero allocations)
         val wantFire = hudOverlay.consumeInputs(inputScratch)
         val actionFlags = hudOverlay.consumeActionFlags()
-        val wantJump = localAlive && (actionFlags and HudOverlayView.FLAG_JUMP) != 0
-        val crouchHeld = localAlive && (actionFlags and HudOverlayView.FLAG_CROUCH) != 0
-        val wantAds = localAlive && (actionFlags and HudOverlayView.FLAG_ADS) != 0
-        val wantReload = localAlive && (actionFlags and HudOverlayView.FLAG_RELOAD) != 0
-        val wantSwap = localAlive && (actionFlags and HudOverlayView.FLAG_SWAP_WEAPON) != 0
+        val wantJump = canControlGear && (actionFlags and HudOverlayView.FLAG_JUMP) != 0
+        val crouchHeld = canControlGear && (actionFlags and HudOverlayView.FLAG_CROUCH) != 0
+        val wantAds = canControlGear && (actionFlags and HudOverlayView.FLAG_ADS) != 0
+        val wantReload = canControlGear && (actionFlags and HudOverlayView.FLAG_RELOAD) != 0
+        val wantSwap = canControlGear && (actionFlags and HudOverlayView.FLAG_SWAP_WEAPON) != 0
 
         isAdsActive = wantAds
         val targetAdsBlend = if (isAdsActive) 1f else 0f
@@ -579,7 +581,7 @@ class GameRenderer(
                 reloadTimer = reloadTotalSec
             }
         }
-        if (localAlive && reloadTimer > 0f) {
+        if (canControlGear && reloadTimer > 0f) {
             reloadTimer -= deltaTime
             if (reloadTimer <= 0f) {
                 reloadTimer = 0f
@@ -591,7 +593,7 @@ class GameRenderer(
 
         val moveX = if (localCanMove) inputScratch[0] else 0f
         val moveY = if (localCanMove) inputScratch[1] else 0f
-        if (!matchLocked) {
+        if (!matchLocked || isPrepPhase) {
             cameraYaw += inputScratch[2]
             cameraPitch -= inputScratch[3]
             if (cameraPitch > MAX_PITCH_RAD) cameraPitch = MAX_PITCH_RAD
@@ -645,6 +647,13 @@ class GameRenderer(
                 playerHeight = PlayerState.hitboxHeightForPosture(localPosture),
                 prevY = prevY
             )
+            if (isPrepPhase && networkManager.gameMode.allowsTeams) {
+                ArenaCollider.clampToSpawnZone(
+                    inOutPos = movePosScratch,
+                    radius = ArenaCollider.PLAYER_RADIUS,
+                    team = networkManager.localTeam
+                )
+            }
             playerX = movePosScratch[0]
             playerY = movePosScratch[1]
             playerZ = movePosScratch[2]

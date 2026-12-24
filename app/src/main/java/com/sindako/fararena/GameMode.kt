@@ -30,8 +30,8 @@ enum class GameMode(
         wireCode = 1,
         displayName = "4v4 Sin Respawn",
         shortLabel = "4v4",
-        description = "4v4 sin respawn · Derribo, reanimación y remate",
-        defaultKillLimit = 2,
+        description = "4v4 sin respawn · Primero a 4 rondas · Prep, derribo y remate",
+        defaultKillLimit = TeamMatchController.TARGET_ROUND_WINS,
         allowsTeams = true,
         allowsFriendlyFire = false,
         isRoundBased = true

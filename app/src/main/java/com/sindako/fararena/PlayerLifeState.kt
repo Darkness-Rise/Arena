@@ -16,6 +16,7 @@ enum class PlayerLifeState(val code: Int) {
         const val REVIVE_RADIUS_SQ: Float = REVIVE_RADIUS * REVIVE_RADIUS
         const val REVIVE_RETURN_HP: Int = 45
         const val INTERMISSION_MS: Long = 3_500L
+        const val PREP_DURATION_MS: Long = 6_000L
 
         fun fromCode(code: Int): PlayerLifeState {
             return when (code) {

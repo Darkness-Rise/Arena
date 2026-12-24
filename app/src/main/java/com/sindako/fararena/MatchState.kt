@@ -11,7 +11,8 @@ class MatchState {
     var alphaScore: Int = 0
     var bravoScore: Int = 0
     var currentRound: Int = 1
-    var roundsToWin: Int = 2
+    var roundsToWin: Int = 4
+    var phaseRemainingMs: Int = 0
     var winnerTeam: Int = GameMode.TEAM_NONE
     var winnerPlayerId: Int = -1
     var endReason: Int = END_REASON_KILL_LIMIT
@@ -24,10 +25,11 @@ class MatchState {
 
     fun reset(mode: GameMode, limit: Int = mode.defaultKillLimit) {
         gameMode = mode
-        phase = PHASE_ACTIVE
+        phase = if (mode.isRoundBased) PHASE_ROUND_PREP else PHASE_ACTIVE
         killLimit = limit.coerceIn(1, 100)
-        roundsToWin = if (mode.isRoundBased) limit.coerceIn(1, 10) else 2
+        roundsToWin = if (mode.isRoundBased) limit.coerceIn(1, 10) else TeamMatchController.TARGET_ROUND_WINS
         currentRound = 1
+        phaseRemainingMs = if (mode.isRoundBased) PlayerLifeState.PREP_DURATION_MS.toInt() else 0
         alphaScore = 0
         bravoScore = 0
         winnerTeam = GameMode.TEAM_NONE
@@ -170,6 +172,7 @@ class MatchState {
         bravoScore = other.bravoScore
         currentRound = other.currentRound
         roundsToWin = other.roundsToWin
+        phaseRemainingMs = other.phaseRemainingMs
         winnerTeam = other.winnerTeam
         winnerPlayerId = other.winnerPlayerId
         endReason = other.endReason
@@ -184,8 +187,10 @@ class MatchState {
 
     companion object {
         const val PHASE_ACTIVE: Int = 0
+        const val PHASE_ROUND_ACTIVE: Int = PHASE_ACTIVE
         const val PHASE_ENDED: Int = 1
         const val PHASE_ROUND_INTERMISSION: Int = 2
+        const val PHASE_ROUND_PREP: Int = 3
 
         const val END_REASON_KILL_LIMIT: Int = 0
         const val END_REASON_TIME_EXPIRED: Int = 1

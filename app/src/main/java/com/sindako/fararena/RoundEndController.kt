@@ -92,14 +92,13 @@ class RoundEndController(
         val isOffline = networkManager.role == NetworkManager.Role.OFFLINE
 
         modeView.text = if (mode.isRoundBased) {
-            val bestOf = if (matchStateScratch.roundsToWin >= 3) 5 else 3
-            "${mode.displayName.uppercase()} · MEJOR DE $bestOf"
+            "${mode.displayName.uppercase()} · PRIMERO A ${matchStateScratch.roundsToWin} RONDAS"
         } else {
             mode.displayName.uppercase()
         }
         reasonView.text = when (matchStateScratch.endReason) {
             MatchState.END_REASON_TIME_EXPIRED -> "Motivo: Tiempo agotado"
-            MatchState.END_REASON_TEAM_WIPED -> "Motivo: Rondas ganadas (${matchStateScratch.roundsToWin})"
+            MatchState.END_REASON_TEAM_WIPED -> "Motivo: ${matchStateScratch.roundsToWin} rondas ganadas"
             else -> "Motivo: Límite de ${matchStateScratch.killLimit} bajas"
         }
 

@@ -118,6 +118,29 @@ object ArenaCollider {
     }
 
     /**
+     * Mantiene la posición dentro de la zona de spawn del equipo durante `ROUND_PREP` (cero allocs).
+     */
+    fun clampToSpawnZone(
+        inOutPos: FloatArray,
+        radius: Float,
+        team: Int,
+        mapId: MapId = activeMapId
+    ) {
+        if (team != GameMode.TEAM_ALPHA && team != GameMode.TEAM_BRAVO) return
+        val spec = ArenaMapData.specFor(mapId)
+        val maxBoundX = spec.halfX - radius
+        val maxBoundZ = spec.halfZ - radius
+        val gateOffset = if (mapId == MapId.CARGO_YARD) 13.4f else 12.5f
+
+        inOutPos[0] = clamp(inOutPos[0], -maxBoundX, maxBoundX)
+        if (team == GameMode.TEAM_ALPHA) {
+            inOutPos[2] = clamp(inOutPos[2], gateOffset + radius, maxBoundZ)
+        } else {
+            inOutPos[2] = clamp(inOutPos[2], -maxBoundZ, -(gateOffset + radius))
+        }
+    }
+
+    /**
      * Ajusta la cámara en tercera persona para no atravesar paredes ni obstáculos.
      */
     fun clampThirdPersonCamera(

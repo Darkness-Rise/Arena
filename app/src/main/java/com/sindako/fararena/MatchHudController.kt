@@ -211,6 +211,7 @@ class MatchHudController(
         }
 
         val shieldOn = !isKnocked && !isEliminated && hp > 0 &&
+            networkManager.matchPhase == MatchState.PHASE_ACTIVE &&
             networkManager.localShieldActive && networkManager.localShieldRemainingMs > 0
         if (shieldOn) {
             val tenths = ((networkManager.localShieldRemainingMs + 99) / 100).coerceAtLeast(1)
@@ -225,11 +226,18 @@ class MatchHudController(
         }
 
         val totalSec = networkManager.remainingRoundSeconds.coerceAtLeast(0)
-        val mins = totalSec / 60
-        val secs = totalSec % 60
-        val secStr = if (secs < 10) "0$secs" else "$secs"
-        val minStr = if (mins < 10) "0$mins" else "$mins"
-        timerTextView.text = "$minStr:$secStr"
+        if (mode.isRoundBased && networkManager.matchPhase == MatchState.PHASE_ROUND_PREP) {
+            val prepSec = ((networkManager.phaseRemainingMs + 999) / 1000).coerceAtLeast(1)
+            timerTextView.text = "PREP ${prepSec}s"
+            timerTextView.setBackgroundColor(Color.argb(216, 45, 43, 140))
+        } else {
+            val mins = totalSec / 60
+            val secs = totalSec % 60
+            val secStr = if (secs < 10) "0$secs" else "$secs"
+            val minStr = if (mins < 10) "0$mins" else "$mins"
+            timerTextView.text = "$minStr:$secStr"
+            timerTextView.setBackgroundColor(Color.argb(175, 45, 43, 140))
+        }
 
         if (mode.allowsTeams) {
             val myTeam = networkManager.localTeam
@@ -243,7 +251,7 @@ class MatchHudController(
             }
             if (mode.isRoundBased) {
                 modeScoreTextView.text =
-                    "R${networkManager.currentRoundNumber} · ALPHA ${networkManager.alphaScore}-${networkManager.bravoScore} BRAVO (A ${networkManager.roundsToWin})"
+                    "R${networkManager.roundNumber} · ALPHA ${networkManager.alphaWins}-${networkManager.bravoWins} BRAVO (A ${networkManager.roundsToWin})"
             } else {
                 modeScoreTextView.text = "ALPHA ${networkManager.alphaScore} - ${networkManager.bravoScore} BRAVO"
             }
@@ -404,6 +412,18 @@ class MatchHudController(
             return
         }
         when {
+            networkManager.matchPhase == MatchState.PHASE_ROUND_PREP -> {
+                val prepSec = ((networkManager.phaseRemainingMs + 999) / 1000).coerceAtLeast(1)
+                formatSb.setLength(0)
+                formatSb.append("PREPARACIÓN · RONDA ")
+                formatSb.append(networkManager.roundNumber)
+                formatSb.append(" · ")
+                formatSb.append(prepSec)
+                formatSb.append("s (ZONA SPAWN)")
+                roundBannerView.setTextColor(Color.rgb(168, 224, 255))
+                roundBannerView.text = formatSb.toString()
+                roundBannerView.visibility = View.VISIBLE
+            }
             networkManager.matchPhase == MatchState.PHASE_ROUND_INTERMISSION -> {
                 val winTeam = networkManager.roundBannerTeam
                 val roundNum = networkManager.roundBannerCompletedRound

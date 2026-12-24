@@ -146,8 +146,17 @@ class NetworkManager(context: Context) {
         private set
 
     @Volatile
-    var roundsToWin: Int = 2
+    var roundsToWin: Int = TeamMatchController.TARGET_ROUND_WINS
         private set
+
+    @Volatile
+    var phaseRemainingMs: Int = 0
+        private set
+
+    val roundPhase: Int get() = matchPhase
+    val roundNumber: Int get() = currentRoundNumber
+    val alphaWins: Int get() = alphaScore
+    val bravoWins: Int get() = bravoScore
 
     @Volatile
     var roundBannerTeam: Int = GameMode.TEAM_NONE
@@ -283,6 +292,7 @@ class NetworkManager(context: Context) {
     private val teamMatchController: TeamMatchController = TeamMatchController()
     private val fastPlayerTeams: IntArray = IntArray(PlayerState.MAX_PLAYERS)
     private val hostRespawnScratch: FloatArray = FloatArray(3)
+    private val clientClampScratch: FloatArray = FloatArray(3)
     private val parsedIdsScratch: IntArray = IntArray(PlayerState.MAX_PLAYERS)
     private var respawnSeedCounter: Int = 0
     private var offlineTimerAccumSec: Float = 0f
@@ -556,6 +566,7 @@ class NetworkManager(context: Context) {
                 dst.remainingSeconds = remainingRoundSeconds.coerceAtLeast(0)
                 dst.currentRound = matchState.currentRound
                 dst.roundsToWin = matchState.roundsToWin
+                dst.phaseRemainingMs = matchState.phaseRemainingMs
                 dst.entryCount = latestScoreboard.entryCount
                 for (i in 0 until LanProtocol.MAX_SCOREBOARD_PLAYERS) {
                     val src = latestScoreboard.entries[i]
@@ -587,6 +598,7 @@ class NetworkManager(context: Context) {
                 dst.remainingSeconds = remainingRoundSeconds.coerceAtLeast(0)
                 dst.currentRound = matchState.currentRound
                 dst.roundsToWin = matchState.roundsToWin
+                dst.phaseRemainingMs = matchState.phaseRemainingMs
                 var count = 0
                 for (i in 0 until PlayerState.MAX_PLAYERS) {
                     val p = players[i]
@@ -749,6 +761,7 @@ class NetworkManager(context: Context) {
         bravoScore = matchState.bravoScore
         currentRoundNumber = matchState.currentRound
         roundsToWin = matchState.roundsToWin
+        phaseRemainingMs = matchState.phaseRemainingMs
         winnerTeam = matchState.winnerTeam
         winnerPlayerId = matchState.winnerPlayerId
         roundEndReason = matchState.endReason
@@ -840,6 +853,17 @@ class NetworkManager(context: Context) {
                     )
                     scoreboardVersion++
                 }
+                if (tEvent.prepEnded) {
+                    for (i in 0 until PlayerState.MAX_PLAYERS) {
+                        if (players[i].active) {
+                            SpawnManager.cancelShield(players[i])
+                        }
+                    }
+                    localSpawnShieldUntilMs = 0L
+                    localShieldActive = false
+                    localShieldRemainingMs = 0
+                    scoreboardVersion++
+                }
                 if (tEvent.roundEnded) {
                     roundBannerCompletedRound = tEvent.completedRoundNumber
                     roundBannerTeam = tEvent.roundWinnerTeam
@@ -858,15 +882,15 @@ class NetworkManager(context: Context) {
                         p.z = hostRespawnScratch[1]
                         p.yaw = hostRespawnScratch[2]
                         p.pitch = 0f
-                        SpawnManager.activateShield(p, now)
+                        SpawnManager.cancelShield(p)
                         if (i == 0) {
                             localHp = p.hp
                             localLifeState = p.lifeState
                             localBleedPct = 0
                             localRevivePct = 0
-                            localSpawnShieldUntilMs = p.spawnShieldUntilMs
-                            localShieldActive = true
-                            localShieldRemainingMs = p.spawnShieldRemainingMs
+                            localSpawnShieldUntilMs = 0L
+                            localShieldActive = false
+                            localShieldRemainingMs = 0
                             pendingRespawn = true
                             respawnX = p.x
                             respawnZ = p.z
@@ -1787,9 +1811,19 @@ class NetworkManager(context: Context) {
 
             p.lastSeenMs = now
             if (p.hp > 0 && p.lifeState != PlayerLifeState.ELIMINATED.code) {
-                p.x = x
+                var cleanX = x
+                var cleanZ = z
+                if (matchState.gameMode.isRoundBased && matchState.phase == MatchState.PHASE_ROUND_PREP) {
+                    clientClampScratch[0] = cleanX
+                    clientClampScratch[1] = y
+                    clientClampScratch[2] = cleanZ
+                    ArenaCollider.clampToSpawnZone(clientClampScratch, ArenaCollider.PLAYER_RADIUS, p.team, mapId)
+                    cleanX = clientClampScratch[0]
+                    cleanZ = clientClampScratch[2]
+                }
+                p.x = cleanX
                 p.y = y
-                p.z = z
+                p.z = cleanZ
                 p.yaw = yaw
                 p.pitch = pitch
                 if (p.lifeState == PlayerLifeState.KNOCKED.code) {
@@ -1797,12 +1831,12 @@ class NetworkManager(context: Context) {
                     p.wantRevive = false
                 } else {
                     p.posture = posture.coerceIn(PlayerState.POSTURE_STAND, PlayerState.POSTURE_SLIDE)
-                    p.wantRevive = wantRevive
+                    p.wantRevive = wantRevive && matchState.phase == MatchState.PHASE_ACTIVE
                 }
             } else {
                 p.wantRevive = false
             }
-            if (didFire && p.isAlive()) {
+            if (didFire && p.isAlive() && matchState.phase == MatchState.PHASE_ACTIVE) {
                 // Cancelar escudo inmediatamente si el jugador dispara o ataca
                 SpawnManager.cancelShield(p)
                 p.fired = true
@@ -1831,9 +1865,9 @@ class NetworkManager(context: Context) {
             id = playerId,
             seq = pushSeq,
             timestampMs = now,
-            x = x,
+            x = players[playerId].x,
             y = y,
-            z = z,
+            z = players[playerId].z,
             yaw = yaw,
             pitch = pitch,
             hp = snapHp,
@@ -2232,6 +2266,18 @@ class NetworkManager(context: Context) {
                             scoreboardDirty = true
                             scoreboardVersion++
                         }
+                        if (tEvent.prepEnded) {
+                            for (i in 0 until PlayerState.MAX_PLAYERS) {
+                                if (players[i].active) {
+                                    SpawnManager.cancelShield(players[i])
+                                }
+                            }
+                            localSpawnShieldUntilMs = 0L
+                            localShieldActive = false
+                            localShieldRemainingMs = 0
+                            scoreboardDirty = true
+                            scoreboardVersion++
+                        }
                         if (tEvent.roundEnded || tEvent.matchEnded) {
                             roundEndBurstPending = true
                             roundEndBurstIsFinal = tEvent.matchEnded
@@ -2263,15 +2309,15 @@ class NetworkManager(context: Context) {
                                 p.z = hostRespawnScratch[1]
                                 p.yaw = hostRespawnScratch[2]
                                 p.pitch = 0f
-                                SpawnManager.activateShield(p, now)
+                                SpawnManager.cancelShield(p)
                                 if (i == 0) {
                                     localHp = PlayerState.MAX_HP
                                     localLifeState = PlayerLifeState.ALIVE.code
                                     localBleedPct = 0
                                     localRevivePct = 0
-                                    localSpawnShieldUntilMs = p.spawnShieldUntilMs
-                                    localShieldActive = true
-                                    localShieldRemainingMs = p.spawnShieldRemainingMs
+                                    localSpawnShieldUntilMs = 0L
+                                    localShieldActive = false
+                                    localShieldRemainingMs = 0
                                     pendingRespawn = true
                                     respawnX = p.x
                                     respawnZ = p.z
@@ -2359,6 +2405,7 @@ class NetworkManager(context: Context) {
                     sendBuffer.put(matchState.currentRound.coerceIn(1, 99).toByte())
                     sendBuffer.put(matchState.roundsToWin.coerceIn(1, 20).toByte())
                     sendBuffer.put(matchState.lastRoundWinnerTeam.coerceIn(0, 2).toByte())
+                    sendBuffer.putInt(matchState.phaseRemainingMs.coerceAtLeast(0))
                     for (i in 0 until PlayerState.MAX_PLAYERS) {
                         val p = players[i]
                         if (!p.active) continue
@@ -2454,7 +2501,8 @@ class NetworkManager(context: Context) {
                     remainingSeconds = remainingRoundSeconds,
                     entryCount = activeCount,
                     currentRound = matchState.currentRound,
-                    roundsToWin = matchState.roundsToWin
+                    roundsToWin = matchState.roundsToWin,
+                    phaseRemainingMs = matchState.phaseRemainingMs
                 )
                 for (i in 0 until PlayerState.MAX_PLAYERS) {
                     val p = players[i]
@@ -2854,17 +2902,20 @@ class NetworkManager(context: Context) {
             latestScoreboard.remainingSeconds = recvScoreboardSnap.remainingSeconds
             latestScoreboard.currentRound = recvScoreboardSnap.currentRound
             latestScoreboard.roundsToWin = recvScoreboardSnap.roundsToWin
+            latestScoreboard.phaseRemainingMs = recvScoreboardSnap.phaseRemainingMs
             latestScoreboard.entryCount = recvScoreboardSnap.entryCount
 
             matchState.gameMode = GameMode.fromCode(recvScoreboardSnap.gameModeCode)
             matchState.phase = when (recvScoreboardSnap.phase) {
                 MatchState.PHASE_ENDED -> MatchState.PHASE_ENDED
                 MatchState.PHASE_ROUND_INTERMISSION -> MatchState.PHASE_ROUND_INTERMISSION
+                MatchState.PHASE_ROUND_PREP -> MatchState.PHASE_ROUND_PREP
                 else -> MatchState.PHASE_ACTIVE
             }
             matchState.killLimit = recvScoreboardSnap.killLimit
             matchState.roundsToWin = recvScoreboardSnap.roundsToWin
             matchState.currentRound = recvScoreboardSnap.currentRound
+            matchState.phaseRemainingMs = recvScoreboardSnap.phaseRemainingMs
             matchState.alphaScore = recvScoreboardSnap.alphaScore
             matchState.bravoScore = recvScoreboardSnap.bravoScore
             remainingRoundSeconds = recvScoreboardSnap.remainingSeconds
@@ -3160,7 +3211,7 @@ class NetworkManager(context: Context) {
             }
 
             // Leer bloque opcional de modo, marcador, fase, equipos y supervivencia 4v4
-            if (recvBuffer.remaining() >= 12) {
+            if (recvBuffer.remaining() >= 16) {
                 val modeCode = recvBuffer.get().toInt() and 0xFF
                 val phase = recvBuffer.get().toInt() and 0xFF
                 val kLimit = recvBuffer.get().toInt() and 0xFF
@@ -3171,26 +3222,32 @@ class NetworkManager(context: Context) {
                 val curRound = (recvBuffer.get().toInt() and 0xFF).coerceIn(1, 99)
                 val reqRoundsToWin = (recvBuffer.get().toInt() and 0xFF).coerceIn(1, 20)
                 val lastRndWinner = recvBuffer.get().toInt() and 0xFF
+                val phaseRemMs = recvBuffer.int.coerceAtLeast(0)
 
                 matchState.gameMode = GameMode.fromCode(modeCode)
                 matchState.phase = when (phase) {
                     MatchState.PHASE_ENDED -> MatchState.PHASE_ENDED
                     MatchState.PHASE_ROUND_INTERMISSION -> MatchState.PHASE_ROUND_INTERMISSION
+                    MatchState.PHASE_ROUND_PREP -> MatchState.PHASE_ROUND_PREP
                     else -> MatchState.PHASE_ACTIVE
                 }
                 matchState.killLimit = kLimit.coerceIn(1, 100)
                 matchState.roundsToWin = reqRoundsToWin
                 matchState.currentRound = curRound
+                matchState.phaseRemainingMs = phaseRemMs
                 matchState.alphaScore = aScore
                 matchState.bravoScore = bScore
                 matchState.winnerTeam = winTeam
                 matchState.winnerPlayerId = if (winPidRaw in 0 until PlayerState.MAX_PLAYERS) winPidRaw else -1
                 matchState.lastRoundWinnerTeam = lastRndWinner
 
-                if ((curRound != prevRound || (prevPhase == MatchState.PHASE_ROUND_INTERMISSION && matchState.phase == MatchState.PHASE_ACTIVE)) && myEntryHp > 0) {
-                    localSpawnShieldUntilMs = System.currentTimeMillis() + SpawnManager.DEFAULT_SPAWN_SHIELD_MS
-                    localShieldActive = true
-                    localShieldRemainingMs = SpawnManager.DEFAULT_SPAWN_SHIELD_MS.toInt()
+                val enteredNewPrep = prevPhase == MatchState.PHASE_ROUND_INTERMISSION &&
+                    matchState.phase != MatchState.PHASE_ROUND_INTERMISSION &&
+                    matchState.phase != MatchState.PHASE_ENDED
+                if ((curRound != prevRound || enteredNewPrep) && myEntryHp > 0) {
+                    localSpawnShieldUntilMs = 0L
+                    localShieldActive = false
+                    localShieldRemainingMs = 0
                     pendingRespawn = true
                     respawnX = mySpawnX
                     respawnZ = mySpawnZ
@@ -3339,7 +3396,8 @@ class NetworkManager(context: Context) {
         localBleedPct = 0
         localRevivePct = 0
         currentRoundNumber = 1
-        roundsToWin = 2
+        roundsToWin = TeamMatchController.TARGET_ROUND_WINS
+        phaseRemainingMs = 0
         roundBannerTeam = GameMode.TEAM_NONE
         roundBannerCompletedRound = 1
         canReviveTeammate = false

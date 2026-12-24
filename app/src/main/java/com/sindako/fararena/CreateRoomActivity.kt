@@ -155,9 +155,8 @@ class CreateRoomActivity : Activity() {
         modeDescView.text = currentMode.description
         if (currentMode.isRoundBased) {
             val roundsToWin = ROUND_WIN_OPTIONS[roundWinIdx]
-            val bestOf = if (roundsToWin >= 3) 5 else 3
             limitLabelView.setText(R.string.label_round_format)
-            limitValueView.text = "Mejor de $bestOf ($roundsToWin R)"
+            limitValueView.text = "Primero a $roundsToWin R"
         } else {
             val killLimit = KILL_LIMIT_OPTIONS[killLimitIdx]
             limitLabelView.setText(R.string.label_kill_limit)
@@ -207,6 +206,6 @@ class CreateRoomActivity : Activity() {
     companion object {
         private val ROUND_OPTIONS = intArrayOf(3, 5, 10)
         private val KILL_LIMIT_OPTIONS = intArrayOf(15, 20, 30, 40)
-        private val ROUND_WIN_OPTIONS = intArrayOf(2, 3)
+        private val ROUND_WIN_OPTIONS = intArrayOf(TeamMatchController.TARGET_ROUND_WINS, 3, 5)
     }
 }

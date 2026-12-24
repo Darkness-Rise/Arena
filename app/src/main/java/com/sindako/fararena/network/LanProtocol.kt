@@ -57,8 +57,8 @@ object LanProtocol {
     const val HIT_CONFIRM_BYTES: Int = 6
     // type(1) + playerId(1) + seq(4) + reason(1) = 7 bytes
     const val SESSION_EVENT_BYTES: Int = 7
-    // type(1) + seq(4) + mode(1) + phase(1) + killLimit(1) + alpha(2) + bravo(2) + remSec(2) + round(1) + roundsToWin(1) + count(1) = 17 bytes
-    const val SCOREBOARD_HEADER_BYTES: Int = 17
+    // type(1) + seq(4) + mode(1) + phase(1) + killLimit(1) + alpha(2) + bravo(2) + remSec(2) + round(1) + roundsToWin(1) + phaseRemMs(4) + count(1) = 21 bytes
+    const val SCOREBOARD_HEADER_BYTES: Int = 21
     // playerId(1) + team(1) + kills(1) + deaths(1) + flags(1) + weaponIndex(1) + lifeState(1) + bleedPct(1) + revivePct(1) = 9 bytes
     const val SCOREBOARD_ENTRY_BYTES: Int = 9
     const val MAX_SCOREBOARD_PLAYERS: Int = 8
@@ -158,7 +158,8 @@ object LanProtocol {
         var bravoScore: Int = 0
         var remainingSeconds: Int = 0
         var currentRound: Int = 1
-        var roundsToWin: Int = 2
+        var roundsToWin: Int = 4
+        var phaseRemainingMs: Int = 0
         var entryCount: Int = 0
         val entries: Array<ScoreboardEntry> = Array(MAX_SCOREBOARD_PLAYERS) { ScoreboardEntry() }
     }
@@ -564,20 +565,22 @@ object LanProtocol {
         remainingSeconds: Int,
         entryCount: Int,
         currentRound: Int = 1,
-        roundsToWin: Int = 2
+        roundsToWin: Int = 4,
+        phaseRemainingMs: Int = 0
     ) {
         out.clear()
         out.order(ByteOrder.BIG_ENDIAN)
         out.put(MSG_SCOREBOARD_SNAP.toByte())
         out.putInt(seq)
         out.put(gameModeCode.coerceIn(0, 1).toByte())
-        out.put(phase.coerceIn(0, 2).toByte())
+        out.put(phase.coerceIn(0, 3).toByte())
         out.put(killLimit.coerceIn(1, 100).toByte())
         out.putShort(alphaScore.coerceIn(0, 32000).toShort())
         out.putShort(bravoScore.coerceIn(0, 32000).toShort())
         out.putShort(remainingSeconds.coerceIn(0, 32000).toShort())
         out.put(currentRound.coerceIn(1, 99).toByte())
         out.put(roundsToWin.coerceIn(1, 20).toByte())
+        out.putInt(phaseRemainingMs.coerceAtLeast(0))
         out.put(entryCount.coerceIn(0, MAX_SCOREBOARD_PLAYERS).toByte())
     }
 
@@ -624,6 +627,7 @@ object LanProtocol {
         dst.remainingSeconds = buf.short.toInt() and 0xFFFF
         dst.currentRound = (buf.get().toInt() and 0xFF).coerceIn(1, 99)
         dst.roundsToWin = (buf.get().toInt() and 0xFF).coerceIn(1, 20)
+        dst.phaseRemainingMs = buf.int.coerceAtLeast(0)
         val count = (buf.get().toInt() and 0xFF).coerceIn(0, MAX_SCOREBOARD_PLAYERS)
         if (len < SCOREBOARD_HEADER_BYTES + count * SCOREBOARD_ENTRY_BYTES) return false
         dst.entryCount = count
