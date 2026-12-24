@@ -91,11 +91,16 @@ class RoundEndController(
         val myDeaths = if (myId in 0 until PlayerState.MAX_PLAYERS) matchStateScratch.playerDeaths[myId] else 0
         val isOffline = networkManager.role == NetworkManager.Role.OFFLINE
 
-        modeView.text = mode.displayName.uppercase()
-        reasonView.text = if (matchStateScratch.endReason == MatchState.END_REASON_TIME_EXPIRED) {
-            "Motivo: Tiempo agotado"
+        modeView.text = if (mode.isRoundBased) {
+            val bestOf = if (matchStateScratch.roundsToWin >= 3) 5 else 3
+            "${mode.displayName.uppercase()} · MEJOR DE $bestOf"
         } else {
-            "Motivo: Límite de ${matchStateScratch.killLimit} bajas"
+            mode.displayName.uppercase()
+        }
+        reasonView.text = when (matchStateScratch.endReason) {
+            MatchState.END_REASON_TIME_EXPIRED -> "Motivo: Tiempo agotado"
+            MatchState.END_REASON_TEAM_WIPED -> "Motivo: Rondas ganadas (${matchStateScratch.roundsToWin})"
+            else -> "Motivo: Límite de ${matchStateScratch.killLimit} bajas"
         }
 
         if (mode.allowsTeams) {
@@ -113,7 +118,11 @@ class RoundEndController(
                     else -> Color.rgb(245, 130, 125)
                 }
             )
-            scoreView.text = "ALPHA ${matchStateScratch.alphaScore}  -  ${matchStateScratch.bravoScore} BRAVO"
+            scoreView.text = if (mode.isRoundBased) {
+                "Rondas: ALPHA ${matchStateScratch.alphaScore}  -  ${matchStateScratch.bravoScore} BRAVO"
+            } else {
+                "ALPHA ${matchStateScratch.alphaScore}  -  ${matchStateScratch.bravoScore} BRAVO"
+            }
         } else {
             val winPid = matchStateScratch.winnerPlayerId
             val topKills = matchStateScratch.topFfaKills()

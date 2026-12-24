@@ -438,7 +438,10 @@ class UdpLanManager {
         skinId: Int,
         armModel: Int,
         posture: Int = PlayerState.POSTURE_STAND,
-        shieldActive: Boolean = false
+        shieldActive: Boolean = false,
+        lifeState: Int = 0,
+        bleedPct: Int = 0,
+        revivePct: Int = 0
     ) {
         if (sessionClosed.get() || id !in 0 until PlayerState.MAX_PLAYERS) return
         synchronized(lock) {
@@ -461,7 +464,10 @@ class UdpLanManager {
                 skinId = skinId,
                 armModel = armModel,
                 posture = posture,
-                shieldActive = shieldActive
+                shieldActive = shieldActive,
+                lifeState = lifeState,
+                bleedPct = bleedPct,
+                revivePct = revivePct
             )
         }
     }
@@ -470,6 +476,13 @@ class UdpLanManager {
         if (sessionClosed.get() || id !in 0 until PlayerState.MAX_PLAYERS) return
         synchronized(lock) {
             remoteBuffers[id].setLatestShield(shieldActive)
+        }
+    }
+
+    fun updateRemoteVitalState(id: Int, lifeState: Int, bleedPct: Int, revivePct: Int) {
+        if (sessionClosed.get() || id !in 0 until PlayerState.MAX_PLAYERS) return
+        synchronized(lock) {
+            remoteBuffers[id].setLatestVitalState(lifeState, bleedPct, revivePct)
         }
     }
 

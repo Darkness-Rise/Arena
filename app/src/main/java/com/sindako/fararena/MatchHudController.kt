@@ -40,6 +40,15 @@ class MatchHudController(
     private val netStatusTextView: TextView = rootView.findViewById(R.id.tv_hud_status)
     private val netDebugTextView: TextView = rootView.findViewById(R.id.tv_hud_net_debug)
     private val killFeedTextView: TextView = rootView.findViewById(R.id.tv_hud_killfeed)
+    private val squadContainer: LinearLayout = rootView.findViewById(R.id.ll_hud_squad)
+    private val mateViews: Array<TextView> = arrayOf(
+        rootView.findViewById(R.id.tv_hud_mate_0),
+        rootView.findViewById(R.id.tv_hud_mate_1),
+        rootView.findViewById(R.id.tv_hud_mate_2),
+        rootView.findViewById(R.id.tv_hud_mate_3)
+    )
+    private val roundBannerView: TextView = rootView.findViewById(R.id.tv_hud_round_banner)
+    private val reviveBtn: Button = rootView.findViewById(R.id.btn_hud_revive)
 
     private val scoreboardBtn: Button = rootView.findViewById(R.id.btn_hud_scoreboard)
     private val scoreboardOverlay: View = rootView.findViewById(R.id.scoreboard_overlay)
@@ -52,6 +61,11 @@ class MatchHudController(
     private val killFeedScratch: Array<LanProtocol.KillEventMessage> =
         Array(NetworkManager.MAX_KILL_FEED) { LanProtocol.KillEventMessage() }
     private val sortedIndices: IntArray = IntArray(LanProtocol.MAX_SCOREBOARD_PLAYERS)
+    private val squadIds: IntArray = IntArray(TeamMatchController.MAX_TEAM_SIZE)
+    private val squadHps: IntArray = IntArray(TeamMatchController.MAX_TEAM_SIZE)
+    private val squadStates: IntArray = IntArray(TeamMatchController.MAX_TEAM_SIZE)
+    private val squadBleeds: IntArray = IntArray(TeamMatchController.MAX_TEAM_SIZE)
+    private val squadRevives: IntArray = IntArray(TeamMatchController.MAX_TEAM_SIZE)
     private val formatSb: StringBuilder = StringBuilder(256)
     private val rowViews: Array<ScoreboardRowViews>
 
@@ -145,9 +159,20 @@ class MatchHudController(
     }
 
     fun update(renderer: GameRenderer?) {
+        val mode = networkManager.gameMode
+        val lifeState = networkManager.localLifeState
+        val isKnocked = mode.isRoundBased && lifeState == PlayerLifeState.KNOCKED.code
+        val isEliminated = mode.isRoundBased && lifeState == PlayerLifeState.ELIMINATED.code
+
         if (renderer != null) {
             val slotTag = WeaponSlot.fromIndex(renderer.hudActiveSlot).shortTag
-            if (renderer.hudIsMelee) {
+            if (isEliminated) {
+                ammoTextView.text = "ELIMINADO"
+                ammoTextView.setTextColor(Color.rgb(232, 118, 112))
+            } else if (isKnocked) {
+                ammoTextView.text = "DERRIBADO"
+                ammoTextView.setTextColor(Color.rgb(245, 184, 86))
+            } else if (renderer.hudIsMelee) {
                 ammoTextView.text = "$slotTag · MELEE"
                 ammoTextView.setTextColor(Color.rgb(168, 178, 255))
             } else if (renderer.hudIsReloading) {
@@ -162,7 +187,20 @@ class MatchHudController(
         }
 
         val hp = networkManager.localHp
-        if (hp <= 0) {
+        if (isEliminated) {
+            hpTextView.text = "ELIMINADO"
+            hpTextView.setTextColor(Color.rgb(245, 108, 102))
+        } else if (isKnocked) {
+            val revPct = networkManager.localRevivePct
+            if (revPct > 0) {
+                hpTextView.text = "REAN $revPct%"
+                hpTextView.setTextColor(Color.rgb(142, 224, 255))
+            } else {
+                val remBleed = (100 - networkManager.localBleedPct).coerceIn(0, 100)
+                hpTextView.text = "DERRIBADO · $remBleed%"
+                hpTextView.setTextColor(Color.rgb(245, 184, 86))
+            }
+        } else if (hp <= 0) {
             hpTextView.text = "HP: 0 (Respawn...)"
             hpTextView.setTextColor(Color.rgb(245, 108, 102))
         } else {
@@ -172,7 +210,8 @@ class MatchHudController(
             )
         }
 
-        val shieldOn = hp > 0 && networkManager.localShieldActive && networkManager.localShieldRemainingMs > 0
+        val shieldOn = !isKnocked && !isEliminated && hp > 0 &&
+            networkManager.localShieldActive && networkManager.localShieldRemainingMs > 0
         if (shieldOn) {
             val tenths = ((networkManager.localShieldRemainingMs + 99) / 100).coerceAtLeast(1)
             if (shieldTextView.visibility != View.VISIBLE || lastShieldTenths != tenths) {
@@ -192,7 +231,6 @@ class MatchHudController(
         val minStr = if (mins < 10) "0$mins" else "$mins"
         timerTextView.text = "$minStr:$secStr"
 
-        val mode = networkManager.gameMode
         if (mode.allowsTeams) {
             val myTeam = networkManager.localTeam
             teamBadgeTextView.visibility = View.VISIBLE
@@ -203,11 +241,20 @@ class MatchHudController(
                 teamBadgeTextView.text = "ALPHA"
                 teamBadgeTextView.setBackgroundColor(Color.rgb(45, 43, 140))
             }
-            modeScoreTextView.text = "ALPHA ${networkManager.alphaScore} - ${networkManager.bravoScore} BRAVO"
+            if (mode.isRoundBased) {
+                modeScoreTextView.text =
+                    "R${networkManager.currentRoundNumber} · ALPHA ${networkManager.alphaScore}-${networkManager.bravoScore} BRAVO (A ${networkManager.roundsToWin})"
+            } else {
+                modeScoreTextView.text = "ALPHA ${networkManager.alphaScore} - ${networkManager.bravoScore} BRAVO"
+            }
         } else {
             teamBadgeTextView.visibility = View.GONE
             modeScoreTextView.text = "FFA · ${networkManager.localKills}/${networkManager.killLimit}"
         }
+
+        updateSquadStrip(mode)
+        updateContextualReviveButton(mode)
+        updateRoundBanner(mode, isKnocked, isEliminated)
 
         val roleLabel = when (networkManager.role) {
             NetworkManager.Role.HOST -> "HOST"
@@ -246,6 +293,168 @@ class MatchHudController(
         }
     }
 
+    private fun updateSquadStrip(mode: GameMode) {
+        if (!mode.isRoundBased) {
+            if (squadContainer.visibility != View.GONE) {
+                squadContainer.visibility = View.GONE
+            }
+            return
+        }
+        if (squadContainer.visibility != View.VISIBLE) {
+            squadContainer.visibility = View.VISIBLE
+        }
+        val squadCount = networkManager.copySquadStatus(
+            outIds = squadIds,
+            outHps = squadHps,
+            outLifeStates = squadStates,
+            outBleedPcts = squadBleeds,
+            outRevivePcts = squadRevives
+        )
+        val localId = networkManager.localPlayerId
+        for (i in 0 until TeamMatchController.MAX_TEAM_SIZE) {
+            val view = mateViews[i]
+            if (i >= squadCount) {
+                view.text = "VACÍO"
+                view.setBackgroundColor(Color.argb(176, 18, 19, 24))
+                view.setTextColor(Color.rgb(107, 117, 144))
+                continue
+            }
+            val pid = squadIds[i]
+            val hp = squadHps[i]
+            val ls = squadStates[i]
+            val bleed = squadBleeds[i]
+            val rev = squadRevives[i]
+
+            formatSb.setLength(0)
+            if (pid == localId) {
+                formatSb.append("TÚ")
+            } else {
+                formatSb.append('#')
+                formatSb.append(pid)
+            }
+            when (ls) {
+                PlayerLifeState.ELIMINATED.code -> {
+                    formatSb.append(" · ELIM")
+                    view.setBackgroundColor(Color.argb(192, 46, 20, 24))
+                    view.setTextColor(Color.rgb(235, 118, 112))
+                }
+                PlayerLifeState.KNOCKED.code -> {
+                    if (rev > 0) {
+                        formatSb.append(" · REAN ")
+                        formatSb.append(rev)
+                        formatSb.append('%')
+                        view.setBackgroundColor(Color.argb(204, 28, 46, 86))
+                        view.setTextColor(Color.rgb(142, 224, 255))
+                    } else {
+                        val rem = (100 - bleed).coerceIn(0, 100)
+                        formatSb.append(" · DERR ")
+                        formatSb.append(rem)
+                        formatSb.append('%')
+                        view.setBackgroundColor(Color.argb(204, 58, 38, 16))
+                        view.setTextColor(Color.rgb(245, 184, 86))
+                    }
+                }
+                else -> {
+                    formatSb.append(" · ")
+                    formatSb.append(hp)
+                    formatSb.append("HP")
+                    view.setBackgroundColor(
+                        if (pid == localId) Color.argb(204, 34, 33, 98) else Color.argb(184, 22, 36, 30)
+                    )
+                    view.setTextColor(
+                        if (hp <= 25) Color.rgb(245, 152, 86) else Color.rgb(122, 232, 148)
+                    )
+                }
+            }
+            view.text = formatSb.toString()
+        }
+    }
+
+    private fun updateContextualReviveButton(mode: GameMode) {
+        val showRevive = mode.isRoundBased &&
+            networkManager.matchPhase == MatchState.PHASE_ACTIVE &&
+            networkManager.canReviveTeammate
+        if (showRevive) {
+            if (reviveBtn.visibility != View.VISIBLE) {
+                reviveBtn.visibility = View.VISIBLE
+            }
+            val pct = networkManager.nearbyTeammateRevivePct
+            if (pct > 0) {
+                formatSb.setLength(0)
+                formatSb.append("REANIMANDO ")
+                formatSb.append(pct)
+                formatSb.append('%')
+                reviveBtn.text = formatSb.toString()
+            } else {
+                reviveBtn.setText(R.string.btn_revive)
+            }
+        } else {
+            if (reviveBtn.visibility != View.GONE) {
+                reviveBtn.visibility = View.GONE
+                networkManager.setLocalReviveHeld(false)
+            }
+        }
+    }
+
+    private fun updateRoundBanner(mode: GameMode, isKnocked: Boolean, isEliminated: Boolean) {
+        if (!mode.isRoundBased) {
+            if (roundBannerView.visibility != View.GONE) {
+                roundBannerView.visibility = View.GONE
+            }
+            return
+        }
+        when {
+            networkManager.matchPhase == MatchState.PHASE_ROUND_INTERMISSION -> {
+                val winTeam = networkManager.roundBannerTeam
+                val roundNum = networkManager.roundBannerCompletedRound
+                formatSb.setLength(0)
+                formatSb.append("RONDA ")
+                formatSb.append(roundNum)
+                if (winTeam == GameMode.TEAM_NONE) {
+                    formatSb.append(" · EMPATE DE RONDA")
+                    roundBannerView.setTextColor(Color.rgb(228, 236, 255))
+                } else {
+                    formatSb.append(" · GANA ")
+                    formatSb.append(GameMode.teamShortLabel(winTeam))
+                    roundBannerView.setTextColor(
+                        if (winTeam == networkManager.localTeam) Color.rgb(122, 232, 148)
+                        else Color.rgb(245, 130, 125)
+                    )
+                }
+                roundBannerView.text = formatSb.toString()
+                roundBannerView.visibility = View.VISIBLE
+            }
+            isKnocked -> {
+                val revPct = networkManager.localRevivePct
+                formatSb.setLength(0)
+                if (revPct > 0) {
+                    formatSb.append("TE ESTÁN REANIMANDO · ")
+                    formatSb.append(revPct)
+                    formatSb.append('%')
+                    roundBannerView.setTextColor(Color.rgb(142, 224, 255))
+                } else {
+                    val remBleed = (100 - networkManager.localBleedPct).coerceIn(0, 100)
+                    formatSb.append("DERRIBADO · Sangrado ")
+                    formatSb.append(remBleed)
+                    formatSb.append('%')
+                    roundBannerView.setTextColor(Color.rgb(245, 184, 86))
+                }
+                roundBannerView.text = formatSb.toString()
+                roundBannerView.visibility = View.VISIBLE
+            }
+            isEliminated -> {
+                roundBannerView.text = "ELIMINADO · Esperando siguiente ronda"
+                roundBannerView.setTextColor(Color.rgb(245, 118, 112))
+                roundBannerView.visibility = View.VISIBLE
+            }
+            else -> {
+                if (roundBannerView.visibility != View.GONE) {
+                    roundBannerView.visibility = View.GONE
+                }
+            }
+        }
+    }
+
     private fun renderKillFeed() {
         val count = networkManager.copyKillFeed(killFeedScratch)
         if (count <= 0) {
@@ -266,6 +475,11 @@ class MatchHudController(
             if (ev.isHeadshot) {
                 formatSb.append(" [HS]")
             }
+            if (ev.isFinish) {
+                formatSb.append(" [REMATE]")
+            } else if (ev.isKnock) {
+                formatSb.append(" [DERRIBÓ]")
+            }
         }
         killFeedTextView.text = formatSb.toString()
         killFeedTextView.visibility = View.VISIBLE
@@ -280,9 +494,17 @@ class MatchHudController(
 
         formatSb.setLength(0)
         formatSb.append(mode.displayName.uppercase())
-        formatSb.append(" · LÍMITE ")
-        formatSb.append(scoreboardSnap.killLimit)
-        formatSb.append(" · ")
+        if (mode.isRoundBased) {
+            formatSb.append(" · RONDA ")
+            formatSb.append(scoreboardSnap.currentRound)
+            formatSb.append(" (A ")
+            formatSb.append(scoreboardSnap.roundsToWin)
+            formatSb.append(") · ")
+        } else {
+            formatSb.append(" · LÍMITE ")
+            formatSb.append(scoreboardSnap.killLimit)
+            formatSb.append(" · ")
+        }
         if (mins < 10) formatSb.append('0')
         formatSb.append(mins)
         formatSb.append(':')
@@ -291,8 +513,9 @@ class MatchHudController(
         scoreboardHeaderView.text = formatSb.toString()
 
         if (mode.allowsTeams) {
+            val prefix = if (mode.isRoundBased) "RONDAS " else ""
             scoreboardSummaryView.text =
-                "ALPHA ${scoreboardSnap.alphaScore}  ·  ${scoreboardSnap.bravoScore} BRAVO   |   " +
+                "${prefix}ALPHA ${scoreboardSnap.alphaScore}  ·  ${scoreboardSnap.bravoScore} BRAVO   |   " +
                 "TÚ: ${networkManager.localKills}B / ${networkManager.localDeaths}M"
         } else {
             scoreboardSummaryView.text =
@@ -349,6 +572,26 @@ class MatchHudController(
             val wName = WeaponCatalog.displayNameForIndex(e.weaponIndex)
             formatSb.setLength(0)
             when {
+                mode.isRoundBased && (e.lifeState == PlayerLifeState.ELIMINATED.code || !e.alive) -> {
+                    formatSb.append("ELIM · ")
+                    formatSb.append(wName)
+                    row.statusView.setTextColor(Color.rgb(245, 118, 112))
+                }
+                mode.isRoundBased && e.lifeState == PlayerLifeState.KNOCKED.code -> {
+                    if (e.revivePct > 0) {
+                        formatSb.append("REAN ")
+                        formatSb.append(e.revivePct)
+                        formatSb.append("% · ")
+                        formatSb.append(wName)
+                        row.statusView.setTextColor(Color.rgb(142, 224, 255))
+                    } else {
+                        formatSb.append("DERR ")
+                        formatSb.append((100 - e.bleedPct).coerceIn(0, 100))
+                        formatSb.append("% · ")
+                        formatSb.append(wName)
+                        row.statusView.setTextColor(Color.rgb(245, 184, 86))
+                    }
+                }
                 !e.alive -> {
                     formatSb.append("RESPAWN · ")
                     formatSb.append(wName)

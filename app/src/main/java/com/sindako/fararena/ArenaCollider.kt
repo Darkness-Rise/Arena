@@ -7,7 +7,7 @@ import kotlin.math.sqrt
 
 /**
  * Colisiones AABB/cápsula, oclusión de rayos contra cobertura y selección de respawn seguro.
- * Todos los métodos operan sin asignaciones de memoria (`0 allocs`).
+ * Soporta selección dinámica de mapa mediante [activeMapId] sin asignaciones de memoria (`0 allocs`).
  */
 object ArenaCollider {
 
@@ -15,23 +15,32 @@ object ArenaCollider {
     private const val CAMERA_WALL_MARGIN: Float = 0.35f
     private const val EPSILON: Float = 1.0e-5f
 
+    @Volatile
+    var activeMapId: MapId = MapId.ARENA_CORE
+        private set
+
+    fun setActiveMap(mapId: MapId) {
+        activeMapId = mapId
+    }
+
     /**
-     * Resuelve el movimiento del jugador contra perímetro y obstáculos de la arena.
+     * Resuelve el movimiento del jugador contra perímetro y obstáculos del mapa activo.
      * Escribe `(x, y, z)` corregidos en `inOutPos` y devuelve la altura de suelo/soporte bajo el jugador.
      */
     fun resolvePlayerMovement(
         inOutPos: FloatArray,
         radius: Float,
         playerHeight: Float,
-        prevY: Float
+        prevY: Float,
+        mapId: MapId = activeMapId
     ): Float {
+        val spec = ArenaMapData.specFor(mapId)
         var x = inOutPos[0]
         var y = inOutPos[1]
-        val z0 = inOutPos[2]
-        var z = z0
+        var z = inOutPos[2]
 
-        val maxBoundX = ArenaMapData.ARENA_HALF_X - radius
-        val maxBoundZ = ArenaMapData.ARENA_HALF_Z - radius
+        val maxBoundX = spec.halfX - radius
+        val maxBoundZ = spec.halfZ - radius
         if (x > maxBoundX) x = maxBoundX
         if (x < -maxBoundX) x = -maxBoundX
         if (z > maxBoundZ) z = maxBoundZ
@@ -39,8 +48,8 @@ object ArenaCollider {
 
         var floorY = 0f
         val rSq = radius * radius
-        val obstacles = ArenaMapData.OBSTACLES
-        val count = ArenaMapData.OBSTACLE_COUNT
+        val obstacles = spec.obstacles
+        val count = spec.obstacleCount
 
         for (pass in 0 until 2) {
             for (i in 0 until count) {
@@ -75,7 +84,6 @@ object ArenaCollider {
                         x += (dx / dist) * push
                         z += (dz / dist) * push
                     } else {
-                        // Centro dentro de la caja: empujar hacia el borde más cercano
                         val dLeft = abs(x - box.minX)
                         val dRight = abs(box.maxX - x)
                         val dFront = abs(z - box.minZ)
@@ -119,8 +127,10 @@ object ArenaCollider {
         desiredCamX: Float,
         desiredCamY: Float,
         desiredCamZ: Float,
-        outCamPos: FloatArray
+        outCamPos: FloatArray,
+        mapId: MapId = activeMapId
     ) {
+        val spec = ArenaMapData.specFor(mapId)
         val dx = desiredCamX - pivotX
         val dy = desiredCamY - pivotY
         val dz = desiredCamZ - pivotZ
@@ -130,7 +140,8 @@ object ArenaCollider {
             val hitDist = raycastWorld(
                 pivotX, pivotY, pivotZ,
                 dx * invLen, dy * invLen, dz * invLen,
-                len
+                len,
+                mapId
             )
             val safeDist = if (hitDist < len) max(0.25f, hitDist - 0.22f) else len
             outCamPos[0] = pivotX + dx * invLen * safeDist
@@ -142,15 +153,15 @@ object ArenaCollider {
             outCamPos[2] = desiredCamZ
         }
 
-        val limX = ArenaMapData.ARENA_HALF_X - CAMERA_WALL_MARGIN
-        val limZ = ArenaMapData.ARENA_HALF_Z - CAMERA_WALL_MARGIN
+        val limX = spec.halfX - CAMERA_WALL_MARGIN
+        val limZ = spec.halfZ - CAMERA_WALL_MARGIN
         outCamPos[0] = clamp(outCamPos[0], -limX, limX)
         outCamPos[2] = clamp(outCamPos[2], -limZ, limZ)
         if (outCamPos[1] < 0.25f) outCamPos[1] = 0.25f
     }
 
     /**
-     * Lanza un rayo contra el suelo, muros perimetrales y obstáculos estáticos de la arena.
+     * Lanza un rayo contra el suelo, muros perimetrales y obstáculos estáticos del mapa activo.
      * Devuelve la distancia más cercana de impacto (o [maxDist] si no choca con cobertura).
      */
     fun raycastWorld(
@@ -160,8 +171,10 @@ object ArenaCollider {
         dx: Float,
         dy: Float,
         dz: Float,
-        maxDist: Float
+        maxDist: Float,
+        mapId: MapId = activeMapId
     ): Float {
+        val spec = ArenaMapData.specFor(mapId)
         var bestT = maxDist
 
         // Suelo (y = 0)
@@ -172,38 +185,38 @@ object ArenaCollider {
             }
         }
 
-        // Paredes perimetrales (+/- ARENA_HALF_X, +/- ARENA_HALF_Z)
+        // Paredes perimetrales del mapa activo
         if (dx > EPSILON) {
-            val t = (ArenaMapData.ARENA_HALF_X - ox) / dx
+            val t = (spec.halfX - ox) / dx
             if (t > 0f && t < bestT) {
                 val hy = oy + dy * t
-                if (hy >= 0f && hy <= ArenaMapData.PERIMETER_WALL_HEIGHT) bestT = t
+                if (hy >= 0f && hy <= spec.perimeterHeight) bestT = t
             }
         } else if (dx < -EPSILON) {
-            val t = (-ArenaMapData.ARENA_HALF_X - ox) / dx
+            val t = (-spec.halfX - ox) / dx
             if (t > 0f && t < bestT) {
                 val hy = oy + dy * t
-                if (hy >= 0f && hy <= ArenaMapData.PERIMETER_WALL_HEIGHT) bestT = t
+                if (hy >= 0f && hy <= spec.perimeterHeight) bestT = t
             }
         }
 
         if (dz > EPSILON) {
-            val t = (ArenaMapData.ARENA_HALF_Z - oz) / dz
+            val t = (spec.halfZ - oz) / dz
             if (t > 0f && t < bestT) {
                 val hy = oy + dy * t
-                if (hy >= 0f && hy <= ArenaMapData.PERIMETER_WALL_HEIGHT) bestT = t
+                if (hy >= 0f && hy <= spec.perimeterHeight) bestT = t
             }
         } else if (dz < -EPSILON) {
-            val t = (-ArenaMapData.ARENA_HALF_Z - oz) / dz
+            val t = (-spec.halfZ - oz) / dz
             if (t > 0f && t < bestT) {
                 val hy = oy + dy * t
-                if (hy >= 0f && hy <= ArenaMapData.PERIMETER_WALL_HEIGHT) bestT = t
+                if (hy >= 0f && hy <= spec.perimeterHeight) bestT = t
             }
         }
 
         // Obstáculos AABB (método de slabs sin asignaciones)
-        val obstacles = ArenaMapData.OBSTACLES
-        val count = ArenaMapData.OBSTACLE_COUNT
+        val obstacles = spec.obstacles
+        val count = spec.obstacleCount
         for (i in 0 until count) {
             val b = obstacles[i]
             val tHit = rayIntersectsAabb(
@@ -282,12 +295,14 @@ object ArenaCollider {
         playerTeam: Int,
         players: Array<PlayerState>,
         seedCounter: Int,
-        outSpawn: FloatArray
+        outSpawn: FloatArray,
+        mapId: MapId = activeMapId
     ) {
+        val spec = ArenaMapData.specFor(mapId)
         val pool = when {
-            !mode.allowsTeams -> ArenaMapData.FFA_SPAWNS
-            playerTeam == GameMode.TEAM_BRAVO -> ArenaMapData.BRAVO_SPAWNS
-            else -> ArenaMapData.ALPHA_SPAWNS
+            !mode.allowsTeams -> spec.ffaSpawns
+            playerTeam == GameMode.TEAM_BRAVO -> spec.bravoSpawns
+            else -> spec.alphaSpawns
         }
         val poolSize = pool.size
         val startIdx = ((playerId + seedCounter) and 0x7FFFFFFF) % poolSize

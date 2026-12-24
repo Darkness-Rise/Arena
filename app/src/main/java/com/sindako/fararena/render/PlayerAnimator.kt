@@ -22,7 +22,8 @@ class PlayerAnimator {
         FALL,
         CROUCH,
         SLIDE,
-        SHOOT
+        SHOOT,
+        KNOCKED
     }
 
     var state: AnimState = AnimState.IDLE
@@ -276,12 +277,25 @@ class PlayerAnimator {
                 targetArmLeftPitch = if (isSlide) -18f else 56f + shootPulse * 10f
                 targetArmRightPitch = 88f + shootPulse * 12f
             }
+
+            AnimState.KNOCKED -> {
+                val crawlSwing = if (horizontalSpeed > WALK_THRESHOLD) swingSin * 14f else 0f
+                targetTorsoPitch = 62f
+                targetTorsoDropY = KNOCKED_DROP_Y
+                targetLegLeftPitch = -76f + crawlSwing
+                targetLegRightPitch = -66f - crawlSwing
+                targetArmLeftPitch = 28f + idleBreath * 3.0f + crawlSwing
+                targetArmLeftRoll = -12f
+                targetArmRightPitch = 30f - idleBreath * 3.0f - crawlSwing
+                targetArmRightRoll = 12f
+            }
         }
 
-        // Superponer retroceso del arma aunque esté corriendo/agachado
-        val targetRecoilZ = shootPulse * 0.14f
-        val targetRecoilPitch = shootPulse * 14f
-        targetArmRightPitch += shootPulse * 10f
+        // Superponer retroceso del arma aunque esté corriendo/agachado (no en estado KNOCKED)
+        val activeShootPulse = if (state == AnimState.KNOCKED) 0f else shootPulse
+        val targetRecoilZ = activeShootPulse * 0.14f
+        val targetRecoilPitch = activeShootPulse * 14f
+        targetArmRightPitch += activeShootPulse * 10f
 
         // Interpolación exponencial simple (independiente de tasa de frames)
         val alpha = clamp01(safeDt * BLEND_SPEED)
@@ -382,6 +396,7 @@ class PlayerAnimator {
         isShooting: Boolean
     ): AnimState {
         return when {
+            posture == PlayerState.POSTURE_KNOCKED -> AnimState.KNOCKED
             !grounded && verticalVelocity > 0.35f -> AnimState.JUMP
             !grounded && verticalVelocity < -0.35f -> AnimState.FALL
             isShooting -> AnimState.SHOOT
@@ -404,6 +419,7 @@ class PlayerAnimator {
     companion object {
         const val CROUCH_DROP_Y: Float = -0.22f
         const val SLIDE_DROP_Y: Float = -0.44f
+        const val KNOCKED_DROP_Y: Float = -0.58f
         private const val WALK_THRESHOLD: Float = 0.25f
         private const val RUN_THRESHOLD: Float = 4.1f
         private const val BLEND_SPEED: Float = 11.0f

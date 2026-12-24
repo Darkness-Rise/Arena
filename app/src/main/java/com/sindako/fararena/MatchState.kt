@@ -10,9 +10,13 @@ class MatchState {
     var killLimit: Int = GameMode.FFA_SKIRMISH.defaultKillLimit
     var alphaScore: Int = 0
     var bravoScore: Int = 0
+    var currentRound: Int = 1
+    var roundsToWin: Int = 2
     var winnerTeam: Int = GameMode.TEAM_NONE
     var winnerPlayerId: Int = -1
     var endReason: Int = END_REASON_KILL_LIMIT
+    var lastRoundWinnerTeam: Int = GameMode.TEAM_NONE
+    var lastRoundEndReason: Int = END_REASON_TEAM_WIPED
 
     val playerKills: IntArray = IntArray(PlayerState.MAX_PLAYERS)
     val playerDeaths: IntArray = IntArray(PlayerState.MAX_PLAYERS)
@@ -21,12 +25,16 @@ class MatchState {
     fun reset(mode: GameMode, limit: Int = mode.defaultKillLimit) {
         gameMode = mode
         phase = PHASE_ACTIVE
-        killLimit = limit.coerceIn(5, 100)
+        killLimit = limit.coerceIn(1, 100)
+        roundsToWin = if (mode.isRoundBased) limit.coerceIn(1, 10) else 2
+        currentRound = 1
         alphaScore = 0
         bravoScore = 0
         winnerTeam = GameMode.TEAM_NONE
         winnerPlayerId = -1
         endReason = END_REASON_KILL_LIMIT
+        lastRoundWinnerTeam = GameMode.TEAM_NONE
+        lastRoundEndReason = END_REASON_TEAM_WIPED
         for (i in 0 until PlayerState.MAX_PLAYERS) {
             playerKills[i] = 0
             playerDeaths[i] = 0
@@ -59,7 +67,7 @@ class MatchState {
         }
         if (killerId in 0 until PlayerState.MAX_PLAYERS && killerId != victimId) {
             playerKills[killerId]++
-            if (gameMode.allowsTeams) {
+            if (gameMode.allowsTeams && !gameMode.isRoundBased) {
                 val killerTeam = playerTeams[killerId]
                 if (killerTeam == GameMode.TEAM_ALPHA) {
                     alphaScore++
@@ -73,7 +81,19 @@ class MatchState {
 
     fun evaluateKillLimit() {
         if (phase == PHASE_ENDED) return
-        if (gameMode.allowsTeams) {
+        if (gameMode.isRoundBased) {
+            if (alphaScore >= roundsToWin) {
+                phase = PHASE_ENDED
+                endReason = END_REASON_TEAM_WIPED
+                winnerTeam = GameMode.TEAM_ALPHA
+                winnerPlayerId = -1
+            } else if (bravoScore >= roundsToWin) {
+                phase = PHASE_ENDED
+                endReason = END_REASON_TEAM_WIPED
+                winnerTeam = GameMode.TEAM_BRAVO
+                winnerPlayerId = -1
+            }
+        } else if (gameMode.allowsTeams) {
             if (alphaScore >= killLimit) {
                 phase = PHASE_ENDED
                 endReason = END_REASON_KILL_LIMIT
@@ -148,9 +168,13 @@ class MatchState {
         killLimit = other.killLimit
         alphaScore = other.alphaScore
         bravoScore = other.bravoScore
+        currentRound = other.currentRound
+        roundsToWin = other.roundsToWin
         winnerTeam = other.winnerTeam
         winnerPlayerId = other.winnerPlayerId
         endReason = other.endReason
+        lastRoundWinnerTeam = other.lastRoundWinnerTeam
+        lastRoundEndReason = other.lastRoundEndReason
         for (i in 0 until PlayerState.MAX_PLAYERS) {
             playerKills[i] = other.playerKills[i]
             playerDeaths[i] = other.playerDeaths[i]
@@ -161,8 +185,10 @@ class MatchState {
     companion object {
         const val PHASE_ACTIVE: Int = 0
         const val PHASE_ENDED: Int = 1
+        const val PHASE_ROUND_INTERMISSION: Int = 2
 
         const val END_REASON_KILL_LIMIT: Int = 0
         const val END_REASON_TIME_EXPIRED: Int = 1
+        const val END_REASON_TEAM_WIPED: Int = 2
     }
 }

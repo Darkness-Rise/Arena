@@ -17,7 +17,8 @@ object SpawnManager {
         playerTeam: Int,
         players: Array<PlayerState>,
         seedCounter: Int,
-        outSpawn: FloatArray
+        outSpawn: FloatArray,
+        mapId: MapId = ArenaCollider.activeMapId
     ) {
         ArenaCollider.selectSafestSpawn(
             playerId = playerId,
@@ -25,7 +26,8 @@ object SpawnManager {
             playerTeam = playerTeam,
             players = players,
             seedCounter = seedCounter,
-            outSpawn = outSpawn
+            outSpawn = outSpawn,
+            mapId = mapId
         )
     }
 

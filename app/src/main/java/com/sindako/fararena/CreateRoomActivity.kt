@@ -8,11 +8,25 @@ import android.view.Window
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.RadioGroup
 import android.widget.TextView
 
 class CreateRoomActivity : Activity() {
+
+    private var roundIdx: Int = 1
+    private var killLimitIdx: Int = 1
+    private var roundWinIdx: Int = 0
+    private var currentMode: GameMode = GameMode.FFA_SKIRMISH
+    private var currentMapId: MapId = MapId.ARENA_CORE
+
+    private lateinit var roundValueView: TextView
+    private lateinit var modeValueView: TextView
+    private lateinit var modeDescView: TextView
+    private lateinit var limitLabelView: TextView
+    private lateinit var limitValueView: TextView
+    private lateinit var mapNameView: TextView
+    private lateinit var mapDimensionsView: TextView
+    private lateinit var mapDescView: TextView
+    private lateinit var mapPreviewView: MapPreviewView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -23,38 +37,69 @@ class CreateRoomActivity : Activity() {
         setContentView(R.layout.activity_create_room)
 
         val roomNameInput = findViewById<EditText>(R.id.et_room_name)
-        val roundGroup = findViewById<RadioGroup>(R.id.rg_round_time)
         val passwordInput = findViewById<EditText>(R.id.et_room_password)
-        val futureOptionsContainer = findViewById<LinearLayout>(R.id.layout_future_options)
-        val modeGroup = findViewById<RadioGroup>(R.id.rg_game_mode)
-        val modeDescView = findViewById<TextView>(R.id.tv_game_mode_desc)
-        val killLimitGroup = findViewById<RadioGroup>(R.id.rg_kill_limit)
+        roundValueView = findViewById(R.id.tv_round_value)
+        modeValueView = findViewById(R.id.tv_mode_value)
+        modeDescView = findViewById(R.id.tv_game_mode_desc)
+        limitLabelView = findViewById(R.id.tv_limit_label)
+        limitValueView = findViewById(R.id.tv_limit_value)
+        mapNameView = findViewById(R.id.tv_map_name)
+        mapDimensionsView = findViewById(R.id.tv_map_dimensions)
+        mapDescView = findViewById(R.id.tv_map_desc)
+        mapPreviewView = findViewById(R.id.map_preview_view)
 
         roomNameInput.setText(GamePrefs.getLastRoomName(this))
-        futureOptionsContainer.visibility = View.VISIBLE
+        currentMode = GamePrefs.getLastGameMode(this)
+        currentMapId = GamePrefs.getLastMapId(this)
+        killLimitIdx = indexOfOption(KILL_LIMIT_OPTIONS, GameMode.FFA_SKIRMISH.defaultKillLimit, 1)
+        roundWinIdx = indexOfOption(ROUND_WIN_OPTIONS, GameMode.TEAM_DEATHMATCH.defaultKillLimit, 0)
 
-        val savedMode = GamePrefs.getLastGameMode(this)
-        if (savedMode == GameMode.TEAM_DEATHMATCH) {
-            modeGroup.check(R.id.rb_mode_tdm)
-            killLimitGroup.check(R.id.rb_limit_30)
-        } else {
-            modeGroup.check(R.id.rb_mode_ffa)
-            killLimitGroup.check(R.id.rb_limit_20)
+        refreshUi()
+
+        findViewById<Button>(R.id.btn_round_prev).setOnClickListener {
+            roundIdx = wrapIndex(roundIdx - 1, ROUND_OPTIONS.size)
+            refreshUi()
         }
-        modeDescView.text = savedMode.description
+        findViewById<Button>(R.id.btn_round_next).setOnClickListener {
+            roundIdx = wrapIndex(roundIdx + 1, ROUND_OPTIONS.size)
+            refreshUi()
+        }
 
-        modeGroup.setOnCheckedChangeListener { _, checkedId ->
-            val selected = if (checkedId == R.id.rb_mode_tdm) {
-                GameMode.TEAM_DEATHMATCH
-            } else {
+        val toggleMode = {
+            currentMode = if (currentMode == GameMode.TEAM_DEATHMATCH) {
                 GameMode.FFA_SKIRMISH
-            }
-            modeDescView.text = selected.description
-            if (selected == GameMode.TEAM_DEATHMATCH) {
-                killLimitGroup.check(R.id.rb_limit_30)
             } else {
-                killLimitGroup.check(R.id.rb_limit_20)
+                GameMode.TEAM_DEATHMATCH
             }
+            refreshUi()
+        }
+        findViewById<Button>(R.id.btn_mode_prev).setOnClickListener { toggleMode() }
+        findViewById<Button>(R.id.btn_mode_next).setOnClickListener { toggleMode() }
+
+        findViewById<Button>(R.id.btn_limit_prev).setOnClickListener {
+            if (currentMode.isRoundBased) {
+                roundWinIdx = wrapIndex(roundWinIdx - 1, ROUND_WIN_OPTIONS.size)
+            } else {
+                killLimitIdx = wrapIndex(killLimitIdx - 1, KILL_LIMIT_OPTIONS.size)
+            }
+            refreshUi()
+        }
+        findViewById<Button>(R.id.btn_limit_next).setOnClickListener {
+            if (currentMode.isRoundBased) {
+                roundWinIdx = wrapIndex(roundWinIdx + 1, ROUND_WIN_OPTIONS.size)
+            } else {
+                killLimitIdx = wrapIndex(killLimitIdx + 1, KILL_LIMIT_OPTIONS.size)
+            }
+            refreshUi()
+        }
+
+        findViewById<Button>(R.id.btn_map_prev).setOnClickListener {
+            currentMapId = currentMapId.stepped(-1)
+            refreshUi()
+        }
+        findViewById<Button>(R.id.btn_map_next).setOnClickListener {
+            currentMapId = currentMapId.stepped(1)
+            refreshUi()
         }
 
         findViewById<Button>(R.id.btn_create_back).setOnClickListener {
@@ -64,25 +109,14 @@ class CreateRoomActivity : Activity() {
         findViewById<Button>(R.id.btn_start_room).setOnClickListener {
             val roomName = GamePrefs.sanitizeRoomName(roomNameInput.text.toString())
             GamePrefs.setLastRoomName(this, roomName)
+            GamePrefs.setLastGameMode(this, currentMode)
+            GamePrefs.setLastMapId(this, currentMapId)
 
-            val roundMinutes = when (roundGroup.checkedRadioButtonId) {
-                R.id.rb_round_3 -> 3
-                R.id.rb_round_10 -> 10
-                else -> 5
-            }
-
-            val selectedMode = if (modeGroup.checkedRadioButtonId == R.id.rb_mode_tdm) {
-                GameMode.TEAM_DEATHMATCH
+            val roundMinutes = ROUND_OPTIONS[roundIdx]
+            val killLimit = if (currentMode.isRoundBased) {
+                ROUND_WIN_OPTIONS[roundWinIdx]
             } else {
-                GameMode.FFA_SKIRMISH
-            }
-            GamePrefs.setLastGameMode(this, selectedMode)
-
-            val killLimit = when (killLimitGroup.checkedRadioButtonId) {
-                R.id.rb_limit_15 -> 15
-                R.id.rb_limit_30 -> 30
-                R.id.rb_limit_40 -> 40
-                else -> 20
+                KILL_LIMIT_OPTIONS[killLimitIdx]
             }
 
             val rawPassword = passwordInput.text.toString()
@@ -97,8 +131,10 @@ class CreateRoomActivity : Activity() {
                 putExtra(GamePrefs.EXTRA_HOST_PORT, NetworkManager.HOST_PORT)
                 putExtra(GamePrefs.EXTRA_ROOM_NAME, roomName)
                 putExtra(GamePrefs.EXTRA_ROUND_MINUTES, roundMinutes)
-                putExtra(GamePrefs.EXTRA_GAME_MODE, selectedMode.wireCode)
+                putExtra(GamePrefs.EXTRA_GAME_MODE, currentMode.wireCode)
                 putExtra(GamePrefs.EXTRA_KILL_LIMIT, killLimit)
+                putExtra(GamePrefs.EXTRA_MAP_ID, currentMapId.wireCode)
+                putExtra("mapId", currentMapId.name)
                 putExtra(GamePrefs.EXTRA_HAS_PASSWORD, hasPassword)
                 putExtra(GamePrefs.EXTRA_PASSWORD_HASH, passwordHash)
                 putExtra(GamePrefs.EXTRA_CUSTOM_SKIN_PATH, skin.resolveCustomSkinPath(this@CreateRoomActivity))
@@ -110,6 +146,38 @@ class CreateRoomActivity : Activity() {
         }
 
         applyImmersiveFullscreen()
+    }
+
+    private fun refreshUi() {
+        val roundMin = ROUND_OPTIONS[roundIdx]
+        roundValueView.text = "$roundMin min"
+        modeValueView.text = currentMode.displayName
+        modeDescView.text = currentMode.description
+        if (currentMode.isRoundBased) {
+            val roundsToWin = ROUND_WIN_OPTIONS[roundWinIdx]
+            val bestOf = if (roundsToWin >= 3) 5 else 3
+            limitLabelView.setText(R.string.label_round_format)
+            limitValueView.text = "Mejor de $bestOf ($roundsToWin R)"
+        } else {
+            val killLimit = KILL_LIMIT_OPTIONS[killLimitIdx]
+            limitLabelView.setText(R.string.label_kill_limit)
+            limitValueView.text = "$killLimit bajas"
+        }
+        mapNameView.text = currentMapId.displayName
+        mapDimensionsView.text = currentMapId.dimensionsLabel
+        mapDescView.text = currentMapId.description
+        mapPreviewView.setMapAndMode(currentMapId, currentMode)
+    }
+
+    private fun wrapIndex(idx: Int, size: Int): Int {
+        return ((idx % size) + size) % size
+    }
+
+    private fun indexOfOption(options: IntArray, target: Int, fallback: Int): Int {
+        for (i in options.indices) {
+            if (options[i] == target) return i
+        }
+        return fallback
     }
 
     override fun onResume() {
@@ -134,5 +202,11 @@ class CreateRoomActivity : Activity() {
         if (hasFocus) {
             applyImmersiveFullscreen()
         }
+    }
+
+    companion object {
+        private val ROUND_OPTIONS = intArrayOf(3, 5, 10)
+        private val KILL_LIMIT_OPTIONS = intArrayOf(15, 20, 30, 40)
+        private val ROUND_WIN_OPTIONS = intArrayOf(2, 3)
     }
 }

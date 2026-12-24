@@ -45,8 +45,8 @@ object CombatSystem {
         gameMode: GameMode = GameMode.FFA_SKIRMISH,
         nowMs: Long = System.currentTimeMillis()
     ): Int {
-        if (!shooter.active || shooter.hp <= 0) return 0
-        if (!target.active || target.hp <= 0) return 0
+        if (!shooter.active || shooter.hp <= 0 || shooter.lifeState != PlayerLifeState.ALIVE.code) return 0
+        if (!target.active || target.hp <= 0 || target.lifeState == PlayerLifeState.ELIMINATED.code) return 0
         if (shooter.id == target.id) return 0
         if (SpawnManager.hasActiveShield(target, nowMs)) return 0
         if (!gameMode.allowsFriendlyFire &&

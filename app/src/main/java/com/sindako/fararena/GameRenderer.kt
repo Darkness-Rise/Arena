@@ -208,6 +208,9 @@ class GameRenderer(
     @Volatile
     private var networkSnapshotStopped: Boolean = false
 
+    @Volatile
+    private var activeMapId: MapId = MapId.ARENA_CORE
+
     fun stopNetworkSnapshots() {
         networkSnapshotStopped = true
     }
@@ -226,8 +229,14 @@ class GameRenderer(
         primaryWeaponIdStr: String = "",
         secondaryWeaponIdStr: String = "",
         meleeOrPistolIdStr: String = "",
-        initialActiveSlot: Int = 0
+        initialActiveSlot: Int = 0,
+        mapIdCode: Int = MapId.ARENA_CORE.wireCode
     ) {
+        val selectedMap = MapId.fromCode(mapIdCode)
+        activeMapId = selectedMap
+        arenaRenderer.setMapId(selectedMap)
+        ArenaCollider.setActiveMap(selectedMap)
+
         val primaryDef = if (primaryWeaponIdStr.isNotEmpty()) {
             WeaponCatalog.resolveForSlot(WeaponSlot.PRIMARY, primaryWeaponIdStr)
         } else {
@@ -454,6 +463,12 @@ class GameRenderer(
         shieldPulsePhase += deltaTime * 9.0f
         if (shieldPulsePhase > TWO_PI) shieldPulsePhase -= TWO_PI
         val shieldPulse = 0.5f + 0.5f * sin(shieldPulsePhase.toDouble()).toFloat()
+        val netMap = networkManager.mapId
+        if (netMap != activeMapId) {
+            activeMapId = netMap
+            arenaRenderer.setMapId(netMap)
+            ArenaCollider.setActiveMap(netMap)
+        }
         val nowMs = System.currentTimeMillis()
 
         if (networkManager.consumePendingRespawn(respawnScratch)) {
@@ -516,21 +531,28 @@ class GameRenderer(
 
         val isOffline = networkManager.role == NetworkManager.Role.OFFLINE
         val netActive = !networkSnapshotStopped && !networkManager.isSessionClosed
-        val matchEnded = networkManager.matchPhase == MatchState.PHASE_ENDED
-        if (isOffline && !matchEnded) {
+        val matchLocked = networkManager.matchPhase != MatchState.PHASE_ACTIVE
+        if (isOffline && !matchLocked) {
+            networkManager.stepOfflineTimer(deltaTime)
+        } else if (isOffline && networkManager.matchPhase == MatchState.PHASE_ROUND_INTERMISSION) {
             networkManager.stepOfflineTimer(deltaTime)
         }
+
+        val localLife = networkManager.localLifeState
+        val localAlive = !matchLocked && networkManager.localHp > 0 && localLife == PlayerLifeState.ALIVE.code
+        val localKnocked = !matchLocked && networkManager.localHp > 0 && localLife == PlayerLifeState.KNOCKED.code
+        val localCanMove = localAlive || localKnocked
 
         // Entradas multitáctiles (cero allocations)
         val wantFire = hudOverlay.consumeInputs(inputScratch)
         val actionFlags = hudOverlay.consumeActionFlags()
-        val wantJump = !matchEnded && (actionFlags and HudOverlayView.FLAG_JUMP) != 0
-        val crouchHeld = !matchEnded && (actionFlags and HudOverlayView.FLAG_CROUCH) != 0
-        val wantAds = !matchEnded && (actionFlags and HudOverlayView.FLAG_ADS) != 0
-        val wantReload = !matchEnded && (actionFlags and HudOverlayView.FLAG_RELOAD) != 0
-        val wantSwap = !matchEnded && (actionFlags and HudOverlayView.FLAG_SWAP_WEAPON) != 0
+        val wantJump = localAlive && (actionFlags and HudOverlayView.FLAG_JUMP) != 0
+        val crouchHeld = localAlive && (actionFlags and HudOverlayView.FLAG_CROUCH) != 0
+        val wantAds = localAlive && (actionFlags and HudOverlayView.FLAG_ADS) != 0
+        val wantReload = localAlive && (actionFlags and HudOverlayView.FLAG_RELOAD) != 0
+        val wantSwap = localAlive && (actionFlags and HudOverlayView.FLAG_SWAP_WEAPON) != 0
 
-        isAdsActive = wantAds && networkManager.localHp > 0
+        isAdsActive = wantAds
         val targetAdsBlend = if (isAdsActive) 1f else 0f
         adsBlend += (targetAdsBlend - adsBlend) * (deltaTime * 14f).coerceIn(0f, 1f)
 
@@ -540,7 +562,7 @@ class GameRenderer(
         }
 
         // Cambio cíclico entre las 3 casillas del loadout (0 -> 1 -> 2 -> 0)
-        if (wantSwap && networkManager.localHp > 0) {
+        if (wantSwap) {
             activeSlot = (activeSlot + 1) % 3
             reloadTimer = 0f
             fireCooldown = 0.20f
@@ -549,15 +571,15 @@ class GameRenderer(
             networkManager.updateLocalWeaponSlot(activeSlot, slotCatalogIndices[activeSlot])
         }
 
-        // Recarga manual (solo si el arma usa munición)
-        if (wantReload && !weaponIsMelee && reloadTimer <= 0f && networkManager.localHp > 0) {
+        // Recarga manual (solo si el arma usa munición y está en pie)
+        if (wantReload && !weaponIsMelee && reloadTimer <= 0f) {
             val maxMag = slotMaxAmmo[activeSlot]
             val curMag = slotAmmo[activeSlot]
             if (maxMag > 0 && curMag < maxMag) {
                 reloadTimer = reloadTotalSec
             }
         }
-        if (!matchEnded && reloadTimer > 0f) {
+        if (localAlive && reloadTimer > 0f) {
             reloadTimer -= deltaTime
             if (reloadTimer <= 0f) {
                 reloadTimer = 0f
@@ -567,9 +589,9 @@ class GameRenderer(
         hudAmmoCurrent = slotAmmo[activeSlot]
         hudIsReloading = reloadTimer > 0f
 
-        val moveX = if (matchEnded) 0f else inputScratch[0]
-        val moveY = if (matchEnded) 0f else inputScratch[1]
-        if (!matchEnded) {
+        val moveX = if (localCanMove) inputScratch[0] else 0f
+        val moveY = if (localCanMove) inputScratch[1] else 0f
+        if (!matchLocked) {
             cameraYaw += inputScratch[2]
             cameraPitch -= inputScratch[3]
             if (cameraPitch > MAX_PITCH_RAD) cameraPitch = MAX_PITCH_RAD
@@ -583,9 +605,9 @@ class GameRenderer(
         lookDirY = sin(cameraPitch.toDouble()).toFloat()
         lookDirZ = -cosYaw * cosPitch
 
-        // Movimiento contextual y colisión 3D contra cobertura/muros de la arena (STAND / CROUCH / SLIDE)
+        // Movimiento contextual y colisión 3D contra cobertura/muros de la arena (STAND / CROUCH / SLIDE / KNOCKED)
         var localSpeed = 0f
-        if (!matchEnded && networkManager.localHp > 0) {
+        if (localCanMove) {
             val prevY = playerY
             movementController.step(
                 moveX = moveX,
@@ -596,7 +618,8 @@ class GameRenderer(
                 crouchHeld = crouchHeld,
                 adsActive = isAdsActive,
                 wantJump = wantJump,
-                dt = deltaTime
+                dt = deltaTime,
+                isKnocked = localKnocked
             )
             localPosture = movementController.posture
             localSpeed = movementController.horizSpeed
@@ -634,7 +657,11 @@ class GameRenderer(
                 isGrounded = false
             }
         } else {
-            localPosture = PlayerState.POSTURE_STAND
+            localPosture = if (localLife == PlayerLifeState.KNOCKED.code) {
+                PlayerState.POSTURE_KNOCKED
+            } else {
+                PlayerState.POSTURE_STAND
+            }
         }
 
         // Actualizar FOV dinámico (ADS / sprint / slide) solo cuando cambia
@@ -646,15 +673,18 @@ class GameRenderer(
 
         val localId = networkManager.localPlayerId
         if (isOffline) {
-            if (!matchEnded) {
+            if (!matchLocked) {
                 updateOfflineTarget(deltaTime, nowMs)
+            } else {
+                networkManager.syncOfflineBotVital(offlineTarget)
             }
-            if (offlineTarget.hp > 0) {
+            if (offlineTarget.hp > 0 && offlineTarget.lifeState != PlayerLifeState.ELIMINATED.code) {
                 offlineAnimator.updateFromWorldPos(
                     offlineTarget.x, offlineTarget.y, offlineTarget.z,
-                    crouching = false,
-                    firing = offlineTarget.fired,
-                    dt = deltaTime
+                    crouching = offlineTarget.posture == PlayerState.POSTURE_CROUCH,
+                    firing = offlineTarget.fired && offlineTarget.lifeState == PlayerLifeState.ALIVE.code,
+                    dt = deltaTime,
+                    posture = offlineTarget.posture
                 )
                 offlineAnimator.computeMatrices(
                     offlineTarget.x, offlineTarget.y, offlineTarget.z,
@@ -666,13 +696,13 @@ class GameRenderer(
             networkManager.sampleInterpolatedPlayers(renderPlayers, nowMs)
             for (i in 0 until PlayerState.MAX_PLAYERS) {
                 val p = renderPlayers[i]
-                if (!p.active || p.id == localId || p.hp <= 0) continue
+                if (!p.active || p.id == localId || p.hp <= 0 || p.lifeState == PlayerLifeState.ELIMINATED.code) continue
                 val anim = remoteAnimators[i]
                 val remoteArmModel = ArmModel.fromCode(p.armModel)
                 anim.updateFromWorldPos(
                     p.x, p.y, p.z,
                     crouching = p.posture == PlayerState.POSTURE_CROUCH,
-                    firing = p.fired,
+                    firing = p.fired && p.lifeState == PlayerLifeState.ALIVE.code,
                     dt = deltaTime,
                     posture = p.posture
                 )
@@ -696,7 +726,7 @@ class GameRenderer(
         // Disparo / ataque cuerpo a cuerpo raycast Ray-vs-OBB contra las 6 extremidades reales del rig
         val eyeY = playerY + PlayerState.EYE_HEIGHT + movementController.currentEyeOffset
         var didShootThisFrame = false
-        if (!matchEnded && wantFire && fireCooldown <= 0f && reloadTimer <= 0f && networkManager.localHp > 0) {
+        if (localAlive && wantFire && fireCooldown <= 0f && reloadTimer <= 0f) {
             if (!weaponIsMelee && slotAmmo[activeSlot] <= 0) {
                 reloadTimer = reloadTotalSec
                 hudIsReloading = true
@@ -734,21 +764,31 @@ class GameRenderer(
                     }
                     if (isOffline) {
                         if (tid == offlineTarget.id && finalDmg > 0) {
-                            val nextHp = offlineTarget.hp - finalDmg
-                            if (nextHp <= 0) {
-                                offlineTarget.hp = 0
-                                offlineTarget.respawnTimer = PlayerState.RESPAWN_SECONDS
-                                SpawnManager.cancelShield(offlineTarget)
-                                networkManager.updateOfflineBotStatus(0, false)
-                                networkManager.recordOfflineKill(
-                                    killerId = 0,
-                                    victimId = offlineTarget.id,
+                            if (networkManager.gameMode.isRoundBased) {
+                                networkManager.applyOfflineBotHit(
+                                    damage = finalDmg,
                                     weaponIndex = slotCatalogIndices[activeSlot],
-                                    isHeadshot = raycastHit.zone.isHead
+                                    isHeadshot = raycastHit.zone.isHead,
+                                    isMelee = weaponIsMelee
                                 )
+                                networkManager.syncOfflineBotVital(offlineTarget)
                             } else {
-                                offlineTarget.hp = nextHp
-                                networkManager.updateOfflineBotStatus(nextHp, offlineTarget.shieldActive)
+                                val nextHp = offlineTarget.hp - finalDmg
+                                if (nextHp <= 0) {
+                                    offlineTarget.hp = 0
+                                    offlineTarget.respawnTimer = PlayerState.RESPAWN_SECONDS
+                                    SpawnManager.cancelShield(offlineTarget)
+                                    networkManager.updateOfflineBotStatus(0, false)
+                                    networkManager.recordOfflineKill(
+                                        killerId = 0,
+                                        victimId = offlineTarget.id,
+                                        weaponIndex = slotCatalogIndices[activeSlot],
+                                        isHeadshot = raycastHit.zone.isHead
+                                    )
+                                } else {
+                                    offlineTarget.hp = nextHp
+                                    networkManager.updateOfflineBotStatus(nextHp, offlineTarget.shieldActive)
+                                }
                             }
                         }
                     } else if (netActive) {
@@ -843,8 +883,10 @@ class GameRenderer(
         // Fondo de arena
         if (localMuzzleFlash > 0f) {
             GLES20.glClearColor(0.18f, 0.19f, 0.23f, 1.0f)
-        } else if (networkManager.localHp <= 0) {
-            GLES20.glClearColor(0.28f, 0.10f, 0.10f, 1.0f)
+        } else if (localLife == PlayerLifeState.KNOCKED.code) {
+            GLES20.glClearColor(0.22f + 0.06f * shieldPulse, 0.08f, 0.08f, 1.0f)
+        } else if (networkManager.localHp <= 0 || localLife == PlayerLifeState.ELIMINATED.code) {
+            GLES20.glClearColor(0.18f, 0.08f, 0.09f, 1.0f)
         } else if (qualityLevel == GamePrefs.QUALITY_LOW) {
             GLES20.glClearColor(0.043f, 0.043f, 0.039f, 1.0f)
         } else if (qualityLevel == GamePrefs.QUALITY_HIGH) {
@@ -878,13 +920,17 @@ class GameRenderer(
         bindSolidVbo(vboIds[VBO_SHADOW])
         GLES20.glUniform3f(solidColorHandle, 0.02f, 0.02f, 0.03f)
         GLES20.glUniform1f(solidAlphaHandle, 0.45f)
-        drawShadowAt(playerX, playerZ, playerY)
+        if (networkManager.localHp > 0 && localLife != PlayerLifeState.ELIMINATED.code) {
+            drawShadowAt(playerX, playerZ, playerY)
+        }
         if (isOffline) {
-            if (offlineTarget.hp > 0) drawShadowAt(offlineTarget.x, offlineTarget.z, offlineTarget.y)
+            if (offlineTarget.hp > 0 && offlineTarget.lifeState != PlayerLifeState.ELIMINATED.code) {
+                drawShadowAt(offlineTarget.x, offlineTarget.z, offlineTarget.y)
+            }
         } else {
             for (i in 0 until PlayerState.MAX_PLAYERS) {
                 val p = renderPlayers[i]
-                if (!p.active || p.id == localId || p.hp <= 0) continue
+                if (!p.active || p.id == localId || p.hp <= 0 || p.lifeState == PlayerLifeState.ELIMINATED.code) continue
                 drawShadowAt(p.x, p.z, p.y)
             }
         }
@@ -910,22 +956,26 @@ class GameRenderer(
 
         // Render de jugadores remotos / blanco offline (matrices ya calculadas antes del raycast)
         if (isOffline) {
-            if (offlineTarget.hp > 0) {
+            if (offlineTarget.hp > 0 && offlineTarget.lifeState != PlayerLifeState.ELIMINATED.code) {
                 val targetTex = builtInSkinTexIds[offlineTarget.skinId.coerceIn(0, builtInSkinTexIds.size - 1)]
                 val hitFlash = hitMarkerTimer > 0f
+                val botKnocked = offlineTarget.lifeState == PlayerLifeState.KNOCKED.code
                 val botShield = offlineTarget.shieldActive
                 val botTintR = when {
                     hitFlash -> 1.45f
+                    botKnocked -> 1.28f
                     botShield -> 0.74f + 0.16f * shieldPulse
                     else -> 1.0f
                 }
                 val botTintG = when {
                     hitFlash -> 1.35f
+                    botKnocked -> 0.72f + 0.16f * shieldPulse
                     botShield -> 0.92f + 0.18f * shieldPulse
                     else -> 1.0f
                 }
                 val botTintB = when {
                     hitFlash -> 0.90f
+                    botKnocked -> 0.44f
                     botShield -> 1.42f + 0.22f * shieldPulse
                     else -> 1.0f
                 }
@@ -942,7 +992,7 @@ class GameRenderer(
         } else {
             for (i in 0 until PlayerState.MAX_PLAYERS) {
                 val p = renderPlayers[i]
-                if (!p.active || p.id == localId || p.hp <= 0) continue
+                if (!p.active || p.id == localId || p.hp <= 0 || p.lifeState == PlayerLifeState.ELIMINATED.code) continue
                 val anim = remoteAnimators[i]
                 val remoteArmModel = ArmModel.fromCode(p.armModel)
                 val sIdx = p.skinId.coerceIn(0, builtInSkinTexIds.size - 1)
@@ -951,8 +1001,10 @@ class GameRenderer(
                 val hpTint = 0.65f + 0.35f * (p.hp * 0.01f)
                 val isTeamMode = networkManager.gameMode.allowsTeams
                 val isMate = isTeamMode && networkManager.isTeammate(p.id)
+                val isKnocked = p.lifeState == PlayerLifeState.KNOCKED.code
                 val shieldOn = p.shieldActive
                 val tintR = when {
+                    isKnocked -> 1.28f
                     p.fired -> 1.35f
                     shieldOn -> 0.74f + 0.16f * shieldPulse
                     isMate -> 0.78f * hpTint
@@ -960,6 +1012,7 @@ class GameRenderer(
                     else -> hpTint
                 }
                 val tintG = when {
+                    isKnocked -> 0.72f + 0.16f * shieldPulse
                     p.fired -> 1.15f
                     shieldOn -> 0.92f + 0.18f * shieldPulse
                     isMate -> 0.94f * hpTint
@@ -967,6 +1020,7 @@ class GameRenderer(
                     else -> hpTint
                 }
                 val tintB = when {
+                    isKnocked -> 0.44f
                     p.fired -> 0.85f
                     shieldOn -> 1.42f + 0.22f * shieldPulse
                     isMate -> 1.24f * hpTint
@@ -986,16 +1040,16 @@ class GameRenderer(
         }
 
         // Jugador local completo en tercera persona
-        if (thirdPersonView && networkManager.localHp > 0) {
+        if (thirdPersonView && networkManager.localHp > 0 && localLife != PlayerLifeState.ELIMINATED.code) {
             val localShield = networkManager.localShieldActive
             drawMinecraftCharacter(
                 localAnimator,
                 localArmModel,
                 localTexId,
                 overlayEnabled,
-                if (localShield) 0.76f + 0.14f * shieldPulse else 1.0f,
-                if (localShield) 0.92f + 0.18f * shieldPulse else 1.0f,
-                if (localShield) 1.40f + 0.20f * shieldPulse else 1.0f
+                if (localKnocked) 1.28f else if (localShield) 0.76f + 0.14f * shieldPulse else 1.0f,
+                if (localKnocked) 0.72f + 0.16f * shieldPulse else if (localShield) 0.92f + 0.18f * shieldPulse else 1.0f,
+                if (localKnocked) 0.44f else if (localShield) 1.40f + 0.20f * shieldPulse else 1.0f
             )
         }
 
@@ -1011,16 +1065,16 @@ class GameRenderer(
         GLES20.glEnableVertexAttribArray(solidNormalHandle)
         bindSolidVbo(vboIds[VBO_WEAPON])
 
-        if (isOffline && offlineTarget.hp > 0) {
+        if (isOffline && offlineTarget.hp > 0 && offlineTarget.lifeState == PlayerLifeState.ALIVE.code) {
             drawWeaponWithMatrix(offlineAnimator.weaponMatrix, 0, false)
         } else {
             for (i in 0 until PlayerState.MAX_PLAYERS) {
                 val p = renderPlayers[i]
-                if (!p.active || p.id == localId || p.hp <= 0) continue
+                if (!p.active || p.id == localId || p.hp <= 0 || p.lifeState != PlayerLifeState.ALIVE.code) continue
                 drawWeaponWithMatrix(remoteAnimators[i].weaponMatrix, 0, p.fired)
             }
         }
-        if (thirdPersonView && networkManager.localHp > 0) {
+        if (thirdPersonView && networkManager.localHp > 0 && localLife == PlayerLifeState.ALIVE.code) {
             drawSlotWeaponWithMatrix(localAnimator.weaponMatrix, activeSlot, localMuzzleFlash > 0f)
         }
 
@@ -1033,7 +1087,7 @@ class GameRenderer(
         }
 
         // --- PASADA 4: Viewmodel FPS (brazo derecho Minecraft + arma equipada) ---
-        if (!thirdPersonView && networkManager.localHp > 0) {
+        if (!thirdPersonView && networkManager.localHp > 0 && localLife == PlayerLifeState.ALIVE.code) {
             drawFirstPersonArmAndWeapon(localTexId, shieldPulse)
         }
 
@@ -1197,7 +1251,18 @@ class GameRenderer(
     }
 
     private fun updateOfflineTarget(dt: Float, nowMs: Long) {
-        if (offlineTarget.hp <= 0) {
+        if (networkManager.gameMode.isRoundBased) {
+            networkManager.syncOfflineBotVital(offlineTarget)
+            if (offlineTarget.lifeState == PlayerLifeState.ELIMINATED.code || offlineTarget.hp <= 0) {
+                offlineTarget.fired = false
+                return
+            }
+            if (offlineTarget.lifeState == PlayerLifeState.KNOCKED.code) {
+                offlineTarget.fired = false
+                SpawnManager.cancelShield(offlineTarget)
+                return
+            }
+        } else if (offlineTarget.hp <= 0) {
             offlineTarget.respawnTimer -= dt
             if (offlineTarget.respawnTimer <= 0f) {
                 offlineTarget.hp = PlayerState.MAX_HP
@@ -1221,7 +1286,12 @@ class GameRenderer(
         } else {
             SpawnManager.refreshShield(offlineTarget, nowMs)
         }
-        networkManager.updateOfflineBotStatus(offlineTarget.hp, offlineTarget.shieldActive)
+        networkManager.updateOfflineBotStatus(
+            offlineTarget.hp,
+            offlineTarget.shieldActive,
+            offlineTarget.lifeState,
+            offlineTarget.posture
+        )
 
         val pd = offlineTargetPhase.toDouble()
         val nextX = 3.3f * sin(pd).toFloat()
@@ -1243,7 +1313,7 @@ class GameRenderer(
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
 
         if (isOffline) {
-            if (offlineTarget.hp > 0) {
+            if (offlineTarget.hp > 0 && offlineTarget.lifeState != PlayerLifeState.ELIMINATED.code) {
                 PlayerHitboxRig.drawDebugWireframe(
                     offlineAnimator, ArmModel.CLASSIC, vpMatrix,
                     wirePosHandle, wireMvpHandle, wireColorHandle
@@ -1252,14 +1322,14 @@ class GameRenderer(
         } else {
             for (i in 0 until PlayerState.MAX_PLAYERS) {
                 val p = renderPlayers[i]
-                if (!p.active || p.id == localId || p.hp <= 0) continue
+                if (!p.active || p.id == localId || p.hp <= 0 || p.lifeState == PlayerLifeState.ELIMINATED.code) continue
                 PlayerHitboxRig.drawDebugWireframe(
                     remoteAnimators[i], ArmModel.fromCode(p.armModel), vpMatrix,
                     wirePosHandle, wireMvpHandle, wireColorHandle
                 )
             }
         }
-        if (thirdPersonView && networkManager.localHp > 0) {
+        if (thirdPersonView && networkManager.localHp > 0 && networkManager.localLifeState != PlayerLifeState.ELIMINATED.code) {
             PlayerHitboxRig.drawDebugWireframe(
                 localAnimator, localArmModel, vpMatrix,
                 wirePosHandle, wireMvpHandle, wireColorHandle
@@ -1282,7 +1352,7 @@ class GameRenderer(
         raycastHit.reset(worldDist)
 
         if (isOffline) {
-            if (offlineTarget.hp > 0) {
+            if (offlineTarget.hp > 0 && offlineTarget.lifeState != PlayerLifeState.ELIMINATED.code) {
                 PlayerHitboxRig.raycastAgainstAnimator(
                     ox, oy, oz, dx, dy, dz,
                     offlineTarget.id,
@@ -1296,8 +1366,8 @@ class GameRenderer(
 
         for (i in 0 until PlayerState.MAX_PLAYERS) {
             val p = renderPlayers[i]
-            if (!p.active || p.id == localId || p.hp <= 0) continue
-            // Sin fuego amigo en TEAM_DEATHMATCH
+            if (!p.active || p.id == localId || p.hp <= 0 || p.lifeState == PlayerLifeState.ELIMINATED.code) continue
+            // Sin fuego amigo en TEAM_DEATHMATCH (4v4)
             if (networkManager.isTeammate(p.id)) continue
             PlayerHitboxRig.raycastAgainstAnimator(
                 ox, oy, oz, dx, dy, dz,

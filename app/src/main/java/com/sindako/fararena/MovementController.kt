@@ -77,7 +77,8 @@ class MovementController {
         crouchHeld: Boolean,
         adsActive: Boolean,
         wantJump: Boolean,
-        dt: Float
+        dt: Float,
+        isKnocked: Boolean = false
     ) {
         val safeDt = if (dt > 0.05f) 0.05f else if (dt < 0f) 0f else dt
         if (slideCooldownTimer > 0f) {
@@ -102,6 +103,23 @@ class MovementController {
             wishMag = 1.0f
         } else {
             wishMag = sqrt(wishLenSq)
+        }
+
+        if (isKnocked) {
+            posture = PlayerState.POSTURE_KNOCKED
+            isSprinting = false
+            slideTimer = 0f
+            prevCrouchHeld = false
+            outVelX = wishX * KNOCKED_SPEED
+            outVelZ = wishZ * KNOCKED_SPEED
+            horizSpeed = sqrt(outVelX * outVelX + outVelZ * outVelZ)
+            prevHorizSpeed = horizSpeed
+            val eyeBlend = clamp01(safeDt * EYE_BLEND_SPEED)
+            val fovBlend = clamp01(safeDt * FOV_BLEND_SPEED)
+            currentEyeOffset = lerp(currentEyeOffset, KNOCKED_EYE_OFFSET, eyeBlend)
+            currentFovDeg = lerp(currentFovDeg, BASE_FOV_DEG, fovBlend)
+            slideCameraRollDeg = lerp(slideCameraRollDeg, 0f, eyeBlend)
+            return
         }
 
         val crouchJustPressed = crouchHeld && !prevCrouchHeld
@@ -230,6 +248,7 @@ class MovementController {
         const val WALK_SPEED: Float = 5.4f
         const val SPRINT_SPEED: Float = 7.4f
         const val CROUCH_SPEED: Float = 2.9f
+        const val KNOCKED_SPEED: Float = 1.65f
         const val ADS_MOVE_SPEED: Float = 3.4f
 
         const val SLIDE_MIN_SPEED: Float = 5.2f
@@ -241,6 +260,7 @@ class MovementController {
         private const val SPRINT_INPUT_THRESHOLD: Float = 0.72f
         private const val CROUCH_EYE_OFFSET: Float = -0.40f
         private const val SLIDE_EYE_OFFSET: Float = -0.62f
+        private const val KNOCKED_EYE_OFFSET: Float = -0.82f
         private const val SLIDE_CAMERA_ROLL_DEG: Float = 3.6f
 
         const val BASE_FOV_DEG: Float = 70f

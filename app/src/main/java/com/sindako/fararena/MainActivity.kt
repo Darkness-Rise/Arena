@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.MotionEvent
 import android.view.View
 import android.view.Window
 import android.view.WindowManager
@@ -73,8 +74,13 @@ class MainActivity : Activity() {
         } else {
             GameMode.fromWireName(intent.getStringExtra("gameMode"))
         }
+        val selectedMapId = if (intent.hasExtra(GamePrefs.EXTRA_MAP_ID)) {
+            MapId.fromCode(intent.getIntExtra(GamePrefs.EXTRA_MAP_ID, MapId.ARENA_CORE.wireCode))
+        } else {
+            MapId.fromWireName(intent.getStringExtra("mapId"))
+        }
         val selectedKillLimit = intent.getIntExtra(GamePrefs.EXTRA_KILL_LIMIT, selectedMode.defaultKillLimit)
-            .coerceIn(5, 100)
+            .coerceIn(1, 100)
 
         val weapons = LoadoutPrefs.WeaponsSnapshot.fromIntent(intent, this)
         val skin = SkinPrefs.SkinSnapshot.fromIntent(intent, this)
@@ -134,7 +140,8 @@ class MainActivity : Activity() {
                 weaponDamage = weaponDamage,
                 port = hostPort,
                 mode = selectedMode,
-                customKillLimit = selectedKillLimit
+                customKillLimit = selectedKillLimit,
+                selectedMap = selectedMapId
             )
             NetworkManager.Role.CLIENT -> networkManager.startClient(
                 manualHostIp = hostIp,
@@ -142,14 +149,16 @@ class MainActivity : Activity() {
                 passwordHashHex = passwordHash,
                 skinId = skinId,
                 weaponDamage = weaponDamage,
-                mode = selectedMode
+                mode = selectedMode,
+                selectedMap = selectedMapId
             )
             NetworkManager.Role.OFFLINE -> networkManager.startOffline(
                 skinId = skinId,
                 weaponDamage = weaponDamage,
                 roundMins = roundMinutes,
                 mode = selectedMode,
-                customKillLimit = selectedKillLimit
+                customKillLimit = selectedKillLimit,
+                selectedMap = selectedMapId
             )
         }
 
@@ -178,7 +187,8 @@ class MainActivity : Activity() {
                 primaryWeaponIdStr = weapons.primaryWeaponId,
                 secondaryWeaponIdStr = weapons.secondaryWeaponId,
                 meleeOrPistolIdStr = weapons.meleeOrPistolId,
-                initialActiveSlot = weapons.activeSlot
+                initialActiveSlot = weapons.activeSlot,
+                mapIdCode = selectedMapId.wireCode
             )
         }
         gameRendererRef = renderer
@@ -267,6 +277,21 @@ class MainActivity : Activity() {
             camToggleBtn.text = if (next) "3P" else "1P"
         }
 
+        val reviveBtn = findViewById<Button>(R.id.btn_hud_revive)
+        reviveBtn.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                    networkManager.setLocalReviveHeld(true)
+                    view.isPressed = true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
+                    networkManager.setLocalReviveHeld(false)
+                    view.isPressed = false
+                }
+            }
+            true
+        }
+
         applyImmersiveFullscreen()
         startHudUpdates()
     }
@@ -325,6 +350,7 @@ class MainActivity : Activity() {
         isExiting = true
         stopHudUpdates()
         inGameView = false
+        networkManager.setLocalReviveHeld(false)
         gameRendererRef?.stopNetworkSnapshots()
         hudOverlayView?.onHostPause()
         gameSurfaceView?.onPause()
@@ -385,6 +411,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         stopHudUpdates()
+        networkManager.setLocalReviveHeld(false)
         hudOverlayView?.onHostPause()
         gameSurfaceView?.onPause()
         super.onPause()

@@ -26,6 +26,9 @@ class RemotePlayerBuffer {
     private val postures: IntArray = IntArray(CAPACITY)
     private val firedFlags: BooleanArray = BooleanArray(CAPACITY)
     private val shieldFlags: BooleanArray = BooleanArray(CAPACITY)
+    private val lifeStates: IntArray = IntArray(CAPACITY)
+    private val bleedPcts: IntArray = IntArray(CAPACITY)
+    private val revivePcts: IntArray = IntArray(CAPACITY)
 
     private var head: Int = 0
     private var count: Int = 0
@@ -67,7 +70,10 @@ class RemotePlayerBuffer {
         skinId: Int,
         armModel: Int,
         posture: Int = PlayerState.POSTURE_STAND,
-        shieldActive: Boolean = false
+        shieldActive: Boolean = false,
+        lifeState: Int = 0,
+        bleedPct: Int = 0,
+        revivePct: Int = 0
     ): Boolean {
         if (hasLastSeq && !isNewerSeq(seq, lastSeq)) {
             droppedCount++
@@ -93,6 +99,9 @@ class RemotePlayerBuffer {
         armModels[slot] = armModel
         postures[slot] = posture
         shieldFlags[slot] = shieldActive
+        lifeStates[slot] = lifeState
+        bleedPcts[slot] = bleedPct
+        revivePcts[slot] = revivePct
 
         head = (slot + 1) and INDEX_MASK
         if (count < CAPACITY) {
@@ -105,6 +114,14 @@ class RemotePlayerBuffer {
         if (count <= 0) return
         val newestIdx = (head - 1 + CAPACITY) and INDEX_MASK
         shieldFlags[newestIdx] = shieldActive
+    }
+
+    fun setLatestVitalState(lifeState: Int, bleedPct: Int, revivePct: Int) {
+        if (count <= 0) return
+        val newestIdx = (head - 1 + CAPACITY) and INDEX_MASK
+        lifeStates[newestIdx] = lifeState
+        bleedPcts[newestIdx] = bleedPct
+        revivePcts[newestIdx] = revivePct
     }
 
     fun markInactive() {
@@ -186,7 +203,10 @@ class RemotePlayerBuffer {
             skinId = skinIds[idxB],
             armModel = armModels[idxB],
             posture = postures[idxB],
-            shieldActive = shieldFlags[idxB]
+            shieldActive = shieldFlags[idxB],
+            lifeState = lifeStates[idxB],
+            bleedPct = bleedPcts[idxB],
+            revivePct = revivePcts[idxB]
         )
         return true
     }
@@ -205,7 +225,10 @@ class RemotePlayerBuffer {
             skinId = skinIds[idx],
             armModel = armModels[idx],
             posture = postures[idx],
-            shieldActive = shieldFlags[idx]
+            shieldActive = shieldFlags[idx],
+            lifeState = lifeStates[idx],
+            bleedPct = bleedPcts[idx],
+            revivePct = revivePcts[idx]
         )
     }
 

@@ -22,6 +22,7 @@ object GamePrefs {
     private const val KEY_INTERP_DELAY_MS: String = "interp_delay_ms"
     private const val KEY_DEBUG_HITBOXES: String = "debug_hitboxes_wireframe"
     private const val KEY_LAST_GAME_MODE: String = "last_game_mode"
+    private const val KEY_LAST_MAP_ID: String = "last_map_id"
 
     // Intent extras passed from menus into MainActivity
     const val EXTRA_ROLE: String = "extra_role"
@@ -31,6 +32,7 @@ object GamePrefs {
     const val EXTRA_ROOM_NAME: String = "extra_room_name"
     const val EXTRA_ROUND_MINUTES: String = "extra_round_minutes"
     const val EXTRA_GAME_MODE: String = "extra_game_mode"
+    const val EXTRA_MAP_ID: String = "extra_map_id"
     const val EXTRA_KILL_LIMIT: String = "extra_kill_limit"
     const val EXTRA_HAS_PASSWORD: String = "extra_has_password"
     const val EXTRA_PASSWORD_HASH: String = "extra_password_hash"
@@ -225,6 +227,15 @@ object GamePrefs {
 
     fun setLastGameMode(context: Context, mode: GameMode) {
         prefs(context).edit().putInt(KEY_LAST_GAME_MODE, mode.wireCode).apply()
+    }
+
+    fun getLastMapId(context: Context): MapId {
+        val code = prefs(context).getInt(KEY_LAST_MAP_ID, MapId.ARENA_CORE.wireCode)
+        return MapId.fromCode(code)
+    }
+
+    fun setLastMapId(context: Context, mapId: MapId) {
+        prefs(context).edit().putInt(KEY_LAST_MAP_ID, mapId.wireCode).apply()
     }
 
     fun sanitizeRoomName(input: String): String {

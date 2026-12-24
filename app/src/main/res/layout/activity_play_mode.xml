@@ -127,7 +127,7 @@
                 android:id="@+id/rb_offline_tdm"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="TDM (ALPHA vs BRAVO)"
+                android:text="4v4 Sin Respawn"
                 android:textColor="#F2F4F8"
                 android:textSize="12sp" />
         </RadioGroup>
