@@ -13,6 +13,7 @@ import com.sindako.fararena.render.SkyDomeRenderer
 import com.sindako.fararena.render.WeaponMeshBank
 import com.sindako.fararena.render.WeaponViewRenderer
 import com.sindako.fararena.render.WeaponVisualRegistry
+import com.sindako.fararena.render.WeaponVisualSpec
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
