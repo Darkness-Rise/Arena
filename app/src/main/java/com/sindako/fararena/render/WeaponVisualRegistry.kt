@@ -20,6 +20,7 @@ object WeaponVisualRegistry {
     const val MESH_AWP: String = "awp"
     const val MESH_MILITARY_KNIFE: String = "military_knife"
     const val MESH_UZI: String = "uzi"
+    const val MESH_FISTS: String = "fists"
     const val MESH_DEFAULT_BOX: String = "default_box"
 
     private const val MP5K_FP_SCALE: Float = 0.88f
@@ -295,6 +296,33 @@ object WeaponVisualRegistry {
         fallbackColorB = 1f
     )
 
+    val FISTS_SPEC: WeaponVisualSpec = WeaponVisualSpec(
+        weaponId = "fists",
+        meshId = MESH_FISTS,
+        scale = 1.0f,
+        thirdPersonScale = 1.0f,
+        gripOffsetX = 0.185f,
+        gripOffsetY = -0.008f,
+        gripOffsetZ = 0.012f,
+        muzzleOffsetX = 0f,
+        muzzleOffsetY = 0.014f,
+        muzzleOffsetZ = -0.056f,
+        adsOffsetX = 0f,
+        adsOffsetY = -0.145f,
+        adsOffsetZ = -0.330f,
+        useVertexColors = true,
+        hasVerticalForegrip = true,
+        fallbackColorR = 1f,
+        fallbackColorG = 1f,
+        fallbackColorB = 1f,
+        leftGripOffsetX = -0.172f,
+        leftGripOffsetY = 0.006f,
+        leftGripOffsetZ = -0.028f,
+        impactOffsetX = 0f,
+        impactOffsetY = 0.014f,
+        impactOffsetZ = -0.056f
+    )
+
     private val DEFAULT_FALLBACK_SPEC: WeaponVisualSpec = buildFallbackSpec(
         WeaponCatalog.defaultForSlot(com.sindako.fararena.WeaponSlot.PRIMARY)
     )
@@ -314,6 +342,7 @@ object WeaponVisualRegistry {
                 MESH_AWP -> AWP_SPEC
                 MESH_MILITARY_KNIFE -> MILITARY_KNIFE_SPEC
                 MESH_UZI -> UZI_SPEC
+                MESH_FISTS -> FISTS_SPEC
                 else -> buildFallbackSpec(def)
             }
         }
@@ -338,8 +367,64 @@ object WeaponVisualRegistry {
         if (weaponId == MESH_AWP) return AWP_SPEC
         if (weaponId == MESH_MILITARY_KNIFE) return MILITARY_KNIFE_SPEC
         if (weaponId == MESH_UZI) return UZI_SPEC
+        if (weaponId == MESH_FISTS) return FISTS_SPEC
         val idx = WeaponCatalog.indexOfId(weaponId)
         return resolveForIndex(idx)
+    }
+
+    fun isFirearmMesh(meshId: String): Boolean {
+        return meshId != MESH_FISTS &&
+            meshId != MESH_KARAMBIT &&
+            meshId != MESH_MILITARY_KNIFE
+    }
+
+    fun isShotgunMesh(meshId: String): Boolean {
+        return meshId == MESH_M1887 || meshId == MESH_BENELLI
+    }
+
+    fun isHighPresenceTracerMesh(meshId: String): Boolean {
+        return meshId == MESH_M24 ||
+            meshId == MESH_AWP ||
+            meshId == MESH_M16 ||
+            meshId == MESH_AK47
+    }
+
+    /**
+     * Escribe el puerto de eyección lateral `(x, y, z)` en coordenadas locales del arma (cero allocs).
+     */
+    fun writeEjectOffset(meshId: String, outOffset: FloatArray) {
+        when (meshId) {
+            MESH_MP5K -> {
+                outOffset[0] = 0.032f; outOffset[1] = 0.056f; outOffset[2] = -0.055f
+            }
+            MESH_M1887 -> {
+                outOffset[0] = 0.026f; outOffset[1] = 0.056f; outOffset[2] = -0.025f
+            }
+            MESH_BENELLI -> {
+                outOffset[0] = 0.030f; outOffset[1] = 0.058f; outOffset[2] = -0.040f
+            }
+            MESH_M16 -> {
+                outOffset[0] = 0.032f; outOffset[1] = 0.058f; outOffset[2] = -0.045f
+            }
+            MESH_BERETTA -> {
+                outOffset[0] = 0.024f; outOffset[1] = 0.058f; outOffset[2] = -0.020f
+            }
+            MESH_AK47 -> {
+                outOffset[0] = 0.032f; outOffset[1] = 0.058f; outOffset[2] = -0.035f
+            }
+            MESH_M24 -> {
+                outOffset[0] = 0.028f; outOffset[1] = 0.058f; outOffset[2] = -0.040f
+            }
+            MESH_AWP -> {
+                outOffset[0] = 0.030f; outOffset[1] = 0.060f; outOffset[2] = -0.045f
+            }
+            MESH_UZI -> {
+                outOffset[0] = 0.028f; outOffset[1] = 0.054f; outOffset[2] = -0.035f
+            }
+            else -> {
+                outOffset[0] = 0.028f; outOffset[1] = 0.052f; outOffset[2] = -0.035f
+            }
+        }
     }
 
     private fun buildFallbackSpec(def: WeaponDefinition): WeaponVisualSpec {

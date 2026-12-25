@@ -32,6 +32,12 @@ class PlayerAnimator {
     private var cyclePhase: Float = 0f
     private var idlePhase: Float = 0f
     private var shootPulse: Float = 0f
+    private var punchTimer: Float = 0f
+    private var shotTriggeredLocally: Boolean = false
+    private var prevFiringInput: Boolean = false
+
+    var isPunchRightHand: Boolean = true
+        private set
 
     // Ángulos suavizados (en grados) y desplazamientos
     private var curHeadPitch: Float = 0f
@@ -39,8 +45,10 @@ class PlayerAnimator {
     private var curTorsoDropY: Float = 0f
     private var curArmLeftPitch: Float = 0f
     private var curArmLeftRoll: Float = -3f
+    private var curArmLeftYaw: Float = 0f
     private var curArmRightPitch: Float = 0f
     private var curArmRightRoll: Float = 3f
+    private var curArmRightYaw: Float = 0f
     private var curLegLeftPitch: Float = 0f
     private var curLegRightPitch: Float = 0f
     private var curWeaponRecoilZ: Float = 0f
@@ -70,12 +78,20 @@ class PlayerAnimator {
     val recoilPitchDeg: Float get() = curWeaponRecoilPitch
     val bobY: Float get() = curTorsoDropY
     val horizSpeed: Float get() = smoothedHorizSpeed
+    val punchElapsedNorm: Float
+        get() = if (punchTimer > 0f) (1f - punchTimer / FISTS_PUNCH_DURATION_SEC).coerceIn(0f, 1f) else 0f
+    val activePunchWave: Float
+        get() = if (punchTimer > 0f) samplePunchCurve(punchElapsedNorm) else 0f
 
     fun reset() {
         state = AnimState.IDLE
         cyclePhase = 0f
         idlePhase = 0f
         shootPulse = 0f
+        punchTimer = 0f
+        shotTriggeredLocally = false
+        prevFiringInput = false
+        isPunchRightHand = true
         hasPrevPos = false
         smoothedHorizSpeed = 0f
         smoothedVertVel = 0f
@@ -84,8 +100,10 @@ class PlayerAnimator {
         curTorsoDropY = 0f
         curArmLeftPitch = 0f
         curArmLeftRoll = -3f
+        curArmLeftYaw = 0f
         curArmRightPitch = 0f
         curArmRightRoll = 3f
+        curArmRightYaw = 0f
         curLegLeftPitch = 0f
         curLegRightPitch = 0f
         curWeaponRecoilZ = 0f
@@ -94,6 +112,9 @@ class PlayerAnimator {
 
     fun triggerShot() {
         shootPulse = 1.0f
+        shotTriggeredLocally = true
+        isPunchRightHand = !isPunchRightHand
+        punchTimer = FISTS_PUNCH_DURATION_SEC
     }
 
     /**
@@ -106,14 +127,15 @@ class PlayerAnimator {
         crouching: Boolean,
         firing: Boolean,
         dt: Float,
-        posture: Int = if (crouching) PlayerState.POSTURE_CROUCH else PlayerState.POSTURE_STAND
+        posture: Int = if (crouching) PlayerState.POSTURE_CROUCH else PlayerState.POSTURE_STAND,
+        fistsActive: Boolean = false
     ) {
         if (!hasPrevPos || dt <= 0.0001f) {
             prevX = x
             prevY = y
             prevZ = z
             hasPrevPos = true
-            update(0f, 0f, y <= 0.04f, crouching, firing, dt, posture)
+            update(0f, 0f, y <= 0.04f, crouching, firing, dt, posture, fistsActive)
             return
         }
 
@@ -134,7 +156,7 @@ class PlayerAnimator {
         if (abs(rawVert) < 22f) {
             smoothedVertVel = lerp(smoothedVertVel, rawVert, velAlpha)
         }
-        update(smoothedHorizSpeed, smoothedVertVel, y <= 0.04f, crouching, firing, dt, posture)
+        update(smoothedHorizSpeed, smoothedVertVel, y <= 0.04f, crouching, firing, dt, posture, fistsActive)
     }
 
     /**
@@ -147,11 +169,26 @@ class PlayerAnimator {
         crouching: Boolean,
         firing: Boolean,
         dt: Float,
-        posture: Int = if (crouching) PlayerState.POSTURE_CROUCH else PlayerState.POSTURE_STAND
+        posture: Int = if (crouching) PlayerState.POSTURE_CROUCH else PlayerState.POSTURE_STAND,
+        fistsActive: Boolean = false
     ) {
         val safeDt = if (dt > 0.05f) 0.05f else if (dt < 0f) 0f else dt
         smoothedHorizSpeed = horizontalSpeed
         smoothedVertVel = verticalVelocity
+
+        // Sincroniza alternancia jab/cross para rigs remotos usando únicamente `p.fired` existente
+        val firingRisingEdge = firing && !prevFiringInput
+        prevFiringInput = firing
+        if (!shotTriggeredLocally && (firingRisingEdge || (fistsActive && firing && punchTimer <= 0f))) {
+            isPunchRightHand = !isPunchRightHand
+            punchTimer = FISTS_PUNCH_DURATION_SEC
+        }
+        shotTriggeredLocally = false
+
+        if (punchTimer > 0f) {
+            punchTimer -= safeDt
+            if (punchTimer < 0f) punchTimer = 0f
+        }
 
         if (firing) {
             shootPulse = 1.0f
@@ -160,7 +197,8 @@ class PlayerAnimator {
             if (shootPulse < 0f) shootPulse = 0f
         }
 
-        state = resolveState(horizontalSpeed, verticalVelocity, grounded, crouching, posture, shootPulse > 0.08f)
+        val activeAttack = shootPulse > 0.08f || (fistsActive && punchTimer > 0f)
+        state = resolveState(horizontalSpeed, verticalVelocity, grounded, crouching, posture, activeAttack)
 
         idlePhase += safeDt * 2.2f
         if (idlePhase > TWO_PI) idlePhase -= TWO_PI
@@ -184,8 +222,10 @@ class PlayerAnimator {
         var targetTorsoDropY = 0f
         var targetArmLeftPitch = idleBreath * 2.5f
         var targetArmLeftRoll = -4f - idleBreath * 1.5f
+        var targetArmLeftYaw = 0f
         var targetArmRightPitch = 72f // Pose táctica sosteniendo arma al frente (-Z)
         var targetArmRightRoll = 4f
+        var targetArmRightYaw = 0f
         var targetLegLeftPitch = 0f
         var targetLegRightPitch = 0f
 
@@ -291,8 +331,50 @@ class PlayerAnimator {
             }
         }
 
-        // Superponer retroceso del arma aunque esté corriendo/agachado (no en estado KNOCKED)
-        val activeShootPulse = if (state == AnimState.KNOCKED) 0f else shootPulse
+        // Pose de guardia de boxeo y ciclo jab/cross en 3P / rigs remotos para "fists"
+        val punchWave = if (fistsActive && state != AnimState.KNOCKED) activePunchWave else 0f
+        if (fistsActive && state != AnimState.KNOCKED && state != AnimState.JUMP && state != AnimState.FALL) {
+            val guardBob = when (state) {
+                AnimState.RUN -> swingSin * 9f
+                AnimState.WALK -> swingSin * 5f
+                else -> idleBreath * 2.2f
+            }
+            val baseGuardLeft = when (state) {
+                AnimState.SLIDE -> 50f
+                AnimState.CROUCH -> 60f
+                else -> 68f
+            }
+            val baseGuardRight = when (state) {
+                AnimState.SLIDE -> 56f
+                AnimState.CROUCH -> 56f
+                else -> 62f
+            }
+            targetArmLeftPitch = baseGuardLeft + guardBob
+            targetArmLeftRoll = 12f
+            targetArmLeftYaw = 12f
+            targetArmRightPitch = baseGuardRight - guardBob
+            targetArmRightRoll = -12f
+            targetArmRightYaw = -12f
+
+            if (punchWave > 0f) {
+                if (isPunchRightHand) {
+                    targetArmRightPitch = baseGuardRight + punchWave * 42f
+                    targetArmRightRoll = -12f - punchWave * 20f
+                    targetArmRightYaw = -12f - punchWave * 16f
+                    targetArmLeftPitch -= punchWave * 14f
+                    targetTorsoPitch += punchWave * 7f
+                } else {
+                    targetArmLeftPitch = baseGuardLeft + punchWave * 40f
+                    targetArmLeftRoll = 12f + punchWave * 20f
+                    targetArmLeftYaw = 12f + punchWave * 16f
+                    targetArmRightPitch -= punchWave * 14f
+                    targetTorsoPitch += punchWave * 6f
+                }
+            }
+        }
+
+        // Superponer retroceso del arma aunque esté corriendo/agachado (no en estado KNOCKED ni fists)
+        val activeShootPulse = if (state == AnimState.KNOCKED || fistsActive) 0f else shootPulse
         val targetRecoilZ = activeShootPulse * 0.14f
         val targetRecoilPitch = activeShootPulse * 14f
         targetArmRightPitch += activeShootPulse * 10f
@@ -300,13 +382,18 @@ class PlayerAnimator {
         // Interpolación exponencial simple (independiente de tasa de frames)
         val alpha = clamp01(safeDt * BLEND_SPEED)
         val recoilAlpha = clamp01(safeDt * RECOIL_BLEND_SPEED)
+        val fistPunchActive = fistsActive && punchWave > 0f
+        val armLeftAlpha = if (fistPunchActive) clamp01(safeDt * PUNCH_BLEND_SPEED) else alpha
+        val armRightAlpha = if (fistPunchActive) clamp01(safeDt * PUNCH_BLEND_SPEED) else recoilAlpha
 
         curTorsoPitch = lerp(curTorsoPitch, targetTorsoPitch, alpha)
         curTorsoDropY = lerp(curTorsoDropY, targetTorsoDropY, alpha)
-        curArmLeftPitch = lerp(curArmLeftPitch, targetArmLeftPitch, alpha)
-        curArmLeftRoll = lerp(curArmLeftRoll, targetArmLeftRoll, alpha)
-        curArmRightPitch = lerp(curArmRightPitch, targetArmRightPitch, recoilAlpha)
-        curArmRightRoll = lerp(curArmRightRoll, targetArmRightRoll, alpha)
+        curArmLeftPitch = lerp(curArmLeftPitch, targetArmLeftPitch, armLeftAlpha)
+        curArmLeftRoll = lerp(curArmLeftRoll, targetArmLeftRoll, armLeftAlpha)
+        curArmLeftYaw = lerp(curArmLeftYaw, targetArmLeftYaw, armLeftAlpha)
+        curArmRightPitch = lerp(curArmRightPitch, targetArmRightPitch, armRightAlpha)
+        curArmRightRoll = lerp(curArmRightRoll, targetArmRightRoll, armRightAlpha)
+        curArmRightYaw = lerp(curArmRightYaw, targetArmRightYaw, armRightAlpha)
         curLegLeftPitch = lerp(curLegLeftPitch, targetLegLeftPitch, alpha)
         curLegRightPitch = lerp(curLegRightPitch, targetLegRightPitch, alpha)
         curWeaponRecoilZ = lerp(curWeaponRecoilZ, targetRecoilZ, recoilAlpha)
@@ -352,6 +439,9 @@ class PlayerAnimator {
         // 4. Brazo izquierdo (hijo del torso)
         Matrix.setIdentityM(localScratch, 0)
         Matrix.translateM(localScratch, 0, -armOffX, PlayerRig.SHOULDER_Y, 0f)
+        if (curArmLeftYaw != 0f) {
+            Matrix.rotateM(localScratch, 0, curArmLeftYaw, 0f, 1f, 0f)
+        }
         Matrix.rotateM(localScratch, 0, curArmLeftPitch, 1f, 0f, 0f)
         Matrix.rotateM(localScratch, 0, curArmLeftRoll, 0f, 0f, 1f)
         Matrix.multiplyMM(armLeftMatrix, 0, torsoMatrix, 0, localScratch, 0)
@@ -359,6 +449,9 @@ class PlayerAnimator {
         // 5. Brazo derecho (hijo del torso)
         Matrix.setIdentityM(localScratch, 0)
         Matrix.translateM(localScratch, 0, armOffX, PlayerRig.SHOULDER_Y, 0f)
+        if (curArmRightYaw != 0f) {
+            Matrix.rotateM(localScratch, 0, curArmRightYaw, 0f, 1f, 0f)
+        }
         Matrix.rotateM(localScratch, 0, curArmRightPitch, 1f, 0f, 0f)
         Matrix.rotateM(localScratch, 0, curArmRightRoll, 0f, 0f, 1f)
         Matrix.multiplyMM(armRightMatrix, 0, torsoMatrix, 0, localScratch, 0)
@@ -420,11 +513,47 @@ class PlayerAnimator {
         const val CROUCH_DROP_Y: Float = -0.22f
         const val SLIDE_DROP_Y: Float = -0.44f
         const val KNOCKED_DROP_Y: Float = -0.58f
+        const val FISTS_PUNCH_DURATION_SEC: Float = 0.32f
+        const val FISTS_HIT_WINDOW_START: Float = 0.18f
+        const val FISTS_HIT_WINDOW_END: Float = 0.48f
+
         private const val WALK_THRESHOLD: Float = 0.25f
         private const val RUN_THRESHOLD: Float = 4.1f
         private const val BLEND_SPEED: Float = 11.0f
         private const val RECOIL_BLEND_SPEED: Float = 22.0f
+        private const val PUNCH_BLEND_SPEED: Float = 32.0f
         private const val TWO_PI: Float = 6.2831855f
         private const val RAD_TO_DEG: Float = 57.29578f
+        private const val PUNCH_LUT_STEPS: Int = 32
+
+        // Curva temporal precalculada para jab/cross (empuje rápido, pico de impacto y retroceso limpio)
+        private val PUNCH_CURVE_LUT: FloatArray = FloatArray(PUNCH_LUT_STEPS + 1) { idx ->
+            val t = idx.toFloat() / PUNCH_LUT_STEPS.toFloat()
+            when {
+                t <= 0.22f -> {
+                    val u = t / 0.22f
+                    1f - (1f - u) * (1f - u)
+                }
+                t <= 0.36f -> {
+                    val u = (t - 0.22f) / 0.14f
+                    1f - 0.08f * u * u
+                }
+                else -> {
+                    val u = (t - 0.36f) / 0.64f
+                    0.92f * (1f - (3f * u * u - 2f * u * u * u))
+                }
+            }
+        }
+
+        fun samplePunchCurve(elapsedNorm: Float): Float {
+            if (elapsedNorm <= 0f) return 0f
+            if (elapsedNorm >= 1f) return 0f
+            val scaled = elapsedNorm * PUNCH_LUT_STEPS
+            val lo = scaled.toInt().coerceIn(0, PUNCH_LUT_STEPS - 1)
+            val frac = scaled - lo
+            val a = PUNCH_CURVE_LUT[lo]
+            val b = PUNCH_CURVE_LUT[lo + 1]
+            return a + (b - a) * frac
+        }
     }
 }

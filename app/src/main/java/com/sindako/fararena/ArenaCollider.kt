@@ -47,32 +47,81 @@ object ArenaCollider {
         if (z < -maxBoundZ) z = -maxBoundZ
 
         var floorY = 0f
+        var onRamp = false
         val rSq = radius * radius
-        val obstacles = spec.obstacles
+        val aabbMinX = spec.aabbMinX
+        val aabbMaxX = spec.aabbMaxX
+        val aabbMinY = spec.aabbMinY
+        val aabbMaxY = spec.aabbMaxY
+        val aabbMinZ = spec.aabbMinZ
+        val aabbMaxZ = spec.aabbMaxZ
         val count = spec.obstacleCount
+
+        val rampCount = spec.rampCount
+        val rMinX = spec.rampMinX
+        val rMaxX = spec.rampMaxX
+        val rMinZ = spec.rampMinZ
+        val rMaxZ = spec.rampMaxZ
+        val rYMin = spec.rampYAtMin
+        val rYMax = spec.rampYAtMax
+        val rAxis = spec.rampAxis
+
+        // 1. Evaluar rampas precalculadas en arrays primitivos (permite subir/bajar sin atascos)
+        for (ri in 0 until rampCount) {
+            val minX = rMinX[ri]
+            val maxX = rMaxX[ri]
+            val minZ = rMinZ[ri]
+            val maxZ = rMaxZ[ri]
+            if (x + radius > minX && x - radius < maxX && z + radius > minZ && z - radius < maxZ) {
+                val surfY = sampleRampHeight(
+                    x = x,
+                    z = z,
+                    minX = minX,
+                    maxX = maxX,
+                    minZ = minZ,
+                    maxZ = maxZ,
+                    yAtMin = rYMin[ri],
+                    yAtMax = rYMax[ri],
+                    axis = rAxis[ri]
+                )
+                if (prevY >= surfY - 0.52f && y <= surfY + 0.35f) {
+                    if (surfY > floorY) floorY = surfY
+                    onRamp = true
+                }
+            }
+        }
+        val effectivePrevY = if (onRamp && floorY > prevY) floorY else prevY
+        val topStepMargin = if (onRamp) 0.28f else 0.14f
+        val topClearMargin = if (onRamp) 0.32f else 0.24f
 
         for (pass in 0 until 2) {
             for (i in 0 until count) {
-                val box = obstacles[i]
+                val bMinX = aabbMinX[i]
+                val bMaxX = aabbMaxX[i]
+                val bMinY = aabbMinY[i]
+                val bMaxY = aabbMaxY[i]
+                val bMinZ = aabbMinZ[i]
+                val bMaxZ = aabbMaxZ[i]
+
                 // Verificar si el jugador está por encima del bloque (aterrizaje o caminando encima)
-                if (prevY >= box.maxY - 0.14f && y >= box.maxY - 0.24f) {
-                    if (x + radius > box.minX && x - radius < box.maxX &&
-                        z + radius > box.minZ && z - radius < box.maxZ
+                if (effectivePrevY >= bMaxY - topStepMargin && y >= bMaxY - topClearMargin) {
+                    if (x + radius > bMinX && x - radius < bMaxX &&
+                        z + radius > bMinZ && z - radius < bMaxZ
                     ) {
-                        if (box.maxY > floorY) {
-                            floorY = box.maxY
+                        if (bMaxY > floorY) {
+                            floorY = bMaxY
                         }
                     }
                     continue
                 }
 
                 // Ignorar colisión horizontal si está completamente arriba o debajo
-                if (y >= box.maxY - 0.05f || y + playerHeight <= box.minY) {
+                if (y >= bMaxY - 0.05f || y + playerHeight <= bMinY) {
                     continue
                 }
 
-                val closestX = clamp(x, box.minX, box.maxX)
-                val closestZ = clamp(z, box.minZ, box.maxZ)
+                val closestX = clamp(x, bMinX, bMaxX)
+                val closestZ = clamp(z, bMinZ, bMaxZ)
                 val dx = x - closestX
                 val dz = z - closestZ
                 val distSq = dx * dx + dz * dz
@@ -84,24 +133,61 @@ object ArenaCollider {
                         x += (dx / dist) * push
                         z += (dz / dist) * push
                     } else {
-                        val dLeft = abs(x - box.minX)
-                        val dRight = abs(box.maxX - x)
-                        val dFront = abs(z - box.minZ)
-                        val dBack = abs(box.maxZ - z)
+                        val dLeft = abs(x - bMinX)
+                        val dRight = abs(bMaxX - x)
+                        val dFront = abs(z - bMinZ)
+                        val dBack = abs(bMaxZ - z)
                         var minD = dLeft
                         var axis = 0
                         if (dRight < minD) { minD = dRight; axis = 1 }
                         if (dFront < minD) { minD = dFront; axis = 2 }
                         if (dBack < minD) { axis = 3 }
                         when (axis) {
-                            0 -> x = box.minX - radius
-                            1 -> x = box.maxX + radius
-                            2 -> z = box.minZ - radius
-                            else -> z = box.maxZ + radius
+                            0 -> x = bMinX - radius
+                            1 -> x = bMaxX + radius
+                            2 -> z = bMinZ - radius
+                            else -> z = bMaxZ + radius
                         }
                     }
                 }
             }
+
+            // Reevaluar rampa tras empuje lateral y bloquear entrada por los costados bajos si aplica
+            for (ri in 0 until rampCount) {
+                val minX = rMinX[ri]
+                val maxX = rMaxX[ri]
+                val minZ = rMinZ[ri]
+                val maxZ = rMaxZ[ri]
+                if (x + radius > minX && x - radius < maxX && z + radius > minZ && z - radius < maxZ) {
+                    val surfY = sampleRampHeight(
+                        x = x,
+                        z = z,
+                        minX = minX,
+                        maxX = maxX,
+                        minZ = minZ,
+                        maxZ = maxZ,
+                        yAtMin = rYMin[ri],
+                        yAtMax = rYMax[ri],
+                        axis = rAxis[ri]
+                    )
+                    if (effectivePrevY >= surfY - 0.52f) {
+                        if (surfY > floorY) floorY = surfY
+                    } else if (y < surfY - 0.35f) {
+                        val closestX = clamp(x, minX, maxX)
+                        val closestZ = clamp(z, minZ, maxZ)
+                        val dx = x - closestX
+                        val dz = z - closestZ
+                        val distSq = dx * dx + dz * dz
+                        if (distSq < rSq && distSq > 1.0e-6f) {
+                            val dist = sqrt(distSq)
+                            val push = radius - dist
+                            x += (dx / dist) * push
+                            z += (dz / dist) * push
+                        }
+                    }
+                }
+            }
+
             if (x > maxBoundX) x = maxBoundX
             if (x < -maxBoundX) x = -maxBoundX
             if (z > maxBoundZ) z = maxBoundZ
@@ -114,6 +200,75 @@ object ArenaCollider {
         inOutPos[0] = x
         inOutPos[1] = y
         inOutPos[2] = z
+        return floorY
+    }
+
+    private fun sampleRampHeight(
+        x: Float,
+        z: Float,
+        minX: Float,
+        maxX: Float,
+        minZ: Float,
+        maxZ: Float,
+        yAtMin: Float,
+        yAtMax: Float,
+        axis: Int
+    ): Float {
+        return if (axis == ArenaMapData.RAMP_AXIS_X) {
+            val span = max(maxX - minX, EPSILON)
+            val t = clamp((x - minX) / span, 0f, 1f)
+            yAtMin + (yAtMax - yAtMin) * t
+        } else {
+            val span = max(maxZ - minZ, EPSILON)
+            val t = clamp((z - minZ) / span, 0f, 1f)
+            yAtMin + (yAtMax - yAtMin) * t
+        }
+    }
+
+    /**
+     * Devuelve la altura de soporte bajo `(x, y, z)` (suelo, cajas/vehículos o rampas) sin allocs.
+     */
+    fun sampleSurfaceFloorY(
+        x: Float,
+        y: Float,
+        z: Float,
+        mapId: MapId = activeMapId
+    ): Float {
+        val spec = ArenaMapData.specFor(mapId)
+        var floorY = 0f
+
+        val aabbMinX = spec.aabbMinX
+        val aabbMaxX = spec.aabbMaxX
+        val aabbMinY = spec.aabbMinY
+        val aabbMaxY = spec.aabbMaxY
+        val aabbMinZ = spec.aabbMinZ
+        val aabbMaxZ = spec.aabbMaxZ
+        val count = spec.obstacleCount
+        for (i in 0 until count) {
+            if (x >= aabbMinX[i] && x <= aabbMaxX[i] && z >= aabbMinZ[i] && z <= aabbMaxZ[i]) {
+                val top = aabbMaxY[i]
+                if (y >= top - 0.12f && top > floorY && aabbMinY[i] <= top) {
+                    floorY = top
+                }
+            }
+        }
+
+        val rampCount = spec.rampCount
+        val rMinX = spec.rampMinX
+        val rMaxX = spec.rampMaxX
+        val rMinZ = spec.rampMinZ
+        val rMaxZ = spec.rampMaxZ
+        val rYMin = spec.rampYAtMin
+        val rYMax = spec.rampYAtMax
+        val rAxis = spec.rampAxis
+        for (ri in 0 until rampCount) {
+            if (x >= rMinX[ri] && x <= rMaxX[ri] && z >= rMinZ[ri] && z <= rMaxZ[ri]) {
+                val surf = sampleRampHeight(x, z, rMinX[ri], rMaxX[ri], rMinZ[ri], rMaxZ[ri], rYMin[ri], rYMax[ri], rAxis[ri])
+                if (y >= surf - 0.12f && surf > floorY) {
+                    floorY = surf
+                }
+            }
+        }
         return floorY
     }
 
@@ -130,7 +285,11 @@ object ArenaCollider {
         val spec = ArenaMapData.specFor(mapId)
         val maxBoundX = spec.halfX - radius
         val maxBoundZ = spec.halfZ - radius
-        val gateOffset = if (mapId == MapId.CARGO_YARD) 13.4f else 12.5f
+        val gateOffset = when (mapId) {
+            MapId.CARGO_YARD -> 13.4f
+            MapId.SUN_ARENA -> 14.2f
+            else -> 12.5f
+        }
 
         inOutPos[0] = clamp(inOutPos[0], -maxBoundX, maxBoundX)
         if (team == GameMode.TEAM_ALPHA) {
@@ -184,7 +343,7 @@ object ArenaCollider {
     }
 
     /**
-     * Lanza un rayo contra el suelo, muros perimetrales y obstáculos estáticos del mapa activo.
+     * Lanza un rayo contra el suelo, muros perimetrales, obstáculos AABB y rampas del mapa activo.
      * Devuelve la distancia más cercana de impacto (o [maxDist] si no choca con cobertura).
      */
     fun raycastWorld(
@@ -237,14 +396,18 @@ object ArenaCollider {
             }
         }
 
-        // Obstáculos AABB (método de slabs sin asignaciones)
-        val obstacles = spec.obstacles
+        // Obstáculos AABB (arrays primitivos + método de slabs sin asignaciones)
+        val aabbMinX = spec.aabbMinX
+        val aabbMaxX = spec.aabbMaxX
+        val aabbMinY = spec.aabbMinY
+        val aabbMaxY = spec.aabbMaxY
+        val aabbMinZ = spec.aabbMinZ
+        val aabbMaxZ = spec.aabbMaxZ
         val count = spec.obstacleCount
         for (i in 0 until count) {
-            val b = obstacles[i]
             val tHit = rayIntersectsAabb(
                 ox, oy, oz, dx, dy, dz,
-                b.minX, b.maxX, b.minY, b.maxY, b.minZ, b.maxZ,
+                aabbMinX[i], aabbMaxX[i], aabbMinY[i], aabbMaxY[i], aabbMinZ[i], aabbMaxZ[i],
                 bestT
             )
             if (tHit < bestT) {
@@ -252,7 +415,321 @@ object ArenaCollider {
             }
         }
 
+        // Rampas inclinadas (oclución de balas y cámara contra plano inclinado)
+        val rampCount = spec.rampCount
+        val rMinX = spec.rampMinX
+        val rMaxX = spec.rampMaxX
+        val rMinZ = spec.rampMinZ
+        val rMaxZ = spec.rampMaxZ
+        val rYMin = spec.rampYAtMin
+        val rYMax = spec.rampYAtMax
+        val rAxis = spec.rampAxis
+        for (ri in 0 until rampCount) {
+            val minX = rMinX[ri]
+            val maxX = rMaxX[ri]
+            val minZ = rMinZ[ri]
+            val maxZ = rMaxZ[ri]
+            val yMin = rYMin[ri]
+            val yMax = rYMax[ri]
+            val peakY = max(yMin, yMax)
+            val boxT = rayIntersectsAabb(ox, oy, oz, dx, dy, dz, minX, maxX, 0f, peakY, minZ, maxZ, bestT)
+            if (boxT < bestT) {
+                val hx = ox + dx * boxT
+                val hy = oy + dy * boxT
+                val hz = oz + dz * boxT
+                val surfAtBox = sampleRampHeight(hx, hz, minX, maxX, minZ, maxZ, yMin, yMax, rAxis[ri])
+                if (hy <= surfAtBox + 0.02f) {
+                    bestT = boxT
+                } else {
+                    val slopeT = rayIntersectsRampSlope(
+                        ox, oy, oz, dx, dy, dz,
+                        minX, maxX, minZ, maxZ, yMin, yMax, rAxis[ri],
+                        bestT
+                    )
+                    if (slopeT < bestT) bestT = slopeT
+                }
+            }
+        }
+
         return bestT
+    }
+
+    /**
+     * Lanza un rayo contra suelo, muros, obstáculos AABB (incluidos vehículos) y rampas,
+     * escribiendo la normal de colisión `[nx, ny, nz]` en [outNormal] sin asignaciones.
+     */
+    fun raycastWorldWithNormal(
+        ox: Float,
+        oy: Float,
+        oz: Float,
+        dx: Float,
+        dy: Float,
+        dz: Float,
+        maxDist: Float,
+        outNormal: FloatArray,
+        mapId: MapId = activeMapId
+    ): Float {
+        val spec = ArenaMapData.specFor(mapId)
+        var bestT = maxDist
+        outNormal[0] = 0f
+        outNormal[1] = 1f
+        outNormal[2] = 0f
+
+        // Suelo (y = 0)
+        if (dy < -EPSILON && oy > 0f) {
+            val tFloor = -oy / dy
+            if (tFloor > 0f && tFloor < bestT) {
+                bestT = tFloor
+                outNormal[0] = 0f
+                outNormal[1] = 1f
+                outNormal[2] = 0f
+            }
+        }
+
+        // Paredes perimetrales
+        if (dx > EPSILON) {
+            val t = (spec.halfX - ox) / dx
+            if (t > 0f && t < bestT) {
+                val hy = oy + dy * t
+                if (hy >= 0f && hy <= spec.perimeterHeight) {
+                    bestT = t
+                    outNormal[0] = -1f; outNormal[1] = 0f; outNormal[2] = 0f
+                }
+            }
+        } else if (dx < -EPSILON) {
+            val t = (-spec.halfX - ox) / dx
+            if (t > 0f && t < bestT) {
+                val hy = oy + dy * t
+                if (hy >= 0f && hy <= spec.perimeterHeight) {
+                    bestT = t
+                    outNormal[0] = 1f; outNormal[1] = 0f; outNormal[2] = 0f
+                }
+            }
+        }
+
+        if (dz > EPSILON) {
+            val t = (spec.halfZ - oz) / dz
+            if (t > 0f && t < bestT) {
+                val hy = oy + dy * t
+                if (hy >= 0f && hy <= spec.perimeterHeight) {
+                    bestT = t
+                    outNormal[0] = 0f; outNormal[1] = 0f; outNormal[2] = -1f
+                }
+            }
+        } else if (dz < -EPSILON) {
+            val t = (-spec.halfZ - oz) / dz
+            if (t > 0f && t < bestT) {
+                val hy = oy + dy * t
+                if (hy >= 0f && hy <= spec.perimeterHeight) {
+                    bestT = t
+                    outNormal[0] = 0f; outNormal[1] = 0f; outNormal[2] = 1f
+                }
+            }
+        }
+
+        // Obstáculos AABB (cajas, contenedores, vehículos dañados)
+        val aabbMinX = spec.aabbMinX
+        val aabbMaxX = spec.aabbMaxX
+        val aabbMinY = spec.aabbMinY
+        val aabbMaxY = spec.aabbMaxY
+        val aabbMinZ = spec.aabbMinZ
+        val aabbMaxZ = spec.aabbMaxZ
+        val count = spec.obstacleCount
+        for (i in 0 until count) {
+            val tHit = rayIntersectsAabbWithNormal(
+                ox, oy, oz, dx, dy, dz,
+                aabbMinX[i], aabbMaxX[i], aabbMinY[i], aabbMaxY[i], aabbMinZ[i], aabbMaxZ[i],
+                bestT,
+                outNormal
+            )
+            if (tHit < bestT) {
+                bestT = tHit
+            }
+        }
+
+        // Rampas inclinadas
+        val rampCount = spec.rampCount
+        val rMinX = spec.rampMinX
+        val rMaxX = spec.rampMaxX
+        val rMinZ = spec.rampMinZ
+        val rMaxZ = spec.rampMaxZ
+        val rYMin = spec.rampYAtMin
+        val rYMax = spec.rampYAtMax
+        val rAxis = spec.rampAxis
+        for (ri in 0 until rampCount) {
+            val minX = rMinX[ri]
+            val maxX = rMaxX[ri]
+            val minZ = rMinZ[ri]
+            val maxZ = rMaxZ[ri]
+            val yMin = rYMin[ri]
+            val yMax = rYMax[ri]
+            val peakY = max(yMin, yMax)
+            val prevBest = bestT
+            val boxT = rayIntersectsAabbWithNormal(
+                ox, oy, oz, dx, dy, dz,
+                minX, maxX, 0f, peakY, minZ, maxZ,
+                bestT,
+                outNormal
+            )
+            if (boxT < prevBest) {
+                val hx = ox + dx * boxT
+                val hy = oy + dy * boxT
+                val hz = oz + dz * boxT
+                val surfAtBox = sampleRampHeight(hx, hz, minX, maxX, minZ, maxZ, yMin, yMax, rAxis[ri])
+                if (hy <= surfAtBox + 0.02f) {
+                    bestT = boxT
+                } else {
+                    val slopeT = rayIntersectsRampSlope(
+                        ox, oy, oz, dx, dy, dz,
+                        minX, maxX, minZ, maxZ, yMin, yMax, rAxis[ri],
+                        bestT
+                    )
+                    if (slopeT < bestT) {
+                        bestT = slopeT
+                        writeRampSlopeNormal(minX, maxX, minZ, maxZ, yMin, yMax, rAxis[ri], outNormal)
+                    }
+                }
+            }
+        }
+
+        return bestT
+    }
+
+    private fun writeRampSlopeNormal(
+        minX: Float, maxX: Float,
+        minZ: Float, maxZ: Float,
+        yAtMin: Float, yAtMax: Float,
+        axis: Int,
+        outNormal: FloatArray
+    ) {
+        if (axis == ArenaMapData.RAMP_AXIS_X) {
+            val slope = (yAtMax - yAtMin) / max(maxX - minX, EPSILON)
+            val invLen = 1f / sqrt(slope * slope + 1f)
+            outNormal[0] = -slope * invLen
+            outNormal[1] = invLen
+            outNormal[2] = 0f
+        } else {
+            val slope = (yAtMax - yAtMin) / max(maxZ - minZ, EPSILON)
+            val invLen = 1f / sqrt(slope * slope + 1f)
+            outNormal[0] = 0f
+            outNormal[1] = invLen
+            outNormal[2] = -slope * invLen
+        }
+    }
+
+    private fun rayIntersectsRampSlope(
+        ox: Float, oy: Float, oz: Float,
+        dx: Float, dy: Float, dz: Float,
+        minX: Float, maxX: Float,
+        minZ: Float, maxZ: Float,
+        yAtMin: Float, yAtMax: Float,
+        axis: Int,
+        currentBest: Float
+    ): Float {
+        if (axis == ArenaMapData.RAMP_AXIS_X) {
+            val span = max(maxX - minX, EPSILON)
+            val slope = (yAtMax - yAtMin) / span
+            val denom = dy - slope * dx
+            if (abs(denom) < EPSILON) return currentBest
+            val t = (yAtMin + slope * (ox - minX) - oy) / denom
+            if (t <= 0f || t >= currentBest) return currentBest
+            val hx = ox + dx * t
+            val hz = oz + dz * t
+            return if (hx in minX..maxX && hz in minZ..maxZ) t else currentBest
+        } else {
+            val span = max(maxZ - minZ, EPSILON)
+            val slope = (yAtMax - yAtMin) / span
+            val denom = dy - slope * dz
+            if (abs(denom) < EPSILON) return currentBest
+            val t = (yAtMin + slope * (oz - minZ) - oy) / denom
+            if (t <= 0f || t >= currentBest) return currentBest
+            val hx = ox + dx * t
+            val hz = oz + dz * t
+            return if (hx in minX..maxX && hz in minZ..maxZ) t else currentBest
+        }
+    }
+
+    private fun rayIntersectsAabbWithNormal(
+        ox: Float, oy: Float, oz: Float,
+        dx: Float, dy: Float, dz: Float,
+        minX: Float, maxX: Float,
+        minY: Float, maxY: Float,
+        minZ: Float, maxZ: Float,
+        currentBest: Float,
+        outNormal: FloatArray
+    ): Float {
+        var tMin = 0f
+        var tMax = currentBest
+        var hitAxis = -1
+        var hitSign = 0f
+
+        if (abs(dx) < EPSILON) {
+            if (ox < minX || ox > maxX) return currentBest
+        } else {
+            val invD = 1f / dx
+            var t1 = (minX - ox) * invD
+            var t2 = (maxX - ox) * invD
+            var s = -1f
+            if (t1 > t2) {
+                val tmp = t1; t1 = t2; t2 = tmp
+                s = 1f
+            }
+            if (t1 > tMin) {
+                tMin = t1
+                hitAxis = 0
+                hitSign = s
+            }
+            tMax = min(tMax, t2)
+            if (tMin > tMax) return currentBest
+        }
+
+        if (abs(dy) < EPSILON) {
+            if (oy < minY || oy > maxY) return currentBest
+        } else {
+            val invD = 1f / dy
+            var t1 = (minY - oy) * invD
+            var t2 = (maxY - oy) * invD
+            var s = -1f
+            if (t1 > t2) {
+                val tmp = t1; t1 = t2; t2 = tmp
+                s = 1f
+            }
+            if (t1 > tMin) {
+                tMin = t1
+                hitAxis = 1
+                hitSign = s
+            }
+            tMax = min(tMax, t2)
+            if (tMin > tMax) return currentBest
+        }
+
+        if (abs(dz) < EPSILON) {
+            if (oz < minZ || oz > maxZ) return currentBest
+        } else {
+            val invD = 1f / dz
+            var t1 = (minZ - oz) * invD
+            var t2 = (maxZ - oz) * invD
+            var s = -1f
+            if (t1 > t2) {
+                val tmp = t1; t1 = t2; t2 = tmp
+                s = 1f
+            }
+            if (t1 > tMin) {
+                tMin = t1
+                hitAxis = 2
+                hitSign = s
+            }
+            tMax = min(tMax, t2)
+            if (tMin > tMax) return currentBest
+        }
+
+        if (tMin >= 0f && tMin < currentBest && hitAxis >= 0) {
+            outNormal[0] = if (hitAxis == 0) hitSign else 0f
+            outNormal[1] = if (hitAxis == 1) hitSign else 0f
+            outNormal[2] = if (hitAxis == 2) hitSign else 0f
+            return tMin
+        }
+        return currentBest
     }
 
     private fun rayIntersectsAabb(

@@ -4,10 +4,12 @@ import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import android.os.SystemClock
+import com.sindako.fararena.render.CombatEffectsPool
 import com.sindako.fararena.render.MinecraftSkinMapper.ArmModel
 import com.sindako.fararena.render.PlayerAnimator
 import com.sindako.fararena.render.PlayerRig
 import com.sindako.fararena.render.PlayerRigRenderer
+import com.sindako.fararena.render.SkyDomeRenderer
 import com.sindako.fararena.render.WeaponMeshBank
 import com.sindako.fararena.render.WeaponViewRenderer
 import com.sindako.fararena.render.WeaponVisualRegistry
@@ -33,6 +35,11 @@ class GameRenderer(
     private var solidColorHandle: Int = 0
     private var solidAlphaHandle: Int = 0
     private var solidLightDirHandle: Int = 0
+    private var solidAmbientHandle: Int = 0
+    private var solidSunColorHandle: Int = 0
+    private var solidFogColorHandle: Int = 0
+    private var solidFogStartHandle: Int = 0
+    private var solidFogEndHandle: Int = 0
     private var solidPosHandle: Int = 0
     private var solidNormalHandle: Int = 0
 
@@ -41,17 +48,27 @@ class GameRenderer(
     private var rigMvpHandle: Int = 0
     private var rigModelHandle: Int = 0
     private var rigLightDirHandle: Int = 0
+    private var rigAmbientHandle: Int = 0
+    private var rigSunColorHandle: Int = 0
+    private var rigFogColorHandle: Int = 0
+    private var rigFogStartHandle: Int = 0
+    private var rigFogEndHandle: Int = 0
     private var rigTextureHandle: Int = 0
     private var rigTintHandle: Int = 0
     private var rigPosHandle: Int = 0
     private var rigNormalHandle: Int = 0
     private var rigTexCoordHandle: Int = 0
 
-    // Shader de armas modulares con color por vértice + iluminación direccional (9 floats/vértice)
+    // Shader de armas modulares y mapa colorido con color por vértice + niebla sincronizada (9 floats/vértice)
     private var weaponProgramHandle: Int = 0
     private var weaponMvpHandle: Int = 0
     private var weaponModelHandle: Int = 0
     private var weaponLightDirHandle: Int = 0
+    private var weaponAmbientHandle: Int = 0
+    private var weaponSunColorHandle: Int = 0
+    private var weaponFogColorHandle: Int = 0
+    private var weaponFogStartHandle: Int = 0
+    private var weaponFogEndHandle: Int = 0
     private var weaponTintHandle: Int = 0
     private var weaponPosHandle: Int = 0
     private var weaponNormalHandle: Int = 0
@@ -63,11 +80,20 @@ class GameRenderer(
     private var wireColorHandle: Int = 0
     private var wirePosHandle: Int = 0
 
+    // Shader aditivo/alfa sin niebla ni iluminación para fogonazos, trazadores cortos e impactos
+    private var fxProgramHandle: Int = 0
+    private var fxMvpHandle: Int = 0
+    private var fxColorScaleHandle: Int = 0
+    private var fxPosHandle: Int = 0
+    private var fxColorHandle: Int = 0
+
     // VBO estático propio: [0] contact shadow disc
     private val vboIds: IntArray = IntArray(1)
 
-    // Renderizador de la arena táctica de 3 carriles (VBOs GL_STATIC_DRAW propios)
+    // Renderizadores de arena, skybox estilizado y piscina fija de efectos de combate (VBOs GL_STATIC_DRAW)
     private val arenaRenderer: ArenaRenderer = ArenaRenderer()
+    private val skyDomeRenderer: SkyDomeRenderer = SkyDomeRenderer()
+    private val combatEffectsPool: CombatEffectsPool = CombatEffectsPool()
 
     // Geometría preasignada fuera de onDrawFrame
     private val shadowBuffer: FloatBuffer
@@ -99,7 +125,15 @@ class GameRenderer(
     private val reconcileScratch: FloatArray = FloatArray(3)
     private val movePosScratch: FloatArray = FloatArray(3)
     private val camPosScratch: FloatArray = FloatArray(3)
+    private val worldImpactNormalScratch: FloatArray = FloatArray(3)
+    private val ejectLocalScratch: FloatArray = FloatArray(3)
+    private val camMuzzleScratch: FloatArray = FloatArray(3)
+    private val camEjectScratch: FloatArray = FloatArray(3)
+    private val localVec4Scratch: FloatArray = FloatArray(4)
+    private val outVec4Scratch: FloatArray = FloatArray(4)
+    private val remotePrevFired: BooleanArray = BooleanArray(PlayerState.MAX_PLAYERS)
     private val raycastHit: PlayerHitboxRig.RaycastHit = PlayerHitboxRig.RaycastHit()
+    private var lastWorldHitDist: Float = MAX_RAY_DIST
 
     // Error residual para reconciliación suave host/cliente
     private var reconcileErrX: Float = 0f
@@ -142,10 +176,14 @@ class GameRenderer(
     private var deltaTime: Float = 0f
     private var fireCooldown: Float = 0f
     private var localMuzzleFlash: Float = 0f
+    private var localMuzzleFlashRollDeg: Float = 0f
     private var offlineTargetPhase: Float = 0f
     private var offlineFireTimer: Float = 0f
     private var shieldPulsePhase: Float = 0f
     private var swapAnimTimer: Float = 0f
+    private var fistsSwingPending: Boolean = false
+    private var fistsSwingHitResolved: Boolean = false
+    private var fistsSwingDurationSec: Float = PlayerAnimator.FISTS_PUNCH_DURATION_SEC
 
     // Fuente única de verdad para la recarga (SystemClock.elapsedRealtime())
     private val reloadLock: Any = Any()
@@ -237,6 +275,18 @@ class GameRenderer(
     private var debugHitboxesEnabled: Boolean = false
 
     @Volatile
+    private var effectsLevel: Int = SettingsPrefs.EFFECTS_HIGH
+
+    @Volatile
+    private var fxShellsEnabled: Boolean = true
+
+    @Volatile
+    private var fxMuzzleFlashEnabled: Boolean = true
+
+    @Volatile
+    private var fxImpactsTracersEnabled: Boolean = true
+
+    @Volatile
     private var networkSnapshotStopped: Boolean = false
 
     @Volatile
@@ -261,7 +311,11 @@ class GameRenderer(
         secondaryWeaponIdStr: String = "",
         meleeOrPistolIdStr: String = "",
         initialActiveSlot: Int = 0,
-        mapIdCode: Int = MapId.ARENA_CORE.wireCode
+        mapIdCode: Int = MapId.ARENA_CORE.wireCode,
+        effectsLevel: Int = SettingsPrefs.EFFECTS_HIGH,
+        fxShellsEnabled: Boolean = true,
+        fxMuzzleFlashEnabled: Boolean = true,
+        fxImpactsTracersEnabled: Boolean = true
     ) {
         val selectedMap = MapId.fromCode(mapIdCode)
         activeMapId = selectedMap
@@ -291,6 +345,7 @@ class GameRenderer(
         isPaused = false
         cancelReload()
         swapAnimTimer = 0f
+        combatEffectsPool.clear()
         applyActiveWeaponStats()
         networkManager.updateLocalWeaponSlot(activeSlot, slotCatalogIndices[activeSlot])
         SpawnManager.activateShield(offlineTarget, System.currentTimeMillis())
@@ -304,6 +359,10 @@ class GameRenderer(
         qualityLevel = quality.coerceIn(GamePrefs.QUALITY_LOW, GamePrefs.QUALITY_HIGH)
         minFrameTimeNanos = if (targetFps == 30) 33_333_333L else 0L
         debugHitboxesEnabled = debugHitboxes
+        this.effectsLevel = effectsLevel.coerceIn(SettingsPrefs.EFFECTS_OFF, SettingsPrefs.EFFECTS_HIGH)
+        this.fxShellsEnabled = fxShellsEnabled
+        this.fxMuzzleFlashEnabled = fxMuzzleFlashEnabled
+        this.fxImpactsTracersEnabled = fxImpactsTracersEnabled
     }
 
     private fun assignSlotDefinition(slotIndex: Int, def: WeaponDefinition) {
@@ -333,12 +392,23 @@ class GameRenderer(
         targetFps: Int,
         overlayEnabled: Boolean,
         linearSkinFilter: Boolean,
-        debugHitboxes: Boolean
+        debugHitboxes: Boolean,
+        effectsLevel: Int = this.effectsLevel,
+        fxShellsEnabled: Boolean = this.fxShellsEnabled,
+        fxMuzzleFlashEnabled: Boolean = this.fxMuzzleFlashEnabled,
+        fxImpactsTracersEnabled: Boolean = this.fxImpactsTracersEnabled
     ) {
         qualityLevel = quality.coerceIn(GamePrefs.QUALITY_LOW, GamePrefs.QUALITY_HIGH)
         minFrameTimeNanos = if (targetFps == 30) 33_333_333L else 0L
         this.overlayEnabled = overlayEnabled
         debugHitboxesEnabled = debugHitboxes
+        this.effectsLevel = effectsLevel.coerceIn(SettingsPrefs.EFFECTS_OFF, SettingsPrefs.EFFECTS_HIGH)
+        this.fxShellsEnabled = fxShellsEnabled
+        this.fxMuzzleFlashEnabled = fxMuzzleFlashEnabled
+        this.fxImpactsTracersEnabled = fxImpactsTracersEnabled
+        if (this.effectsLevel == SettingsPrefs.EFFECTS_OFF) {
+            combatEffectsPool.clear()
+        }
         if (useLinearSkinFilter != linearSkinFilter) {
             useLinearSkinFilter = linearSkinFilter
             pendingTexFilterUpdate = true
@@ -387,6 +457,8 @@ class GameRenderer(
 
     private fun applyActiveWeaponStats() {
         val s = activeSlot.coerceIn(0, 2)
+        fistsSwingPending = false
+        fistsSwingHitResolved = false
         weaponId = slotLegacyWeaponIds[s]
         weaponCooldownSec = slotCooldowns[s]
         weaponDamage = slotDamages[s]
@@ -432,6 +504,11 @@ class GameRenderer(
         solidColorHandle = GLES20.glGetUniformLocation(solidProgramHandle, "uColor")
         solidAlphaHandle = GLES20.glGetUniformLocation(solidProgramHandle, "uAlpha")
         solidLightDirHandle = GLES20.glGetUniformLocation(solidProgramHandle, "uLightDir")
+        solidAmbientHandle = GLES20.glGetUniformLocation(solidProgramHandle, "uAmbientColor")
+        solidSunColorHandle = GLES20.glGetUniformLocation(solidProgramHandle, "uSunColor")
+        solidFogColorHandle = GLES20.glGetUniformLocation(solidProgramHandle, "uFogColor")
+        solidFogStartHandle = GLES20.glGetUniformLocation(solidProgramHandle, "uFogStart")
+        solidFogEndHandle = GLES20.glGetUniformLocation(solidProgramHandle, "uFogEnd")
         solidPosHandle = GLES20.glGetAttribLocation(solidProgramHandle, "aPosition")
         solidNormalHandle = GLES20.glGetAttribLocation(solidProgramHandle, "aNormal")
 
@@ -439,6 +516,11 @@ class GameRenderer(
         rigMvpHandle = GLES20.glGetUniformLocation(rigProgramHandle, "uMvpMatrix")
         rigModelHandle = GLES20.glGetUniformLocation(rigProgramHandle, "uModelMatrix")
         rigLightDirHandle = GLES20.glGetUniformLocation(rigProgramHandle, "uLightDir")
+        rigAmbientHandle = GLES20.glGetUniformLocation(rigProgramHandle, "uAmbientColor")
+        rigSunColorHandle = GLES20.glGetUniformLocation(rigProgramHandle, "uSunColor")
+        rigFogColorHandle = GLES20.glGetUniformLocation(rigProgramHandle, "uFogColor")
+        rigFogStartHandle = GLES20.glGetUniformLocation(rigProgramHandle, "uFogStart")
+        rigFogEndHandle = GLES20.glGetUniformLocation(rigProgramHandle, "uFogEnd")
         rigTextureHandle = GLES20.glGetUniformLocation(rigProgramHandle, "uTexture")
         rigTintHandle = GLES20.glGetUniformLocation(rigProgramHandle, "uTint")
         rigPosHandle = GLES20.glGetAttribLocation(rigProgramHandle, "aPosition")
@@ -449,6 +531,11 @@ class GameRenderer(
         weaponMvpHandle = GLES20.glGetUniformLocation(weaponProgramHandle, "uMvpMatrix")
         weaponModelHandle = GLES20.glGetUniformLocation(weaponProgramHandle, "uModelMatrix")
         weaponLightDirHandle = GLES20.glGetUniformLocation(weaponProgramHandle, "uLightDir")
+        weaponAmbientHandle = GLES20.glGetUniformLocation(weaponProgramHandle, "uAmbientColor")
+        weaponSunColorHandle = GLES20.glGetUniformLocation(weaponProgramHandle, "uSunColor")
+        weaponFogColorHandle = GLES20.glGetUniformLocation(weaponProgramHandle, "uFogColor")
+        weaponFogStartHandle = GLES20.glGetUniformLocation(weaponProgramHandle, "uFogStart")
+        weaponFogEndHandle = GLES20.glGetUniformLocation(weaponProgramHandle, "uFogEnd")
         weaponTintHandle = GLES20.glGetUniformLocation(weaponProgramHandle, "uTint")
         weaponPosHandle = GLES20.glGetAttribLocation(weaponProgramHandle, "aPosition")
         weaponNormalHandle = GLES20.glGetAttribLocation(weaponProgramHandle, "aNormal")
@@ -459,18 +546,27 @@ class GameRenderer(
         wireColorHandle = GLES20.glGetUniformLocation(wireProgramHandle, "uColor")
         wirePosHandle = GLES20.glGetAttribLocation(wireProgramHandle, "aPosition")
 
+        fxProgramHandle = buildProgram(FX_VERTEX_SHADER, FX_FRAGMENT_SHADER)
+        fxMvpHandle = GLES20.glGetUniformLocation(fxProgramHandle, "uMvpMatrix")
+        fxColorScaleHandle = GLES20.glGetUniformLocation(fxProgramHandle, "uColorScale")
+        fxPosHandle = GLES20.glGetAttribLocation(fxProgramHandle, "aPosition")
+        fxColorHandle = GLES20.glGetAttribLocation(fxProgramHandle, "aColor")
+
         arenaRenderer.onSurfaceCreated()
+        skyDomeRenderer.uploadToGpu()
         GLES20.glGenBuffers(1, vboIds, 0)
         uploadStaticVbo(vboIds[VBO_SHADOW], shadowBuffer)
 
         playerRig.uploadToGpu()
         weaponMeshBank.uploadToGpu()
+        combatEffectsPool.uploadToGpu()
         uploadCachedSkinTextures()
 
         localAnimator.reset()
         offlineAnimator.reset()
         for (i in 0 until remoteAnimators.size) {
             remoteAnimators[i].reset()
+            remotePrevFired[i] = false
         }
         lastFrameNanos = 0L
     }
@@ -494,7 +590,7 @@ class GameRenderer(
         val ratio = safeWidth.toFloat() / safeHeight.toFloat()
         aspectRatio = ratio
         lastAppliedFov = movementController.currentFovDeg
-        Matrix.perspectiveM(projectionMatrix, 0, lastAppliedFov, ratio, 0.12f, 80f)
+        Matrix.perspectiveM(projectionMatrix, 0, lastAppliedFov, ratio, 0.12f, 110f)
     }
 
     private fun applyTextureFilterInPlace(linear: Boolean) {
@@ -533,7 +629,10 @@ class GameRenderer(
         lastFrameNanos = nowNanos
 
         if (fireCooldown > 0f) fireCooldown -= deltaTime
-        if (localMuzzleFlash > 0f) localMuzzleFlash -= deltaTime
+        if (localMuzzleFlash > 0f) {
+            localMuzzleFlash -= deltaTime
+            if (localMuzzleFlash < 0f) localMuzzleFlash = 0f
+        }
         shieldPulsePhase += deltaTime * 9.0f
         if (shieldPulsePhase > TWO_PI) shieldPulsePhase -= TWO_PI
         val shieldPulse = 0.5f + 0.5f * sin(shieldPulsePhase.toDouble()).toFloat()
@@ -543,6 +642,17 @@ class GameRenderer(
             arenaRenderer.setMapId(netMap)
             ArenaCollider.setActiveMap(netMap)
         }
+        val fxLevel = effectsLevel
+        val fxMasterOn = fxLevel != SettingsPrefs.EFFECTS_OFF
+        val fxReduced = fxLevel == SettingsPrefs.EFFECTS_LOW
+        val allowMuzzleFlash = fxMasterOn && fxMuzzleFlashEnabled
+        val allowShells = fxMasterOn && fxShellsEnabled
+        val allowImpactsTracers = fxMasterOn && fxImpactsTracersEnabled
+
+        if (!isPaused && fxMasterOn) {
+            combatEffectsPool.step(deltaTime, activeMapId)
+        }
+
         val nowMs = System.currentTimeMillis()
         val nowElapsedMs = SystemClock.elapsedRealtime()
 
@@ -565,6 +675,7 @@ class GameRenderer(
             cancelReload()
             applyActiveWeaponStats()
             localAnimator.reset()
+            combatEffectsPool.clear()
         }
 
         // Reconciliación suave si el host corrigió la posición local (evita teleports bruscos)
@@ -641,6 +752,8 @@ class GameRenderer(
         // Cambio cíclico entre las 3 casillas del loadout (0 -> 1 -> 2 -> 0)
         if (wantSwap) {
             cancelReload()
+            fistsSwingPending = false
+            fistsSwingHitResolved = false
             activeSlot = (activeSlot + 1) % 3
             fireCooldown = 0.20f
             swapAnimTimer = 0.22f
@@ -755,10 +868,13 @@ class GameRenderer(
         val desiredFov = movementController.currentFovDeg
         if (abs(desiredFov - lastAppliedFov) > 0.08f) {
             lastAppliedFov = desiredFov
-            Matrix.perspectiveM(projectionMatrix, 0, desiredFov, aspectRatio, 0.12f, 80f)
+            Matrix.perspectiveM(projectionMatrix, 0, desiredFov, aspectRatio, 0.12f, 110f)
         }
 
         val localId = networkManager.localPlayerId
+        val activeLocalWeaponSpec = WeaponVisualRegistry.resolveForIndex(slotCatalogIndices[activeSlot.coerceIn(0, 2)])
+        val localIsFists = activeLocalWeaponSpec.meshId == WeaponVisualRegistry.MESH_FISTS
+
         if (isOffline) {
             if (!matchLocked) {
                 updateOfflineTarget(deltaTime, nowMs)
@@ -766,12 +882,14 @@ class GameRenderer(
                 networkManager.syncOfflineBotVital(offlineTarget)
             }
             if (offlineTarget.hp > 0 && offlineTarget.lifeState != PlayerLifeState.ELIMINATED.code) {
+                val botSpec = WeaponVisualRegistry.resolveForIndex(offlineTarget.weaponIndex)
                 offlineAnimator.updateFromWorldPos(
                     offlineTarget.x, offlineTarget.y, offlineTarget.z,
                     crouching = offlineTarget.posture == PlayerState.POSTURE_CROUCH,
                     firing = offlineTarget.fired && offlineTarget.lifeState == PlayerLifeState.ALIVE.code,
                     dt = deltaTime,
-                    posture = offlineTarget.posture
+                    posture = offlineTarget.posture,
+                    fistsActive = botSpec.meshId == WeaponVisualRegistry.MESH_FISTS
                 )
                 offlineAnimator.computeMatrices(
                     offlineTarget.x, offlineTarget.y, offlineTarget.z,
@@ -786,12 +904,14 @@ class GameRenderer(
                 if (!p.active || p.id == localId || p.hp <= 0 || p.lifeState == PlayerLifeState.ELIMINATED.code) continue
                 val anim = remoteAnimators[i]
                 val remoteArmModel = ArmModel.fromCode(p.armModel)
+                val remoteSpec = WeaponVisualRegistry.resolveForIndex(networkManager.getPlayerWeaponIndex(p.id))
                 anim.updateFromWorldPos(
                     p.x, p.y, p.z,
                     crouching = p.posture == PlayerState.POSTURE_CROUCH,
                     firing = p.fired && p.lifeState == PlayerLifeState.ALIVE.code,
                     dt = deltaTime,
-                    posture = p.posture
+                    posture = p.posture,
+                    fistsActive = remoteSpec.meshId == WeaponVisualRegistry.MESH_FISTS
                 )
                 anim.computeMatrices(p.x, p.y, p.z, p.yaw, p.pitch, remoteArmModel)
             }
@@ -813,10 +933,15 @@ class GameRenderer(
                 }
                 hudIsReloading = isReloading && reloadSlot == activeSlot
             } else {
-                if (!weaponIsMelee) {
+                if (!weaponIsMelee && WeaponVisualRegistry.isFirearmMesh(activeLocalWeaponSpec.meshId)) {
                     slotAmmo[activeSlot]--
                     hudAmmoCurrent = slotAmmo[activeSlot]
-                    localMuzzleFlash = 0.08f
+                    if (allowMuzzleFlash) {
+                        localMuzzleFlash = MUZZLE_FLASH_DURATION_SEC
+                        localMuzzleFlashRollDeg = (localMuzzleFlashRollDeg + 47f) % 360f
+                    } else {
+                        localMuzzleFlash = 0f
+                    }
                 } else {
                     localMuzzleFlash = 0f
                 }
@@ -826,77 +951,161 @@ class GameRenderer(
                 if (isOffline) {
                     networkManager.clearLocalSpawnShield()
                 }
-                val didHit = performShotRaycast(
-                    playerX, eyeY, playerZ,
-                    lookDirX, lookDirY, lookDirZ,
-                    isOffline, localId,
-                    weaponEffectiveRange
-                )
-                if (didHit) {
-                    val tid = raycastHit.targetId
-                    val targetShielded = if (isOffline) {
-                        SpawnManager.hasActiveShield(offlineTarget, nowMs)
+                if (localIsFists) {
+                    fistsSwingPending = true
+                    fistsSwingHitResolved = false
+                    fistsSwingDurationSec = if (weaponCooldownSec > 0.05f) {
+                        weaponCooldownSec
                     } else {
-                        tid in 0 until PlayerState.MAX_PLAYERS && renderPlayers[tid].shieldActive
+                        PlayerAnimator.FISTS_PUNCH_DURATION_SEC
                     }
-                    val finalDmg = CombatSystem.applyZoneDamage(raycastHit, weaponDamage, targetShielded)
-                    if (isOffline) {
-                        if (tid == offlineTarget.id) {
-                            if (targetShielded &&
-                                offlineTarget.active &&
-                                offlineTarget.hp > 0 &&
-                                offlineTarget.lifeState == PlayerLifeState.ALIVE.code
-                            ) {
-                                networkManager.triggerLocalHitMarker(HitKind.SHIELD)
-                            } else if (finalDmg > 0) {
-                                val hitKind = if (raycastHit.zone.isHead) HitKind.HEAD else HitKind.BODY
-                                if (networkManager.gameMode.isRoundBased) {
-                                    val dealt = networkManager.applyOfflineBotHit(
-                                        damage = finalDmg,
-                                        weaponIndex = slotCatalogIndices[activeSlot],
-                                        isHeadshot = raycastHit.zone.isHead,
-                                        isMelee = weaponIsMelee
-                                    )
-                                    networkManager.syncOfflineBotVital(offlineTarget)
-                                    if (dealt > 0) {
-                                        networkManager.triggerLocalHitMarker(hitKind)
-                                    }
-                                } else {
-                                    val nextHp = offlineTarget.hp - finalDmg
-                                    if (nextHp <= 0) {
-                                        offlineTarget.hp = 0
-                                        offlineTarget.respawnTimer = PlayerState.RESPAWN_SECONDS
-                                        SpawnManager.cancelShield(offlineTarget)
-                                        networkManager.updateOfflineBotStatus(0, false)
-                                        networkManager.recordOfflineKill(
-                                            killerId = 0,
-                                            victimId = offlineTarget.id,
-                                            weaponIndex = slotCatalogIndices[activeSlot],
-                                            isHeadshot = raycastHit.zone.isHead
-                                        )
-                                    } else {
-                                        offlineTarget.hp = nextHp
-                                        networkManager.updateOfflineBotStatus(nextHp, offlineTarget.shieldActive)
-                                    }
-                                    networkManager.triggerLocalHitMarker(hitKind)
-                                }
+                } else {
+                    val didHitPlayer = resolveAttackRaycastAndHit(
+                        eyeY = eyeY,
+                        isOffline = isOffline,
+                        netActive = netActive,
+                        localId = localId,
+                        nowMs = nowMs,
+                        sendMissReport = !isOffline && netActive
+                    )
+                    if (WeaponVisualRegistry.isFirearmMesh(activeLocalWeaponSpec.meshId) &&
+                        (allowShells || allowImpactsTracers)
+                    ) {
+                        val sinPitch = sin(cameraPitch.toDouble()).toFloat()
+                        val rightX = cosYaw
+                        val rightY = 0f
+                        val rightZ = sinYaw
+                        val upBasisX = -sinYaw * sinPitch
+                        val upBasisY = cosPitch
+                        val upBasisZ = cosYaw * sinPitch
+
+                        val muzzleX: Float
+                        val muzzleY: Float
+                        val muzzleZ: Float
+                        val ejectX: Float
+                        val ejectY: Float
+                        val ejectZ: Float
+                        WeaponVisualRegistry.writeEjectOffset(activeLocalWeaponSpec.meshId, ejectLocalScratch)
+                        if (!thirdPersonView) {
+                            weaponViewRenderer.writeCameraShotAnchors(
+                                spec = activeLocalWeaponSpec,
+                                adsBlend = adsBlend,
+                                ejectLocalOffset = ejectLocalScratch,
+                                outMuzzleCam = camMuzzleScratch,
+                                outEjectCam = camEjectScratch
+                            )
+                            muzzleX = playerX + rightX * camMuzzleScratch[0] + upBasisX * camMuzzleScratch[1] - lookDirX * camMuzzleScratch[2]
+                            muzzleY = eyeY + rightY * camMuzzleScratch[0] + upBasisY * camMuzzleScratch[1] - lookDirY * camMuzzleScratch[2]
+                            muzzleZ = playerZ + rightZ * camMuzzleScratch[0] + upBasisZ * camMuzzleScratch[1] - lookDirZ * camMuzzleScratch[2]
+                            ejectX = playerX + rightX * camEjectScratch[0] + upBasisX * camEjectScratch[1] - lookDirX * camEjectScratch[2]
+                            ejectY = eyeY + rightY * camEjectScratch[0] + upBasisY * camEjectScratch[1] - lookDirY * camEjectScratch[2]
+                            ejectZ = playerZ + rightZ * camEjectScratch[0] + upBasisZ * camEjectScratch[1] - lookDirZ * camEjectScratch[2]
+                        } else {
+                            val tpScale = activeLocalWeaponSpec.thirdPersonScale
+                            localVec4Scratch[0] = activeLocalWeaponSpec.muzzleOffsetX * tpScale
+                            localVec4Scratch[1] = activeLocalWeaponSpec.muzzleOffsetY * tpScale
+                            localVec4Scratch[2] = activeLocalWeaponSpec.muzzleOffsetZ * tpScale
+                            localVec4Scratch[3] = 1f
+                            Matrix.multiplyMV(outVec4Scratch, 0, localAnimator.weaponMatrix, 0, localVec4Scratch, 0)
+                            muzzleX = outVec4Scratch[0]
+                            muzzleY = outVec4Scratch[1]
+                            muzzleZ = outVec4Scratch[2]
+
+                            localVec4Scratch[0] = ejectLocalScratch[0] * tpScale
+                            localVec4Scratch[1] = ejectLocalScratch[1] * tpScale
+                            localVec4Scratch[2] = ejectLocalScratch[2] * tpScale
+                            localVec4Scratch[3] = 1f
+                            Matrix.multiplyMV(outVec4Scratch, 0, localAnimator.weaponMatrix, 0, localVec4Scratch, 0)
+                            ejectX = outVec4Scratch[0]
+                            ejectY = outVec4Scratch[1]
+                            ejectZ = outVec4Scratch[2]
+                        }
+
+                        if (allowShells) {
+                            combatEffectsPool.spawnShell(
+                                x = ejectX, y = ejectY, z = ejectZ,
+                                rightX = rightX, rightY = rightY, rightZ = rightZ,
+                                upX = upBasisX, upY = upBasisY, upZ = upBasisZ,
+                                fwdX = lookDirX, fwdY = lookDirY, fwdZ = lookDirZ,
+                                isShotgun = WeaponVisualRegistry.isShotgunMesh(activeLocalWeaponSpec.meshId),
+                                yawRad = cameraYaw
+                            )
+                        }
+
+                        if (allowImpactsTracers) {
+                            val impactDist = if (didHitPlayer) raycastHit.distance else lastWorldHitDist
+                            val hitX = playerX + lookDirX * impactDist
+                            val hitY = eyeY + lookDirY * impactDist
+                            val hitZ = playerZ + lookDirZ * impactDist
+                            val highPresence = WeaponVisualRegistry.isHighPresenceTracerMesh(activeLocalWeaponSpec.meshId)
+                            if (!fxReduced || highPresence) {
+                                combatEffectsPool.spawnTracer(
+                                    startX = muzzleX, startY = muzzleY, startZ = muzzleZ,
+                                    endX = hitX, endY = hitY, endZ = hitZ,
+                                    highPresence = highPresence
+                                )
+                            }
+                            if (!didHitPlayer && lastWorldHitDist < weaponEffectiveRange) {
+                                combatEffectsPool.spawnImpact(
+                                    hitX = hitX, hitY = hitY, hitZ = hitZ,
+                                    nx = worldImpactNormalScratch[0],
+                                    ny = worldImpactNormalScratch[1],
+                                    nz = worldImpactNormalScratch[2],
+                                    reducedMode = fxReduced
+                                )
                             }
                         }
-                    } else if (netActive) {
+                    }
+                }
+            }
+        }
+
+        // Ventana de impacto sincronizada para Puño limpio (raycast + hitEventSeq en el pico del golpe)
+        if (fistsSwingPending) {
+            if (!localAlive || !localIsFists || isPaused) {
+                fistsSwingPending = false
+                fistsSwingHitResolved = false
+            } else {
+                val swingElapsed = (1f - (fireCooldown / fistsSwingDurationSec)).coerceIn(0f, 1f)
+                if (!fistsSwingHitResolved && swingElapsed >= PlayerAnimator.FISTS_HIT_WINDOW_START) {
+                    if (swingElapsed <= PlayerAnimator.FISTS_HIT_WINDOW_END) {
+                        val connected = resolveAttackRaycastAndHit(
+                            eyeY = eyeY,
+                            isOffline = isOffline,
+                            netActive = netActive,
+                            localId = localId,
+                            nowMs = nowMs,
+                            sendMissReport = false
+                        )
+                        if (connected) {
+                            fistsSwingHitResolved = true
+                            fistsSwingPending = false
+                        }
+                    } else {
+                        // Respaldo ante caída de FPS si un frame saltó la ventana activa
+                        resolveAttackRaycastAndHit(
+                            eyeY = eyeY,
+                            isOffline = isOffline,
+                            netActive = netActive,
+                            localId = localId,
+                            nowMs = nowMs,
+                            sendMissReport = !isOffline && netActive
+                        )
+                        fistsSwingPending = false
+                        fistsSwingHitResolved = false
+                    }
+                }
+                if (fistsSwingPending && swingElapsed > PlayerAnimator.FISTS_HIT_WINDOW_END) {
+                    if (!fistsSwingHitResolved && !isOffline && netActive) {
                         networkManager.recordLocalShot(
-                            raycastHit.targetId,
+                            NetworkManager.NO_TARGET,
                             weaponDamage,
-                            raycastHit.zone,
+                            HitboxZone.NONE,
                             slotCatalogIndices[activeSlot]
                         )
                     }
-                } else if (!isOffline && netActive) {
-                    networkManager.recordLocalShot(
-                        NetworkManager.NO_TARGET,
-                        weaponDamage,
-                        HitboxZone.NONE,
-                        slotCatalogIndices[activeSlot]
-                    )
+                    fistsSwingPending = false
+                    fistsSwingHitResolved = false
                 }
             }
         }
@@ -926,7 +1135,7 @@ class GameRenderer(
             activeSlot = activeSlot
         )
 
-        // Actualizar animador local (incluye CROUCH / SLIDE)
+        // Actualizar animador local (incluye CROUCH / SLIDE y guardia/golpe de puños)
         localAnimator.update(
             horizontalSpeed = localSpeed,
             verticalVelocity = playerVelY,
@@ -934,7 +1143,8 @@ class GameRenderer(
             crouching = localPosture == PlayerState.POSTURE_CROUCH,
             firing = didShootThisFrame,
             dt = deltaTime,
-            posture = localPosture
+            posture = localPosture,
+            fistsActive = localIsFists
         )
         localAnimator.computeMatrices(
             playerX, playerY, playerZ,
@@ -953,6 +1163,9 @@ class GameRenderer(
         val upY = cos(rollRad.toDouble()).toFloat()
         val upZ = sin(rollRad.toDouble()).toFloat() * sinYaw
 
+        val camEyeX: Float
+        val camEyeY: Float
+        val camEyeZ: Float
         if (thirdPersonView) {
             val camDist = 2.9f
             ArenaCollider.clampThirdPersonCamera(
@@ -964,13 +1177,19 @@ class GameRenderer(
                 desiredCamZ = playerZ + cosYaw * camDist,
                 outCamPos = camPosScratch
             )
+            camEyeX = camPosScratch[0]
+            camEyeY = camPosScratch[1]
+            camEyeZ = camPosScratch[2]
             Matrix.setLookAtM(
                 viewMatrix, 0,
-                camPosScratch[0], camPosScratch[1], camPosScratch[2],
+                camEyeX, camEyeY, camEyeZ,
                 playerX + lookDirX * 1.6f, eyeY + lookDirY * 0.5f, playerZ + lookDirZ * 1.6f,
                 0f, 1f, 0f
             )
         } else {
+            camEyeX = playerX
+            camEyeY = eyeY
+            camEyeZ = playerZ
             Matrix.setLookAtM(
                 viewMatrix, 0,
                 playerX, eyeY, playerZ,
@@ -980,13 +1199,26 @@ class GameRenderer(
         }
         Matrix.multiplyMM(vpMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
 
-        // Fondo de arena
-        if (localMuzzleFlash > 0f) {
-            GLES20.glClearColor(0.18f, 0.19f, 0.23f, 1.0f)
-        } else if (localLife == PlayerLifeState.KNOCKED.code) {
+        val isSunArena = activeMapId == MapId.SUN_ARENA
+        val ambR = if (isSunArena) 0.68f else 0.48f
+        val ambG = if (isSunArena) 0.72f else 0.48f
+        val ambB = if (isSunArena) 0.78f else 0.52f
+        val sunR = if (isSunArena) 0.48f else 0.54f
+        val sunG = if (isSunArena) 0.44f else 0.54f
+        val sunB = if (isSunArena) 0.35f else 0.54f
+        val fogR = if (isSunArena) 0.961f else 0.043f
+        val fogG = if (isSunArena) 0.761f else 0.048f
+        val fogB = if (isSunArena) 0.545f else 0.072f
+        val fogStart = if (isSunArena) 28.0f else 36.0f
+        val fogEnd = if (isSunArena) 68.0f else 84.0f
+
+        // Fondo de arena limpio (sin flash global en cielo ni pantalla al disparar)
+        if (localLife == PlayerLifeState.KNOCKED.code) {
             GLES20.glClearColor(0.22f + 0.06f * shieldPulse, 0.08f, 0.08f, 1.0f)
         } else if (networkManager.localHp <= 0 || localLife == PlayerLifeState.ELIMINATED.code) {
             GLES20.glClearColor(0.18f, 0.08f, 0.09f, 1.0f)
+        } else if (isSunArena) {
+            GLES20.glClearColor(0.231f, 0.549f, 0.886f, 1.0f)
         } else if (qualityLevel == GamePrefs.QUALITY_LOW) {
             GLES20.glClearColor(0.043f, 0.043f, 0.039f, 1.0f)
         } else if (qualityLevel == GamePrefs.QUALITY_HIGH) {
@@ -996,22 +1228,62 @@ class GameRenderer(
         }
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
-        // --- PASADA 1: Arena de 3 carriles (VBOs GL_STATIC_DRAW, cero allocs) ---
+        // --- PASADA 0: Skybox estilo Fortnite para SUN_ARENA (cero allocs) ---
+        if (isSunArena) {
+            skyDomeRenderer.draw(vpMatrix, camEyeX, camEyeY, camEyeZ)
+        }
+
+        // --- PASADA 1: Arena modular (VBOs GL_STATIC_DRAW, cero allocs) ---
+        if (isSunArena) {
+            GLES20.glUseProgram(weaponProgramHandle)
+            GLES20.glUniform3f(weaponLightDirHandle, lightDirX, lightDirY, lightDirZ)
+            GLES20.glUniform3f(weaponAmbientHandle, ambR, ambG, ambB)
+            GLES20.glUniform3f(weaponSunColorHandle, sunR, sunG, sunB)
+            GLES20.glUniform3f(weaponFogColorHandle, fogR, fogG, fogB)
+            GLES20.glUniform1f(weaponFogStartHandle, fogStart)
+            GLES20.glUniform1f(weaponFogEndHandle, fogEnd)
+            GLES20.glEnableVertexAttribArray(weaponPosHandle)
+            GLES20.glEnableVertexAttribArray(weaponNormalHandle)
+            GLES20.glEnableVertexAttribArray(weaponColorHandle)
+
+            arenaRenderer.drawColoredMap(
+                vpMatrix = vpMatrix,
+                modelHandle = weaponModelHandle,
+                mvpHandle = weaponMvpHandle,
+                tintHandle = weaponTintHandle,
+                posHandle = weaponPosHandle,
+                normalHandle = weaponNormalHandle,
+                colorHandle = weaponColorHandle,
+                showTeamZoneAccents = networkManager.gameMode.allowsTeams
+            )
+
+            GLES20.glDisableVertexAttribArray(weaponColorHandle)
+            GLES20.glDisableVertexAttribArray(weaponNormalHandle)
+            GLES20.glDisableVertexAttribArray(weaponPosHandle)
+        }
+
         GLES20.glUseProgram(solidProgramHandle)
         GLES20.glUniform3f(solidLightDirHandle, lightDirX, lightDirY, lightDirZ)
+        GLES20.glUniform3f(solidAmbientHandle, ambR, ambG, ambB)
+        GLES20.glUniform3f(solidSunColorHandle, sunR, sunG, sunB)
+        GLES20.glUniform3f(solidFogColorHandle, fogR, fogG, fogB)
+        GLES20.glUniform1f(solidFogStartHandle, fogStart)
+        GLES20.glUniform1f(solidFogEndHandle, fogEnd)
         GLES20.glUniform1f(solidAlphaHandle, 1.0f)
         GLES20.glEnableVertexAttribArray(solidPosHandle)
         GLES20.glEnableVertexAttribArray(solidNormalHandle)
 
-        arenaRenderer.draw(
-            vpMatrix = vpMatrix,
-            solidModelHandle = solidModelHandle,
-            solidMvpHandle = solidMvpHandle,
-            solidColorHandle = solidColorHandle,
-            solidPosHandle = solidPosHandle,
-            solidNormalHandle = solidNormalHandle,
-            showTeamZoneAccents = networkManager.gameMode.allowsTeams
-        )
+        if (!isSunArena) {
+            arenaRenderer.draw(
+                vpMatrix = vpMatrix,
+                solidModelHandle = solidModelHandle,
+                solidMvpHandle = solidMvpHandle,
+                solidColorHandle = solidColorHandle,
+                solidPosHandle = solidPosHandle,
+                solidNormalHandle = solidNormalHandle,
+                showTeamZoneAccents = networkManager.gameMode.allowsTeams
+            )
+        }
 
         // Sombras de contacto circulares en el suelo (bajo coste en API 19)
         GLES20.glEnable(GLES20.GL_BLEND)
@@ -1019,7 +1291,7 @@ class GameRenderer(
         GLES20.glDepthMask(false)
         bindSolidVbo(vboIds[VBO_SHADOW])
         GLES20.glUniform3f(solidColorHandle, 0.02f, 0.02f, 0.03f)
-        GLES20.glUniform1f(solidAlphaHandle, 0.45f)
+        GLES20.glUniform1f(solidAlphaHandle, if (isSunArena) 0.34f else 0.45f)
         if (networkManager.localHp > 0 && localLife != PlayerLifeState.ELIMINATED.code) {
             drawShadowAt(playerX, playerZ, playerY)
         }
@@ -1048,6 +1320,11 @@ class GameRenderer(
 
         GLES20.glUseProgram(rigProgramHandle)
         GLES20.glUniform3f(rigLightDirHandle, lightDirX, lightDirY, lightDirZ)
+        GLES20.glUniform3f(rigAmbientHandle, ambR, ambG, ambB)
+        GLES20.glUniform3f(rigSunColorHandle, sunR, sunG, sunB)
+        GLES20.glUniform3f(rigFogColorHandle, fogR, fogG, fogB)
+        GLES20.glUniform1f(rigFogStartHandle, fogStart)
+        GLES20.glUniform1f(rigFogEndHandle, fogEnd)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glUniform1i(rigTextureHandle, 0)
         GLES20.glEnableVertexAttribArray(rigPosHandle)
@@ -1184,9 +1461,20 @@ class GameRenderer(
         val localWeaponSpec = WeaponVisualRegistry.resolveForIndex(slotCatalogIndices[activeSlot.coerceIn(0, 2)])
         GLES20.glUseProgram(weaponProgramHandle)
         GLES20.glUniform3f(weaponLightDirHandle, lightDirX, lightDirY, lightDirZ)
+        GLES20.glUniform3f(weaponAmbientHandle, ambR, ambG, ambB)
+        GLES20.glUniform3f(weaponSunColorHandle, sunR, sunG, sunB)
+        GLES20.glUniform3f(weaponFogColorHandle, fogR, fogG, fogB)
+        GLES20.glUniform1f(weaponFogStartHandle, fogStart)
+        GLES20.glUniform1f(weaponFogEndHandle, fogEnd)
         GLES20.glEnableVertexAttribArray(weaponPosHandle)
         GLES20.glEnableVertexAttribArray(weaponNormalHandle)
         GLES20.glEnableVertexAttribArray(weaponColorHandle)
+
+        val localFlashIntensity = if (allowMuzzleFlash && localMuzzleFlash > 0f) {
+            (localMuzzleFlash / MUZZLE_FLASH_DURATION_SEC).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
 
         if (isOffline && offlineTarget.hp > 0 && offlineTarget.lifeState == PlayerLifeState.ALIVE.code) {
             val botSpec = WeaponVisualRegistry.resolveForIndex(offlineTarget.weaponIndex)
@@ -1200,24 +1488,46 @@ class GameRenderer(
                 weaponTintHandle = weaponTintHandle,
                 weaponPosHandle = weaponPosHandle,
                 weaponNormalHandle = weaponNormalHandle,
-                weaponColorHandle = weaponColorHandle
+                weaponColorHandle = weaponColorHandle,
+                weaponProgramHandle = weaponProgramHandle,
+                fxProgramHandle = fxProgramHandle,
+                fxMvpHandle = fxMvpHandle,
+                fxColorScaleHandle = fxColorScaleHandle,
+                fxPosHandle = fxPosHandle,
+                fxColorHandle = fxColorHandle,
+                muzzleFlashIntensity = 0f
             )
         } else {
             for (i in 0 until PlayerState.MAX_PLAYERS) {
                 val p = renderPlayers[i]
-                if (!p.active || p.id == localId || p.hp <= 0 || p.lifeState != PlayerLifeState.ALIVE.code) continue
+                if (!p.active || p.id == localId || p.hp <= 0 || p.lifeState != PlayerLifeState.ALIVE.code) {
+                    remotePrevFired[i] = false
+                    continue
+                }
                 val remoteSpec = WeaponVisualRegistry.resolveForIndex(networkManager.getPlayerWeaponIndex(p.id))
+                val remoteFirearm = WeaponVisualRegistry.isFirearmMesh(remoteSpec.meshId)
+                if (p.fired && !remotePrevFired[i] && remoteFirearm && !fxReduced && (allowShells || allowImpactsTracers)) {
+                    spawnRemoteShotEffects(p, remoteAnimators[i].weaponMatrix, remoteSpec, allowShells, allowImpactsTracers)
+                }
+                remotePrevFired[i] = p.fired
                 playerRigRenderer.drawThirdPersonWeapon(
                     handWeaponMatrix = remoteAnimators[i].weaponMatrix,
                     spec = remoteSpec,
-                    muzzleFlash = p.fired,
+                    muzzleFlash = allowMuzzleFlash && remoteFirearm && p.fired,
                     vpMatrix = vpMatrix,
                     weaponModelHandle = weaponModelHandle,
                     weaponMvpHandle = weaponMvpHandle,
                     weaponTintHandle = weaponTintHandle,
                     weaponPosHandle = weaponPosHandle,
                     weaponNormalHandle = weaponNormalHandle,
-                    weaponColorHandle = weaponColorHandle
+                    weaponColorHandle = weaponColorHandle,
+                    weaponProgramHandle = weaponProgramHandle,
+                    fxProgramHandle = fxProgramHandle,
+                    fxMvpHandle = fxMvpHandle,
+                    fxColorScaleHandle = fxColorScaleHandle,
+                    fxPosHandle = fxPosHandle,
+                    fxColorHandle = fxColorHandle,
+                    muzzleFlashIntensity = 0.85f
                 )
             }
         }
@@ -1225,7 +1535,26 @@ class GameRenderer(
             playerRigRenderer.drawThirdPersonWeapon(
                 handWeaponMatrix = localAnimator.weaponMatrix,
                 spec = localWeaponSpec,
-                muzzleFlash = localMuzzleFlash > 0f,
+                muzzleFlash = localFlashIntensity > 0f,
+                vpMatrix = vpMatrix,
+                weaponModelHandle = weaponModelHandle,
+                weaponMvpHandle = weaponMvpHandle,
+                weaponTintHandle = weaponTintHandle,
+                weaponPosHandle = weaponPosHandle,
+                weaponNormalHandle = weaponNormalHandle,
+                weaponColorHandle = weaponColorHandle,
+                weaponProgramHandle = weaponProgramHandle,
+                fxProgramHandle = fxProgramHandle,
+                fxMvpHandle = fxMvpHandle,
+                fxColorScaleHandle = fxColorScaleHandle,
+                fxPosHandle = fxPosHandle,
+                fxColorHandle = fxColorHandle,
+                muzzleFlashIntensity = localFlashIntensity
+            )
+        }
+
+        if (allowShells) {
+            combatEffectsPool.drawCasings(
                 vpMatrix = vpMatrix,
                 weaponModelHandle = weaponModelHandle,
                 weaponMvpHandle = weaponMvpHandle,
@@ -1239,6 +1568,18 @@ class GameRenderer(
         GLES20.glDisableVertexAttribArray(weaponColorHandle)
         GLES20.glDisableVertexAttribArray(weaponNormalHandle)
         GLES20.glDisableVertexAttribArray(weaponPosHandle)
+
+        // --- PASADA 3A: Trazadores cortos e impactos (chispas aditivas + polvo) ---
+        if (allowImpactsTracers) {
+            combatEffectsPool.drawEffects(
+                vpMatrix = vpMatrix,
+                fxProgramHandle = fxProgramHandle,
+                fxMvpHandle = fxMvpHandle,
+                fxColorScaleHandle = fxColorScaleHandle,
+                fxPosHandle = fxPosHandle,
+                fxColorHandle = fxColorHandle
+            )
+        }
 
         // --- PASADA 3B (opcional): Wireframe de las 6 hitboxes OBB para depuración ---
         if (debugHitboxesEnabled) {
@@ -1261,7 +1602,7 @@ class GameRenderer(
                 adsBlend = adsBlend,
                 swapAnimTimer = swapAnimTimer,
                 isReloading = isReloading,
-                muzzleFlash = localMuzzleFlash > 0f,
+                muzzleFlash = localFlashIntensity > 0f,
                 shieldActive = networkManager.localShieldActive,
                 shieldPulse = shieldPulse,
                 projectionMatrix = projectionMatrix,
@@ -1282,7 +1623,15 @@ class GameRenderer(
                 weaponPosHandle = weaponPosHandle,
                 weaponNormalHandle = weaponNormalHandle,
                 weaponColorHandle = weaponColorHandle,
-                shotCycleProgress = shotCycleProgress
+                shotCycleProgress = shotCycleProgress,
+                hitEventSeq = networkManager.hitEventSeq,
+                fxProgramHandle = fxProgramHandle,
+                fxMvpHandle = fxMvpHandle,
+                fxColorScaleHandle = fxColorScaleHandle,
+                fxPosHandle = fxPosHandle,
+                fxColorHandle = fxColorHandle,
+                muzzleFlashIntensity = localFlashIntensity,
+                muzzleFlashRollDeg = localMuzzleFlashRollDeg
             )
         }
 
@@ -1400,6 +1749,147 @@ class GameRenderer(
         GLES20.glDisableVertexAttribArray(wirePosHandle)
     }
 
+    private fun resolveAttackRaycastAndHit(
+        eyeY: Float,
+        isOffline: Boolean,
+        netActive: Boolean,
+        localId: Int,
+        nowMs: Long,
+        sendMissReport: Boolean
+    ): Boolean {
+        val didHit = performShotRaycast(
+            playerX, eyeY, playerZ,
+            lookDirX, lookDirY, lookDirZ,
+            isOffline, localId,
+            weaponEffectiveRange
+        )
+        if (didHit) {
+            val tid = raycastHit.targetId
+            val targetShielded = if (isOffline) {
+                SpawnManager.hasActiveShield(offlineTarget, nowMs)
+            } else {
+                tid in 0 until PlayerState.MAX_PLAYERS && renderPlayers[tid].shieldActive
+            }
+            val finalDmg = CombatSystem.applyZoneDamage(raycastHit, weaponDamage, targetShielded)
+            if (isOffline) {
+                if (tid == offlineTarget.id) {
+                    if (targetShielded &&
+                        offlineTarget.active &&
+                        offlineTarget.hp > 0 &&
+                        offlineTarget.lifeState == PlayerLifeState.ALIVE.code
+                    ) {
+                        networkManager.triggerLocalHitMarker(HitKind.SHIELD)
+                    } else if (finalDmg > 0) {
+                        val hitKind = if (raycastHit.zone.isHead) HitKind.HEAD else HitKind.BODY
+                        if (networkManager.gameMode.isRoundBased) {
+                            val dealt = networkManager.applyOfflineBotHit(
+                                damage = finalDmg,
+                                weaponIndex = slotCatalogIndices[activeSlot],
+                                isHeadshot = raycastHit.zone.isHead,
+                                isMelee = weaponIsMelee
+                            )
+                            networkManager.syncOfflineBotVital(offlineTarget)
+                            if (dealt > 0) {
+                                networkManager.triggerLocalHitMarker(hitKind)
+                            }
+                        } else {
+                            val nextHp = offlineTarget.hp - finalDmg
+                            if (nextHp <= 0) {
+                                offlineTarget.hp = 0
+                                offlineTarget.respawnTimer = PlayerState.RESPAWN_SECONDS
+                                SpawnManager.cancelShield(offlineTarget)
+                                networkManager.updateOfflineBotStatus(0, false)
+                                networkManager.recordOfflineKill(
+                                    killerId = 0,
+                                    victimId = offlineTarget.id,
+                                    weaponIndex = slotCatalogIndices[activeSlot],
+                                    isHeadshot = raycastHit.zone.isHead
+                                )
+                            } else {
+                                offlineTarget.hp = nextHp
+                                networkManager.updateOfflineBotStatus(nextHp, offlineTarget.shieldActive)
+                            }
+                            networkManager.triggerLocalHitMarker(hitKind)
+                        }
+                    }
+                }
+            } else if (netActive) {
+                networkManager.recordLocalShot(
+                    raycastHit.targetId,
+                    weaponDamage,
+                    raycastHit.zone,
+                    slotCatalogIndices[activeSlot]
+                )
+            }
+            return true
+        } else if (sendMissReport && !isOffline && netActive) {
+            networkManager.recordLocalShot(
+                NetworkManager.NO_TARGET,
+                weaponDamage,
+                HitboxZone.NONE,
+                slotCatalogIndices[activeSlot]
+            )
+        }
+        return false
+    }
+
+    private fun spawnRemoteShotEffects(
+        p: PlayerState,
+        weaponMatrix: FloatArray,
+        spec: WeaponVisualSpec,
+        spawnShell: Boolean,
+        spawnTracer: Boolean
+    ) {
+        val tpScale = spec.thirdPersonScale
+        val sinYaw = sin(p.yaw.toDouble()).toFloat()
+        val cosYaw = cos(p.yaw.toDouble()).toFloat()
+        val cosPitch = cos(p.pitch.toDouble()).toFloat()
+        val sinPitch = sin(p.pitch.toDouble()).toFloat()
+        val dirX = sinYaw * cosPitch
+        val dirY = sinPitch
+        val dirZ = -cosYaw * cosPitch
+
+        if (spawnShell) {
+            WeaponVisualRegistry.writeEjectOffset(spec.meshId, ejectLocalScratch)
+            localVec4Scratch[0] = ejectLocalScratch[0] * tpScale
+            localVec4Scratch[1] = ejectLocalScratch[1] * tpScale
+            localVec4Scratch[2] = ejectLocalScratch[2] * tpScale
+            localVec4Scratch[3] = 1f
+            Matrix.multiplyMV(outVec4Scratch, 0, weaponMatrix, 0, localVec4Scratch, 0)
+            combatEffectsPool.spawnShell(
+                x = outVec4Scratch[0], y = outVec4Scratch[1], z = outVec4Scratch[2],
+                rightX = cosYaw, rightY = 0f, rightZ = sinYaw,
+                upX = -sinYaw * sinPitch, upY = cosPitch, upZ = cosYaw * sinPitch,
+                fwdX = dirX, fwdY = dirY, fwdZ = dirZ,
+                isShotgun = WeaponVisualRegistry.isShotgunMesh(spec.meshId),
+                yawRad = p.yaw
+            )
+        }
+
+        if (spawnTracer) {
+            localVec4Scratch[0] = spec.muzzleOffsetX * tpScale
+            localVec4Scratch[1] = spec.muzzleOffsetY * tpScale
+            localVec4Scratch[2] = spec.muzzleOffsetZ * tpScale
+            localVec4Scratch[3] = 1f
+            Matrix.multiplyMV(outVec4Scratch, 0, weaponMatrix, 0, localVec4Scratch, 0)
+            val eyeY = p.y + PlayerState.EYE_HEIGHT
+            val worldDist = ArenaCollider.raycastWorldWithNormal(
+                p.x, eyeY, p.z,
+                dirX, dirY, dirZ,
+                MAX_RAY_DIST,
+                worldImpactNormalScratch
+            )
+            val hitX = p.x + dirX * worldDist
+            val hitY = eyeY + dirY * worldDist
+            val hitZ = p.z + dirZ * worldDist
+            combatEffectsPool.spawnTracer(
+                startX = outVec4Scratch[0], startY = outVec4Scratch[1], startZ = outVec4Scratch[2],
+                endX = hitX, endY = hitY, endZ = hitZ,
+                highPresence = WeaponVisualRegistry.isHighPresenceTracerMesh(spec.meshId)
+            )
+        }
+    }
+
     private fun performShotRaycast(
         ox: Float, oy: Float, oz: Float,
         dx: Float, dy: Float, dz: Float,
@@ -1407,8 +1897,14 @@ class GameRenderer(
         localId: Int,
         maxRange: Float
     ): Boolean {
-        // Oclusión autoritativa contra paredes y coberturas de la arena de 3 carriles
-        val worldDist = ArenaCollider.raycastWorld(ox, oy, oz, dx, dy, dz, maxRange)
+        // Oclusión autoritativa contra paredes, coberturas y vehículos de la arena
+        val worldDist = ArenaCollider.raycastWorldWithNormal(
+            ox, oy, oz,
+            dx, dy, dz,
+            maxRange,
+            worldImpactNormalScratch
+        )
+        lastWorldHitDist = worldDist
         raycastHit.reset(worldDist)
 
         if (isOffline) {
@@ -1532,6 +2028,7 @@ class GameRenderer(
         const val SHADOW_VERTEX_COUNT: Int = 30 // 10 triángulos
 
         const val MAX_DELTA_TIME: Float = 0.05f
+        const val MUZZLE_FLASH_DURATION_SEC: Float = 0.050f
         const val RECONCILE_SMOOTH_SPEED: Float = 9.0f
         const val RECONCILE_SNAP_DIST_SQ: Float = 12.25f // >3.5 m => snap directo (teleport)
         const val MAX_RAY_DIST: Float = 40.0f
@@ -1545,9 +2042,12 @@ class GameRenderer(
             attribute vec3 aPosition;
             attribute vec3 aNormal;
             varying mediump vec3 vNormal;
+            varying mediump float vFogDist;
             void main() {
                 vNormal = (uModelMatrix * vec4(aNormal, 0.0)).xyz;
-                gl_Position = uMvpMatrix * vec4(aPosition, 1.0);
+                vec4 clipPos = uMvpMatrix * vec4(aPosition, 1.0);
+                vFogDist = clipPos.w;
+                gl_Position = clipPos;
             }
         """
 
@@ -1556,12 +2056,20 @@ class GameRenderer(
             uniform vec3 uColor;
             uniform float uAlpha;
             uniform vec3 uLightDir;
+            uniform vec3 uAmbientColor;
+            uniform vec3 uSunColor;
+            uniform vec3 uFogColor;
+            uniform float uFogStart;
+            uniform float uFogEnd;
             varying mediump vec3 vNormal;
+            varying mediump float vFogDist;
             void main() {
                 vec3 n = normalize(vNormal);
                 float diffuse = max(dot(n, uLightDir), 0.0);
-                float lighting = 0.44 + 0.56 * diffuse;
-                gl_FragColor = vec4(uColor * lighting, uAlpha);
+                vec3 lighting = uAmbientColor + uSunColor * diffuse;
+                vec3 litColor = uColor * lighting;
+                float fogFactor = clamp((vFogDist - uFogStart) / max(uFogEnd - uFogStart, 0.001), 0.0, 1.0);
+                gl_FragColor = vec4(mix(litColor, uFogColor, fogFactor), uAlpha);
             }
         """
 
@@ -1573,10 +2081,13 @@ class GameRenderer(
             attribute vec2 aTexCoord;
             varying mediump vec3 vNormal;
             varying mediump vec2 vTexCoord;
+            varying mediump float vFogDist;
             void main() {
                 vNormal = (uModelMatrix * vec4(aNormal, 0.0)).xyz;
                 vTexCoord = aTexCoord;
-                gl_Position = uMvpMatrix * vec4(aPosition, 1.0);
+                vec4 clipPos = uMvpMatrix * vec4(aPosition, 1.0);
+                vFogDist = clipPos.w;
+                gl_Position = clipPos;
             }
         """
 
@@ -1584,16 +2095,24 @@ class GameRenderer(
             precision mediump float;
             uniform sampler2D uTexture;
             uniform vec3 uLightDir;
+            uniform vec3 uAmbientColor;
+            uniform vec3 uSunColor;
+            uniform vec3 uFogColor;
+            uniform float uFogStart;
+            uniform float uFogEnd;
             uniform vec3 uTint;
             varying mediump vec3 vNormal;
             varying mediump vec2 vTexCoord;
+            varying mediump float vFogDist;
             void main() {
                 vec4 texel = texture2D(uTexture, vTexCoord);
                 if (texel.a < 0.1) discard;
                 vec3 n = normalize(vNormal);
                 float diffuse = max(dot(n, uLightDir), 0.0);
-                float lighting = 0.48 + 0.52 * diffuse;
-                gl_FragColor = vec4(texel.rgb * uTint * lighting, 1.0);
+                vec3 lighting = uAmbientColor + uSunColor * diffuse;
+                vec3 litColor = texel.rgb * uTint * lighting;
+                float fogFactor = clamp((vFogDist - uFogStart) / max(uFogEnd - uFogStart, 0.001), 0.0, 1.0);
+                gl_FragColor = vec4(mix(litColor, uFogColor, fogFactor), 1.0);
             }
         """
 
@@ -1605,24 +2124,35 @@ class GameRenderer(
             attribute vec3 aColor;
             varying mediump vec3 vNormal;
             varying mediump vec3 vColor;
+            varying mediump float vFogDist;
             void main() {
                 vNormal = (uModelMatrix * vec4(aNormal, 0.0)).xyz;
                 vColor = aColor;
-                gl_Position = uMvpMatrix * vec4(aPosition, 1.0);
+                vec4 clipPos = uMvpMatrix * vec4(aPosition, 1.0);
+                vFogDist = clipPos.w;
+                gl_Position = clipPos;
             }
         """
 
         const val WEAPON_FRAGMENT_SHADER: String = """
             precision mediump float;
             uniform vec3 uLightDir;
+            uniform vec3 uAmbientColor;
+            uniform vec3 uSunColor;
+            uniform vec3 uFogColor;
+            uniform float uFogStart;
+            uniform float uFogEnd;
             uniform vec3 uTint;
             varying mediump vec3 vNormal;
             varying mediump vec3 vColor;
+            varying mediump float vFogDist;
             void main() {
                 vec3 n = normalize(vNormal);
                 float diffuse = max(dot(n, uLightDir), 0.0);
-                float lighting = 0.46 + 0.54 * diffuse;
-                gl_FragColor = vec4(vColor * uTint * lighting, 1.0);
+                vec3 lighting = uAmbientColor + uSunColor * diffuse;
+                vec3 litColor = vColor * uTint * lighting;
+                float fogFactor = clamp((vFogDist - uFogStart) / max(uFogEnd - uFogStart, 0.001), 0.0, 1.0);
+                gl_FragColor = vec4(mix(litColor, uFogColor, fogFactor), 1.0);
             }
         """
 
@@ -1639,6 +2169,26 @@ class GameRenderer(
             uniform vec3 uColor;
             void main() {
                 gl_FragColor = vec4(uColor, 1.0);
+            }
+        """
+
+        const val FX_VERTEX_SHADER: String = """
+            uniform mat4 uMvpMatrix;
+            attribute vec3 aPosition;
+            attribute vec3 aColor;
+            varying mediump vec3 vColor;
+            void main() {
+                vColor = aColor;
+                gl_Position = uMvpMatrix * vec4(aPosition, 1.0);
+            }
+        """
+
+        const val FX_FRAGMENT_SHADER: String = """
+            precision mediump float;
+            uniform vec4 uColorScale;
+            varying mediump vec3 vColor;
+            void main() {
+                gl_FragColor = vec4(vColor * uColorScale.rgb, uColorScale.a);
             }
         """
     }

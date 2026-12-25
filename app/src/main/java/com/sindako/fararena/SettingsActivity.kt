@@ -46,6 +46,12 @@ class SettingsActivity : Activity() {
     private lateinit var filterGroup: RadioGroup
     private lateinit var overlayCheck: CheckBox
     private lateinit var hitboxDebugCheck: CheckBox
+    private lateinit var fxLevelHighBtn: Button
+    private lateinit var fxLevelLowBtn: Button
+    private lateinit var fxLevelOffBtn: Button
+    private lateinit var fxShellsBtn: Button
+    private lateinit var fxMuzzleBtn: Button
+    private lateinit var fxImpactsBtn: Button
 
     private lateinit var interpGroup: RadioGroup
     private lateinit var netDebugCheck: CheckBox
@@ -90,6 +96,12 @@ class SettingsActivity : Activity() {
         filterGroup = findViewById(R.id.rg_skin_filter)
         overlayCheck = findViewById(R.id.cb_skin_overlay)
         hitboxDebugCheck = findViewById(R.id.cb_debug_hitboxes)
+        fxLevelHighBtn = findViewById(R.id.btn_fx_level_high)
+        fxLevelLowBtn = findViewById(R.id.btn_fx_level_low)
+        fxLevelOffBtn = findViewById(R.id.btn_fx_level_off)
+        fxShellsBtn = findViewById(R.id.btn_fx_toggle_shells)
+        fxMuzzleBtn = findViewById(R.id.btn_fx_toggle_muzzle)
+        fxImpactsBtn = findViewById(R.id.btn_fx_toggle_impacts)
 
         interpGroup = findViewById(R.id.rg_interp_delay)
         netDebugCheck = findViewById(R.id.cb_net_debug)
@@ -180,6 +192,7 @@ class SettingsActivity : Activity() {
         }
         overlayCheck.isChecked = SettingsPrefs.isOverlayEnabled(this)
         hitboxDebugCheck.isChecked = SettingsPrefs.isHitboxDebugWireframeEnabled(this)
+        refreshEffectsUi()
 
         // Red LAN
         when (SettingsPrefs.getInterpDelayMs(this)) {
@@ -289,6 +302,37 @@ class SettingsActivity : Activity() {
             SettingsPrefs.setHitboxDebugWireframeEnabled(this, isChecked)
         }
 
+        fxLevelHighBtn.setOnClickListener {
+            SettingsPrefs.setEffectsLevel(this, SettingsPrefs.EFFECTS_HIGH)
+            refreshEffectsUi()
+        }
+        fxLevelLowBtn.setOnClickListener {
+            SettingsPrefs.setEffectsLevel(this, SettingsPrefs.EFFECTS_LOW)
+            refreshEffectsUi()
+        }
+        fxLevelOffBtn.setOnClickListener {
+            SettingsPrefs.setEffectsLevel(this, SettingsPrefs.EFFECTS_OFF)
+            refreshEffectsUi()
+        }
+        fxShellsBtn.setOnClickListener {
+            toggleIndividualEffect(
+                current = SettingsPrefs.isFxShellsEnabled(this),
+                setter = { SettingsPrefs.setFxShellsEnabled(this, it) }
+            )
+        }
+        fxMuzzleBtn.setOnClickListener {
+            toggleIndividualEffect(
+                current = SettingsPrefs.isFxMuzzleFlashEnabled(this),
+                setter = { SettingsPrefs.setFxMuzzleFlashEnabled(this, it) }
+            )
+        }
+        fxImpactsBtn.setOnClickListener {
+            toggleIndividualEffect(
+                current = SettingsPrefs.isFxImpactsTracersEnabled(this),
+                setter = { SettingsPrefs.setFxImpactsTracersEnabled(this, it) }
+            )
+        }
+
         interpGroup.setOnCheckedChangeListener { _, checkedId ->
             if (bindingUi) return@setOnCheckedChangeListener
             val ms = when (checkedId) {
@@ -325,6 +369,38 @@ class SettingsActivity : Activity() {
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
+    }
+
+    private fun toggleIndividualEffect(current: Boolean, setter: (Boolean) -> Unit) {
+        val next = !current
+        setter(next)
+        if (next && SettingsPrefs.getEffectsLevel(this) == SettingsPrefs.EFFECTS_OFF) {
+            SettingsPrefs.setEffectsLevel(this, SettingsPrefs.EFFECTS_HIGH)
+        } else if (!SettingsPrefs.isFxShellsEnabled(this) &&
+            !SettingsPrefs.isFxMuzzleFlashEnabled(this) &&
+            !SettingsPrefs.isFxImpactsTracersEnabled(this)
+        ) {
+            SettingsPrefs.setEffectsLevel(this, SettingsPrefs.EFFECTS_OFF)
+        }
+        refreshEffectsUi()
+    }
+
+    private fun refreshEffectsUi() {
+        val level = SettingsPrefs.getEffectsLevel(this)
+        styleTab(fxLevelHighBtn, level == SettingsPrefs.EFFECTS_HIGH)
+        styleTab(fxLevelLowBtn, level == SettingsPrefs.EFFECTS_LOW)
+        styleTab(fxLevelOffBtn, level == SettingsPrefs.EFFECTS_OFF)
+
+        val masterOn = level != SettingsPrefs.EFFECTS_OFF
+        styleToggleButton(fxShellsBtn, masterOn && SettingsPrefs.isFxShellsEnabled(this))
+        styleToggleButton(fxMuzzleBtn, masterOn && SettingsPrefs.isFxMuzzleFlashEnabled(this))
+        styleToggleButton(fxImpactsBtn, masterOn && SettingsPrefs.isFxImpactsTracersEnabled(this))
+    }
+
+    private fun styleToggleButton(btn: Button, enabled: Boolean) {
+        btn.text = if (enabled) "ON" else "OFF"
+        btn.setBackgroundColor(if (enabled) COLOR_ACCENT else COLOR_SURFACE)
+        btn.setTextColor(if (enabled) Color.WHITE else COLOR_TEXT_MUTED)
     }
 
     private fun showResetConfirmDialog() {

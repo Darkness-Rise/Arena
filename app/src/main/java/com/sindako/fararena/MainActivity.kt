@@ -188,7 +188,11 @@ class MainActivity : Activity() {
                 secondaryWeaponIdStr = weapons.secondaryWeaponId,
                 meleeOrPistolIdStr = weapons.meleeOrPistolId,
                 initialActiveSlot = weapons.activeSlot,
-                mapIdCode = selectedMapId.wireCode
+                mapIdCode = selectedMapId.wireCode,
+                effectsLevel = SettingsPrefs.getEffectsLevel(this@MainActivity),
+                fxShellsEnabled = SettingsPrefs.isFxShellsEnabled(this@MainActivity),
+                fxMuzzleFlashEnabled = SettingsPrefs.isFxMuzzleFlashEnabled(this@MainActivity),
+                fxImpactsTracersEnabled = SettingsPrefs.isFxImpactsTracersEnabled(this@MainActivity)
             )
         }
         gameRendererRef = renderer
@@ -319,7 +323,11 @@ class MainActivity : Activity() {
             targetFps = SettingsPrefs.getTargetFps(this),
             overlayEnabled = SettingsPrefs.isOverlayEnabled(this),
             linearSkinFilter = SettingsPrefs.isLinearTextureFilter(this),
-            debugHitboxes = SettingsPrefs.isHitboxDebugWireframeEnabled(this)
+            debugHitboxes = SettingsPrefs.isHitboxDebugWireframeEnabled(this),
+            effectsLevel = SettingsPrefs.getEffectsLevel(this),
+            fxShellsEnabled = SettingsPrefs.isFxShellsEnabled(this),
+            fxMuzzleFlashEnabled = SettingsPrefs.isFxMuzzleFlashEnabled(this),
+            fxImpactsTracersEnabled = SettingsPrefs.isFxImpactsTracersEnabled(this)
         )
     }
 

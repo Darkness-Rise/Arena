@@ -26,6 +26,13 @@ enum class MapId(
         shortLabel = "CONTENEDORES",
         dimensionsLabel = "30 × 36 m",
         description = "Contenedores industriales · Pasillos cruzados y plataformas"
+    ),
+    SUN_ARENA(
+        wireCode = 2,
+        displayName = "Sun Arena",
+        shortLabel = "SUN_ARENA",
+        dimensionsLabel = "32 × 38 m",
+        description = "Cielo brillante · Vehículos averiados, contenedores y torres"
     );
 
     fun stepped(delta: Int): MapId {

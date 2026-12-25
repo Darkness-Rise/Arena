@@ -38,11 +38,14 @@ class PlayModeActivity : Activity() {
             } else {
                 GameMode.FFA_SKIRMISH
             }
+            val lastMap = GamePrefs.getLastMapId(this)
             val next = Intent(this, MainActivity::class.java).apply {
                 putExtra(GamePrefs.EXTRA_ROLE, NetworkManager.Role.OFFLINE.name)
                 putExtra(GamePrefs.EXTRA_IS_HOST, false)
                 putExtra(GamePrefs.EXTRA_ROUND_MINUTES, GamePrefs.DEFAULT_ROUND_MINUTES)
                 putExtra(GamePrefs.EXTRA_GAME_MODE, selectedMode.wireCode)
+                putExtra(GamePrefs.EXTRA_MAP_ID, lastMap.wireCode)
+                putExtra("mapId", lastMap.name)
                 putExtra(
                     GamePrefs.EXTRA_KILL_LIMIT,
                     if (selectedMode.isRoundBased) selectedMode.defaultKillLimit else 10

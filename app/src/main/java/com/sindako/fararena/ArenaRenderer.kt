@@ -2,6 +2,7 @@ package com.sindako.fararena
 
 import android.opengl.GLES20
 import android.opengl.Matrix
+import com.sindako.fararena.render.SunArenaMesh
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -9,9 +10,8 @@ import java.nio.FloatBuffer
 /**
  * Renderizador estático VBO (`GL_STATIC_DRAW`) para los mapas de FAR: Arena FPS.
  *
- * - Preasigna los VBOs para `ARENA_CORE` y `CARGO_YARD` al inicializar/cargar mapa.
- * - Paleta oscura `#0B0B0A` / grafito / acentos `#2D2B8C` de alto contraste.
- * - Cero asignaciones de memoria dentro de [draw] (`onDrawFrame`).
+ * - Preasigna los VBOs para `ARENA_CORE`, `CARGO_YARD` y `SUN_ARENA` al inicializar.
+ * - Cero asignaciones de memoria dentro de [draw] y [drawColoredMap] (`onDrawFrame`).
  */
 class ArenaRenderer {
 
@@ -72,9 +72,10 @@ class ArenaRenderer {
     private val modelMatrix: FloatArray = FloatArray(16)
     private val mvpMatrix: FloatArray = FloatArray(16)
 
-    // Geometría preasignada una sola vez para ambos mapas (cero allocs al cambiar o dibujar)
+    // Geometría preasignada una sola vez para todos los mapas (cero allocs al cambiar o dibujar)
     private val coreBuffers: MapGeometryBuffers = MapGeometryBuffers(ArenaMapData.CORE_SPEC)
     private val cargoBuffers: MapGeometryBuffers = MapGeometryBuffers(ArenaMapData.CARGO_SPEC)
+    private val sunArenaMesh: SunArenaMesh = SunArenaMesh()
 
     @Volatile
     var activeMapId: MapId = MapId.ARENA_CORE
@@ -90,6 +91,8 @@ class ArenaRenderer {
 
         GLES20.glGenBuffers(VBO_COUNT, cargoVboIds, 0)
         uploadMapBuffers(cargoVboIds, cargoBuffers)
+
+        sunArenaMesh.uploadToGpu()
     }
 
     private fun uploadMapBuffers(vboIds: IntArray, buffers: MapGeometryBuffers) {
@@ -100,6 +103,28 @@ class ArenaRenderer {
         uploadStaticVbo(vboIds[VBO_ACCENT], buffers.accentBuffer)
         uploadStaticVbo(vboIds[VBO_ALPHA_MARK], buffers.alphaMarkerBuffer)
         uploadStaticVbo(vboIds[VBO_BRAVO_MARK], buffers.bravoMarkerBuffer)
+    }
+
+    fun drawColoredMap(
+        vpMatrix: FloatArray,
+        modelHandle: Int,
+        mvpHandle: Int,
+        tintHandle: Int,
+        posHandle: Int,
+        normalHandle: Int,
+        colorHandle: Int,
+        showTeamZoneAccents: Boolean
+    ) {
+        sunArenaMesh.draw(
+            vpMatrix = vpMatrix,
+            modelHandle = modelHandle,
+            mvpHandle = mvpHandle,
+            tintHandle = tintHandle,
+            posHandle = posHandle,
+            normalHandle = normalHandle,
+            colorHandle = colorHandle,
+            showTeamZoneAccents = showTeamZoneAccents
+        )
     }
 
     /**

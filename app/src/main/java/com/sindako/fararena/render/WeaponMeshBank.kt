@@ -174,6 +174,7 @@ class WeaponMeshBank {
         normalHandle: Int,
         colorHandle: Int
     ) {
+        if (meshId == WeaponVisualRegistry.MESH_FISTS) return
         val entry = when (meshId) {
             WeaponVisualRegistry.MESH_MP5K -> mp5kEntry
             WeaponVisualRegistry.MESH_M1887 -> m1887Entry
@@ -198,6 +199,35 @@ class WeaponMeshBank {
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, entry.vertexCount)
     }
 
+    fun bindAndDrawPositionColor(
+        meshId: String,
+        posHandle: Int,
+        colorHandle: Int
+    ) {
+        if (meshId == WeaponVisualRegistry.MESH_FISTS) return
+        val entry = when (meshId) {
+            MESH_MUZZLE_FLASH -> muzzleFlashEntry
+            WeaponVisualRegistry.MESH_MP5K -> mp5kEntry
+            WeaponVisualRegistry.MESH_M1887 -> m1887Entry
+            WeaponVisualRegistry.MESH_BENELLI -> benelliEntry
+            WeaponVisualRegistry.MESH_M16 -> m16Entry
+            WeaponVisualRegistry.MESH_BERETTA -> berettaEntry
+            WeaponVisualRegistry.MESH_AK47 -> ak47Entry
+            WeaponVisualRegistry.MESH_KARAMBIT -> karambitEntry
+            WeaponVisualRegistry.MESH_M24 -> m24Entry
+            WeaponVisualRegistry.MESH_AWP -> awpEntry
+            WeaponVisualRegistry.MESH_MILITARY_KNIFE -> militaryKnifeEntry
+            WeaponVisualRegistry.MESH_UZI -> uziEntry
+            else -> defaultBoxEntry
+        }
+        if (entry.vboId == 0 || entry.vertexCount <= 0) return
+
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, entry.vboId)
+        GLES20.glVertexAttribPointer(posHandle, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, 0)
+        GLES20.glVertexAttribPointer(colorHandle, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, COLOR_OFFSET_BYTES)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, entry.vertexCount)
+    }
+
     private fun uploadStaticVbo(vboId: Int, data: FloatBuffer) {
         data.position(0)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
@@ -217,9 +247,78 @@ class WeaponMeshBank {
     }
 
     private fun buildMuzzleFlashGeometry(b: VertexBuilder) {
-        // Pequeño destello modular en estrella para la punta del supresor
-        b.addBox(-0.020f, 0.020f, -0.008f, 0.008f, -0.040f, 0.0f, 1.0f, 0.84f, 0.42f)
-        b.addBox(-0.008f, 0.008f, -0.020f, 0.020f, -0.040f, 0.0f, 1.0f, 0.84f, 0.42f)
+        // Quad pequeño en estrella/cruz anclado en (0, 0, 0) para mezcla aditiva GL_ONE
+        val coreR = 1.00f
+        val coreG = 0.95f
+        val coreB = 0.78f
+        val tipR = 1.00f
+        val tipG = 0.56f
+        val tipB = 0.14f
+
+        val armW = 0.048f
+        val fwdLen = -0.086f
+        val backZ = 0.006f
+        val midZ = -0.022f
+
+        // Estrella frontal (plano XY en Z = -0.006): 4 puntas finas
+        emitFlashStarArm(b, 0f, 0f, -0.006f, armW, 0f, 0f, 0.014f, coreR, coreG, coreB, tipR, tipG, tipB)
+        emitFlashStarArm(b, 0f, 0f, -0.006f, -armW, 0f, 0f, 0.014f, coreR, coreG, coreB, tipR, tipG, tipB)
+        emitFlashStarArm(b, 0f, 0f, -0.006f, 0f, armW, 0.014f, 0f, coreR, coreG, coreB, tipR, tipG, tipB)
+        emitFlashStarArm(b, 0f, 0f, -0.006f, 0f, -armW, 0.014f, 0f, coreR, coreG, coreB, tipR, tipG, tipB)
+
+        // Alas diagonales a 45 grados (estrella de 8 puntas compacta)
+        val diag = 0.032f
+        val dOff = 0.008f
+        emitFlashStarArm(b, 0f, 0f, -0.008f, diag, diag, -dOff, dOff, coreR, coreG, coreB, tipR, tipG, tipB)
+        emitFlashStarArm(b, 0f, 0f, -0.008f, -diag, -diag, -dOff, dOff, coreR, coreG, coreB, tipR, tipG, tipB)
+        emitFlashStarArm(b, 0f, 0f, -0.008f, -diag, diag, dOff, dOff, coreR, coreG, coreB, tipR, tipG, tipB)
+        emitFlashStarArm(b, 0f, 0f, -0.008f, diag, -diag, dOff, dOff, coreR, coreG, coreB, tipR, tipG, tipB)
+
+        // Cruz longitudinal a lo largo del eje del cañón (-Z) para visibilidad en perfil 3P / cadera
+        b.addRawTri(
+            0f, 0f, backZ, 0f, 1f, 0f, coreR, coreG, coreB,
+            -0.022f, 0f, midZ, 0f, 1f, 0f, tipR, tipG, tipB,
+            0f, 0f, fwdLen, 0f, 1f, 0f, tipR, tipG, tipB
+        )
+        b.addRawTri(
+            0f, 0f, backZ, 0f, 1f, 0f, coreR, coreG, coreB,
+            0f, 0f, fwdLen, 0f, 1f, 0f, tipR, tipG, tipB,
+            0.022f, 0f, midZ, 0f, 1f, 0f, tipR, tipG, tipB
+        )
+        b.addRawTri(
+            0f, 0f, backZ, 1f, 0f, 0f, coreR, coreG, coreB,
+            0f, -0.022f, midZ, 1f, 0f, 0f, tipR, tipG, tipB,
+            0f, 0f, fwdLen, 1f, 0f, 0f, tipR, tipG, tipB
+        )
+        b.addRawTri(
+            0f, 0f, backZ, 1f, 0f, 0f, coreR, coreG, coreB,
+            0f, 0f, fwdLen, 1f, 0f, 0f, tipR, tipG, tipB,
+            0f, 0.022f, midZ, 1f, 0f, 0f, tipR, tipG, tipB
+        )
+    }
+
+    private fun emitFlashStarArm(
+        b: VertexBuilder,
+        cx: Float, cy: Float, cz: Float,
+        dx: Float, dy: Float,
+        px: Float, py: Float,
+        cr: Float, cg: Float, cb: Float,
+        tr: Float, tg: Float, tb: Float
+    ) {
+        val midX = cx + dx * 0.35f
+        val midY = cy + dy * 0.35f
+        val tipX = cx + dx
+        val tipY = cy + dy
+        b.addRawTri(
+            cx, cy, cz, 0f, 0f, 1f, cr, cg, cb,
+            midX + px, midY + py, cz, 0f, 0f, 1f, cr, cg, cb,
+            tipX, tipY, cz - 0.006f, 0f, 0f, 1f, tr, tg, tb
+        )
+        b.addRawTri(
+            cx, cy, cz, 0f, 0f, 1f, cr, cg, cb,
+            tipX, tipY, cz - 0.006f, 0f, 0f, 1f, tr, tg, tb,
+            midX - px, midY - py, cz, 0f, 0f, 1f, cr, cg, cb
+        )
     }
 
     private fun buildMp5kGeometry(b: VertexBuilder) {
@@ -2571,6 +2670,16 @@ class WeaponMeshBank {
             data[size++] = r
             data[size++] = g
             data[size++] = b
+        }
+
+        fun addRawTri(
+            ax: Float, ay: Float, az: Float, nax: Float, nay: Float, naz: Float, ar: Float, ag: Float, ab: Float,
+            bx: Float, by: Float, bz: Float, nbx: Float, nby: Float, nbz: Float, br: Float, bg: Float, bb: Float,
+            cx: Float, cy: Float, cz: Float, ncx: Float, ncy: Float, ncz: Float, cr: Float, cg: Float, cb: Float
+        ) {
+            emitVertex(ax, ay, az, nax, nay, naz, ar, ag, ab)
+            emitVertex(bx, by, bz, nbx, nby, nbz, br, bg, bb)
+            emitVertex(cx, cy, cz, ncx, ncy, ncz, cr, cg, cb)
         }
 
         private fun emitTriWithComputedNormal(

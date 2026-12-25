@@ -87,6 +87,50 @@ class MapPreviewView @JvmOverloads constructor(
         textSize = 10f * resources.displayMetrics.density
     }
 
+    // Pinceles preasignados para vista cenital brillante de SUN_ARENA
+    private val sunGrassPaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = 0xFF4FB340.toInt()
+    }
+    private val sunDirtPaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = 0xFFC2955E.toInt()
+    }
+    private val sunGridPaint = Paint().apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f
+        color = 0xFF449E37.toInt()
+    }
+    private val sunVehiclePaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = 0xFF4A3F3B.toInt()
+    }
+    private val sunVehicleStrokePaint = Paint().apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f
+        color = 0xFF282B30.toInt()
+    }
+    private val sunTowerPaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = 0xFFA87444.toInt()
+    }
+    private val sunRampPaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = 0xFFC48B54.toInt()
+    }
+    private val sunContainerPaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = 0xFFD95838.toInt()
+    }
+    private val sunTreePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFF39A331.toInt()
+    }
+    private val sunCoverPaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = 0xFFE5A124.toInt()
+    }
+
     private val mapRect = RectF()
     private val boxRect = RectF()
     private val badgeRect = RectF()
@@ -129,21 +173,46 @@ class MapPreviewView @JvmOverloads constructor(
         val bottom = top + drawH
         mapRect.set(left, top, right, bottom)
 
-        canvas.drawRect(mapRect, floorPaint)
+        val isSun = mapId == MapId.SUN_ARENA
+        canvas.drawRect(mapRect, if (isSun) sunGrassPaint else floorPaint)
+
+        if (isSun) {
+            // Caminos de tierra centrales y cruce E-O en vista cenital
+            val rdX0 = left + (-3.1f + spec.halfZ) * scale
+            val rdX1 = left + (3.1f + spec.halfZ) * scale
+            canvas.drawRect(rdX0, top, rdX1, bottom, sunDirtPaint)
+            val rdY0 = top + (-3.9f + spec.halfX) * scale
+            val rdY1 = top + (3.9f + spec.halfX) * scale
+            canvas.drawRect(left, rdY0, right, rdY1, sunDirtPaint)
+        }
 
         // Rejilla táctica ligera (cada 6 metros aprox.)
+        val activeGridPaint = if (isSun) sunGridPaint else gridPaint
         val stepWorld = 6.0f
         var gz = -spec.halfZ + stepWorld
         while (gz < spec.halfZ) {
             val px = left + (gz + spec.halfZ) * scale
-            canvas.drawLine(px, top, px, bottom, gridPaint)
+            canvas.drawLine(px, top, px, bottom, activeGridPaint)
             gz += stepWorld
         }
         var gx = -spec.halfX + stepWorld
         while (gx < spec.halfX) {
             val py = top + (gx + spec.halfX) * scale
-            canvas.drawLine(left, py, right, py, gridPaint)
+            canvas.drawLine(left, py, right, py, activeGridPaint)
             gx += stepWorld
+        }
+
+        // Rampas escalables (si el mapa las posee)
+        val ramps = spec.ramps
+        for (i in ramps.indices) {
+            val rmp = ramps[i]
+            val rx0 = left + (rmp.minZ + spec.halfZ) * scale
+            val rx1 = left + (rmp.maxZ + spec.halfZ) * scale
+            val ry0 = top + (rmp.minX + spec.halfX) * scale
+            val ry1 = top + (rmp.maxX + spec.halfX) * scale
+            boxRect.set(rx0, ry0, rx1, ry1)
+            canvas.drawRect(boxRect, sunRampPaint)
+            canvas.drawRect(boxRect, wallOutlinePaint)
         }
 
         // Obstáculos y coberturas según estilo
@@ -161,12 +230,25 @@ class MapPreviewView @JvmOverloads constructor(
                     canvas.drawRect(boxRect, centerPaint)
                     canvas.drawRect(boxRect, centerStrokePaint)
                 }
+                ArenaMapData.STYLE_VEHICLE -> {
+                    canvas.drawRect(boxRect, sunVehiclePaint)
+                    canvas.drawRect(boxRect, sunVehicleStrokePaint)
+                }
+                ArenaMapData.STYLE_TOWER -> {
+                    canvas.drawRect(boxRect, sunTowerPaint)
+                    canvas.drawRect(boxRect, sunVehicleStrokePaint)
+                }
+                ArenaMapData.STYLE_TREE -> {
+                    val cx = (bx0 + bx1) * 0.5f
+                    val cy = (by0 + by1) * 0.5f
+                    canvas.drawCircle(cx, cy, spawnRadiusPx * 1.45f, sunTreePaint)
+                }
                 ArenaMapData.STYLE_WALL -> {
-                    canvas.drawRect(boxRect, wallPaint)
+                    canvas.drawRect(boxRect, if (isSun) sunContainerPaint else wallPaint)
                     canvas.drawRect(boxRect, wallOutlinePaint)
                 }
                 else -> {
-                    canvas.drawRect(boxRect, coverPaint)
+                    canvas.drawRect(boxRect, if (isSun) sunCoverPaint else coverPaint)
                 }
             }
         }

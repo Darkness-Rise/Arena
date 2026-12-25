@@ -73,8 +73,16 @@ class PlayerRigRenderer(
         weaponTintHandle: Int,
         weaponPosHandle: Int,
         weaponNormalHandle: Int,
-        weaponColorHandle: Int
+        weaponColorHandle: Int,
+        weaponProgramHandle: Int = 0,
+        fxProgramHandle: Int = 0,
+        fxMvpHandle: Int = 0,
+        fxColorScaleHandle: Int = 0,
+        fxPosHandle: Int = 0,
+        fxColorHandle: Int = 0,
+        muzzleFlashIntensity: Float = 1.0f
     ) {
+        if (spec.meshId == WeaponVisualRegistry.MESH_FISTS) return
         Matrix.setIdentityM(scaleScratchMatrix, 0)
         Matrix.scaleM(
             scaleScratchMatrix, 0,
@@ -94,21 +102,50 @@ class PlayerRigRenderer(
         GLES20.glUniformMatrix4fv(weaponMvpHandle, 1, false, mvpMatrix, 0)
         weaponMeshBank.bindAndDraw(spec.meshId, weaponPosHandle, weaponNormalHandle, weaponColorHandle)
 
-        if (muzzleFlash) {
+        if (muzzleFlash &&
+            muzzleFlashIntensity > 0.01f &&
+            WeaponVisualRegistry.isFirearmMesh(spec.meshId) &&
+            fxProgramHandle != 0
+        ) {
             Matrix.setIdentityM(scaleScratchMatrix, 0)
             Matrix.translateM(scaleScratchMatrix, 0, spec.muzzleOffsetX, spec.muzzleOffsetY, spec.muzzleOffsetZ)
             Matrix.multiplyMM(muzzleWorldMatrix, 0, weaponWorldMatrix, 0, scaleScratchMatrix, 0)
             Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, muzzleWorldMatrix, 0)
 
-            GLES20.glUniform3f(weaponTintHandle, 1.0f, 1.0f, 1.0f)
-            GLES20.glUniformMatrix4fv(weaponModelHandle, 1, false, muzzleWorldMatrix, 0)
-            GLES20.glUniformMatrix4fv(weaponMvpHandle, 1, false, mvpMatrix, 0)
-            weaponMeshBank.bindAndDraw(
-                WeaponMeshBank.MESH_MUZZLE_FLASH,
-                weaponPosHandle,
-                weaponNormalHandle,
-                weaponColorHandle
+            GLES20.glDisableVertexAttribArray(weaponColorHandle)
+            GLES20.glDisableVertexAttribArray(weaponNormalHandle)
+            GLES20.glDisableVertexAttribArray(weaponPosHandle)
+
+            GLES20.glUseProgram(fxProgramHandle)
+            GLES20.glEnableVertexAttribArray(fxPosHandle)
+            GLES20.glEnableVertexAttribArray(fxColorHandle)
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE)
+            GLES20.glDepthMask(false)
+            GLES20.glDisable(GLES20.GL_CULL_FACE)
+
+            GLES20.glUniformMatrix4fv(fxMvpHandle, 1, false, mvpMatrix, 0)
+            GLES20.glUniform4f(
+                fxColorScaleHandle,
+                muzzleFlashIntensity,
+                muzzleFlashIntensity,
+                muzzleFlashIntensity,
+                1.0f
             )
+            weaponMeshBank.bindAndDrawPositionColor(WeaponMeshBank.MESH_MUZZLE_FLASH, fxPosHandle, fxColorHandle)
+
+            GLES20.glEnable(GLES20.GL_CULL_FACE)
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+            GLES20.glDisableVertexAttribArray(fxColorHandle)
+            GLES20.glDisableVertexAttribArray(fxPosHandle)
+
+            if (weaponProgramHandle != 0) {
+                GLES20.glUseProgram(weaponProgramHandle)
+            }
+            GLES20.glEnableVertexAttribArray(weaponPosHandle)
+            GLES20.glEnableVertexAttribArray(weaponNormalHandle)
+            GLES20.glEnableVertexAttribArray(weaponColorHandle)
         }
     }
 }

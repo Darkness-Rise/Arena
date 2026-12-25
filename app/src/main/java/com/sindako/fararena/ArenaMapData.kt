@@ -17,6 +17,12 @@ object ArenaMapData {
     const val STYLE_WALL: Int = 0
     const val STYLE_COVER: Int = 1
     const val STYLE_CENTER: Int = 2
+    const val STYLE_VEHICLE: Int = 3
+    const val STYLE_TOWER: Int = 4
+    const val STYLE_TREE: Int = 5
+
+    const val RAMP_AXIS_X: Int = 0
+    const val RAMP_AXIS_Z: Int = 1
 
     class BoxObstacle(
         val minX: Float,
@@ -26,6 +32,16 @@ object ArenaMapData {
         val minZ: Float,
         val maxZ: Float,
         val style: Int
+    )
+
+    class RampCollider(
+        val minX: Float,
+        val maxX: Float,
+        val minZ: Float,
+        val maxZ: Float,
+        val yAtMin: Float,
+        val yAtMax: Float,
+        val axis: Int
     )
 
     class SpawnPoint(
@@ -45,9 +61,27 @@ object ArenaMapData {
         val bravoMarkers: Array<BoxObstacle>,
         val ffaSpawns: Array<SpawnPoint>,
         val alphaSpawns: Array<SpawnPoint>,
-        val bravoSpawns: Array<SpawnPoint>
+        val bravoSpawns: Array<SpawnPoint>,
+        val ramps: Array<RampCollider> = emptyArray()
     ) {
         val obstacleCount: Int = obstacles.size
+        val rampCount: Int = ramps.size
+
+        // Colisiones AABB y rampas precalculadas en arrays primitivos (cero allocs en runtime)
+        val aabbMinX: FloatArray = FloatArray(obstacles.size) { obstacles[it].minX }
+        val aabbMaxX: FloatArray = FloatArray(obstacles.size) { obstacles[it].maxX }
+        val aabbMinY: FloatArray = FloatArray(obstacles.size) { obstacles[it].minY }
+        val aabbMaxY: FloatArray = FloatArray(obstacles.size) { obstacles[it].maxY }
+        val aabbMinZ: FloatArray = FloatArray(obstacles.size) { obstacles[it].minZ }
+        val aabbMaxZ: FloatArray = FloatArray(obstacles.size) { obstacles[it].maxZ }
+
+        val rampMinX: FloatArray = FloatArray(ramps.size) { ramps[it].minX }
+        val rampMaxX: FloatArray = FloatArray(ramps.size) { ramps[it].maxX }
+        val rampMinZ: FloatArray = FloatArray(ramps.size) { ramps[it].minZ }
+        val rampMaxZ: FloatArray = FloatArray(ramps.size) { ramps[it].maxZ }
+        val rampYAtMin: FloatArray = FloatArray(ramps.size) { ramps[it].yAtMin }
+        val rampYAtMax: FloatArray = FloatArray(ramps.size) { ramps[it].yAtMax }
+        val rampAxis: IntArray = IntArray(ramps.size) { ramps[it].axis }
     }
 
     // =====================================================================
@@ -253,8 +287,138 @@ object ArenaMapData {
         bravoSpawns = CARGO_BRAVO_SPAWNS
     )
 
+    // =====================================================================
+    // MAPA 3: SUN ARENA (SUN_ARENA) — 32m × 38m
+    // Colisiones limpias en chasis de vehículos, contenedores, torres,
+    // barreras, neumáticos, cajas y troncos (sin detalles/ruedas/escombros finos).
+    // =====================================================================
+    private val SUN_OBSTACLES: Array<BoxObstacle> = arrayOf(
+        // Vehículos averiados (chasis AABB limpio como cobertura alta y media)
+        BoxObstacle(-2.65f, -0.55f, 0f, 1.32f, 4.2f, 8.2f, STYLE_VEHICLE),       // Sedán calcinado Centro-Sur
+        BoxObstacle(0.55f, 2.65f, 0f, 1.32f, -8.2f, -4.2f, STYLE_VEHICLE),      // Sedán oxidado Centro-Norte
+        BoxObstacle(-2.70f, -1.15f, 0f, 1.85f, -1.10f, 1.10f, STYLE_VEHICLE),   // Furgón central (cabina)
+        BoxObstacle(-1.15f, 2.65f, 0f, 2.38f, -1.18f, 1.18f, STYLE_VEHICLE),    // Furgón central (caja abollada)
+        BoxObstacle(-8.8f, -6.8f, 0f, 1.55f, 7.6f, 9.2f, STYLE_VEHICLE),        // Camioneta Oeste-Sur (cabina)
+        BoxObstacle(-8.8f, -6.8f, 0f, 1.02f, 9.2f, 11.2f, STYLE_VEHICLE),       // Camioneta Oeste-Sur (platón)
+        BoxObstacle(6.8f, 8.8f, 0f, 1.55f, -9.2f, -7.6f, STYLE_VEHICLE),        // Camioneta Este-Norte (cabina)
+        BoxObstacle(6.8f, 8.8f, 0f, 1.02f, -11.2f, -9.2f, STYLE_VEHICLE),       // Camioneta Este-Norte (platón)
+        BoxObstacle(4.4f, 7.9f, 0f, 1.75f, 10.6f, 12.6f, STYLE_VEHICLE),        // Furgoneta Sur-Este
+        BoxObstacle(-7.9f, -4.4f, 0f, 1.75f, -12.6f, -10.6f, STYLE_VEHICLE),    // Furgoneta Norte-Oeste
+
+        // Contenedores saturados (rojo, azul, amarillo, turquesa, naranja)
+        BoxObstacle(-13.8f, -11.2f, 0f, 2.75f, -1.6f, 4.4f, STYLE_WALL),        // Contenedor Rojo Oeste
+        BoxObstacle(11.2f, 13.8f, 0f, 2.75f, -4.4f, 1.6f, STYLE_WALL),          // Contenedor Azul Este
+        BoxObstacle(-13.6f, -10.8f, 0f, 2.65f, 8.6f, 13.4f, STYLE_WALL),        // Contenedor Amarillo Suroeste
+        BoxObstacle(10.8f, 13.6f, 0f, 2.65f, -13.4f, -8.6f, STYLE_WALL),        // Contenedor Turquesa Noreste
+        BoxObstacle(-8.4f, -5.8f, 0f, 1.65f, -4.2f, -1.6f, STYLE_COVER),        // Contenedor Naranja Medio-Oeste
+        BoxObstacle(5.8f, 8.4f, 0f, 1.65f, 1.6f, 4.2f, STYLE_COVER),            // Contenedor Ámbar Medio-Este
+
+        // Torres de madera escalables mediante rampas
+        BoxObstacle(-14.0f, -10.8f, 0f, 1.75f, -10.6f, -7.0f, STYLE_TOWER),     // Torre Madera Oeste
+        BoxObstacle(10.8f, 14.0f, 0f, 1.75f, 7.0f, 10.6f, STYLE_TOWER),         // Torre Madera Este
+
+        // Barreras de hormigón con franjas de precaución
+        BoxObstacle(-4.8f, -2.0f, 0f, 1.05f, 12.2f, 13.0f, STYLE_COVER),
+        BoxObstacle(2.0f, 4.8f, 0f, 1.05f, -13.0f, -12.2f, STYLE_COVER),
+        BoxObstacle(3.8f, 5.2f, 0f, 1.05f, -3.6f, -1.2f, STYLE_COVER),
+        BoxObstacle(-5.2f, -3.8f, 0f, 1.05f, 1.2f, 3.6f, STYLE_COVER),
+
+        // Neumáticos apilados y cajas de madera
+        BoxObstacle(-5.4f, -4.2f, 0f, 1.05f, 5.6f, 6.8f, STYLE_COVER),
+        BoxObstacle(4.2f, 5.4f, 0f, 1.05f, -6.8f, -5.6f, STYLE_COVER),
+        BoxObstacle(-9.8f, -8.7f, 0f, 0.96f, 2.7f, 3.8f, STYLE_COVER),
+        BoxObstacle(8.7f, 9.8f, 0f, 0.96f, -3.8f, -2.7f, STYLE_COVER),
+        BoxObstacle(-9.8f, -8.4f, 0f, 0.98f, 11.4f, 12.8f, STYLE_COVER),
+        BoxObstacle(8.4f, 9.8f, 0f, 0.98f, -12.8f, -11.4f, STYLE_COVER),
+        BoxObstacle(-7.2f, -5.8f, 0f, 1.12f, 4.4f, 5.8f, STYLE_COVER),
+        BoxObstacle(5.8f, 7.2f, 0f, 1.12f, -5.8f, -4.4f, STYLE_COVER),
+
+        // Troncos de árboles estilizados (solo tronco, sin colisión en copa/hojas)
+        BoxObstacle(-15.35f, -14.65f, 0f, 2.8f, 17.35f, 18.05f, STYLE_TREE),
+        BoxObstacle(14.65f, 15.35f, 0f, 2.8f, 17.35f, 18.05f, STYLE_TREE),
+        BoxObstacle(-15.35f, -14.65f, 0f, 2.8f, -18.05f, -17.35f, STYLE_TREE),
+        BoxObstacle(14.65f, 15.35f, 0f, 2.8f, -18.05f, -17.35f, STYLE_TREE),
+        BoxObstacle(-15.45f, -14.75f, 0f, 2.8f, -0.35f, 0.35f, STYLE_TREE),
+        BoxObstacle(14.75f, 15.45f, 0f, 2.8f, -0.35f, 0.35f, STYLE_TREE)
+    )
+
+    private val SUN_RAMPS: Array<RampCollider> = arrayOf(
+        // Rampa Oeste: sube desde z = -3.0 (y = 0) hasta z = -7.0 (y = 1.75) hacia la Torre Oeste
+        RampCollider(
+            minX = -13.4f, maxX = -11.4f,
+            minZ = -7.0f, maxZ = -3.0f,
+            yAtMin = 1.75f, yAtMax = 0f,
+            axis = RAMP_AXIS_Z
+        ),
+        // Rampa Este: sube desde z = +3.0 (y = 0) hasta z = +7.0 (y = 1.75) hacia la Torre Este
+        RampCollider(
+            minX = 11.4f, maxX = 13.4f,
+            minZ = 3.0f, maxZ = 7.0f,
+            yAtMin = 0f, yAtMax = 1.75f,
+            axis = RAMP_AXIS_Z
+        )
+    )
+
+    private val SUN_ALPHA_MARKERS: Array<BoxObstacle> = arrayOf(
+        BoxObstacle(-14.0f, 14.0f, 0.004f, 0.016f, 14.3f, 14.5f, STYLE_COVER),
+        BoxObstacle(4.4f, 7.9f, 1.76f, 1.82f, 10.6f, 12.6f, STYLE_COVER)
+    )
+
+    private val SUN_BRAVO_MARKERS: Array<BoxObstacle> = arrayOf(
+        BoxObstacle(-14.0f, 14.0f, 0.004f, 0.016f, -14.5f, -14.3f, STYLE_COVER),
+        BoxObstacle(-7.9f, -4.4f, 1.76f, 1.82f, -12.6f, -10.6f, STYLE_COVER)
+    )
+
+    private val SUN_FFA_SPAWNS: Array<SpawnPoint> = arrayOf(
+        SpawnPoint(0f, 16.6f, 0f),
+        SpawnPoint(0f, -16.6f, 3.1415927f),
+        SpawnPoint(-12.6f, 16.2f, 0.52f),
+        SpawnPoint(12.6f, -16.2f, -2.62f),
+        SpawnPoint(-12.6f, -16.2f, 2.62f),
+        SpawnPoint(12.6f, 16.2f, -0.52f),
+        SpawnPoint(-14.8f, 6.2f, 1.5707964f),
+        SpawnPoint(14.8f, -6.2f, -1.5707964f)
+    )
+
+    private val SUN_ALPHA_SPAWNS: Array<SpawnPoint> = arrayOf(
+        SpawnPoint(0f, 16.8f, 0f),
+        SpawnPoint(-5.2f, 16.6f, 0f),
+        SpawnPoint(5.2f, 16.6f, 0f),
+        SpawnPoint(-10.4f, 16.2f, 0.22f),
+        SpawnPoint(10.4f, 16.2f, -0.22f),
+        SpawnPoint(2.2f, 15.6f, 0f)
+    )
+
+    private val SUN_BRAVO_SPAWNS: Array<SpawnPoint> = arrayOf(
+        SpawnPoint(0f, -16.8f, 3.1415927f),
+        SpawnPoint(-5.2f, -16.6f, 3.1415927f),
+        SpawnPoint(5.2f, -16.6f, 3.1415927f),
+        SpawnPoint(-10.4f, -16.2f, 2.92f),
+        SpawnPoint(10.4f, -16.2f, -2.92f),
+        SpawnPoint(-2.2f, -15.6f, 3.1415927f)
+    )
+
+    val SUN_SPEC: MapSpec = MapSpec(
+        mapId = MapId.SUN_ARENA,
+        halfX = 16.0f,
+        halfZ = 19.0f,
+        perimeterHeight = 4.5f,
+        obstacles = SUN_OBSTACLES,
+        accentStrips = emptyArray(),
+        alphaMarkers = SUN_ALPHA_MARKERS,
+        bravoMarkers = SUN_BRAVO_MARKERS,
+        ffaSpawns = SUN_FFA_SPAWNS,
+        alphaSpawns = SUN_ALPHA_SPAWNS,
+        bravoSpawns = SUN_BRAVO_SPAWNS,
+        ramps = SUN_RAMPS
+    )
+
     fun specFor(mapId: MapId): MapSpec {
-        return if (mapId == MapId.CARGO_YARD) CARGO_SPEC else CORE_SPEC
+        return when (mapId) {
+            MapId.CARGO_YARD -> CARGO_SPEC
+            MapId.SUN_ARENA -> SUN_SPEC
+            else -> CORE_SPEC
+        }
     }
 
     fun initialSpawnFor(

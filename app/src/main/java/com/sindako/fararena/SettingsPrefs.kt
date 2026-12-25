@@ -17,6 +17,10 @@ object SettingsPrefs {
     const val FILTER_NEAREST: String = "NEAREST"
     const val FILTER_LINEAR: String = "LINEAR"
 
+    const val EFFECTS_OFF: Int = 0
+    const val EFFECTS_LOW: Int = 1
+    const val EFFECTS_HIGH: Int = 2
+
     // Claves en SharedPreferences
     private const val KEY_GENERAL_SENS_PCT: String = "generalSensitivityPct"
     private const val KEY_ADS_SENS_PCT: String = "adsSensitivityPct"
@@ -28,6 +32,10 @@ object SettingsPrefs {
     private const val KEY_HITBOX_DEBUG_WIREFRAME: String = "hitboxDebugWireframe"
     private const val KEY_QUALITY: String = "quality"
     private const val KEY_TARGET_FPS: String = "targetFps"
+    private const val KEY_EFFECTS_LEVEL: String = "effectsLevel"
+    private const val KEY_FX_SHELLS: String = "fxShellsEnabled"
+    private const val KEY_FX_MUZZLE_FLASH: String = "fxMuzzleFlashEnabled"
+    private const val KEY_FX_IMPACTS_TRACERS: String = "fxImpactsTracersEnabled"
     private const val KEY_INTERP_DELAY_MS: String = "interpDelayMs"
     private const val KEY_NET_STATS_OVERLAY: String = "netStatsOverlay"
     private const val KEY_MASTER_VOLUME: String = "masterVolume"
@@ -44,6 +52,10 @@ object SettingsPrefs {
     const val DEFAULT_HITBOX_DEBUG: Boolean = false
     const val DEFAULT_QUALITY: Int = GamePrefs.QUALITY_MEDIUM
     const val DEFAULT_TARGET_FPS: Int = 60
+    const val DEFAULT_EFFECTS_LEVEL: Int = EFFECTS_HIGH
+    const val DEFAULT_FX_SHELLS: Boolean = true
+    const val DEFAULT_FX_MUZZLE_FLASH: Boolean = true
+    const val DEFAULT_FX_IMPACTS_TRACERS: Boolean = true
     const val DEFAULT_INTERP_DELAY_MS: Int = 100
     const val DEFAULT_NET_STATS_OVERLAY: Boolean = false
     const val DEFAULT_MASTER_VOLUME: Int = 80
@@ -192,6 +204,57 @@ object SettingsPrefs {
         GamePrefs.setTargetFps(context, safe)
     }
 
+    // --- Efectos de combate ---
+    fun getEffectsLevel(context: Context): Int {
+        return prefs(context).getInt(KEY_EFFECTS_LEVEL, DEFAULT_EFFECTS_LEVEL)
+            .coerceIn(EFFECTS_OFF, EFFECTS_HIGH)
+    }
+
+    fun setEffectsLevel(context: Context, level: Int) {
+        val safe = level.coerceIn(EFFECTS_OFF, EFFECTS_HIGH)
+        val editor = prefs(context).edit().putInt(KEY_EFFECTS_LEVEL, safe)
+        if (safe == EFFECTS_OFF) {
+            editor.putBoolean(KEY_FX_SHELLS, false)
+            editor.putBoolean(KEY_FX_MUZZLE_FLASH, false)
+            editor.putBoolean(KEY_FX_IMPACTS_TRACERS, false)
+        } else {
+            val p = prefs(context)
+            val noneEnabled = !p.getBoolean(KEY_FX_SHELLS, DEFAULT_FX_SHELLS) &&
+                !p.getBoolean(KEY_FX_MUZZLE_FLASH, DEFAULT_FX_MUZZLE_FLASH) &&
+                !p.getBoolean(KEY_FX_IMPACTS_TRACERS, DEFAULT_FX_IMPACTS_TRACERS)
+            if (noneEnabled) {
+                editor.putBoolean(KEY_FX_SHELLS, true)
+                editor.putBoolean(KEY_FX_MUZZLE_FLASH, true)
+                editor.putBoolean(KEY_FX_IMPACTS_TRACERS, true)
+            }
+        }
+        editor.apply()
+    }
+
+    fun isFxShellsEnabled(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_FX_SHELLS, DEFAULT_FX_SHELLS)
+    }
+
+    fun setFxShellsEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_FX_SHELLS, enabled).apply()
+    }
+
+    fun isFxMuzzleFlashEnabled(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_FX_MUZZLE_FLASH, DEFAULT_FX_MUZZLE_FLASH)
+    }
+
+    fun setFxMuzzleFlashEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_FX_MUZZLE_FLASH, enabled).apply()
+    }
+
+    fun isFxImpactsTracersEnabled(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_FX_IMPACTS_TRACERS, DEFAULT_FX_IMPACTS_TRACERS)
+    }
+
+    fun setFxImpactsTracersEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_FX_IMPACTS_TRACERS, enabled).apply()
+    }
+
     // --- Red LAN ---
     fun getInterpDelayMs(context: Context): Int {
         val p = prefs(context)
@@ -253,6 +316,10 @@ object SettingsPrefs {
         setHitboxDebugWireframeEnabled(context, DEFAULT_HITBOX_DEBUG)
         setQuality(context, DEFAULT_QUALITY)
         setTargetFps(context, DEFAULT_TARGET_FPS)
+        setEffectsLevel(context, DEFAULT_EFFECTS_LEVEL)
+        setFxShellsEnabled(context, DEFAULT_FX_SHELLS)
+        setFxMuzzleFlashEnabled(context, DEFAULT_FX_MUZZLE_FLASH)
+        setFxImpactsTracersEnabled(context, DEFAULT_FX_IMPACTS_TRACERS)
         setInterpDelayMs(context, DEFAULT_INTERP_DELAY_MS)
         setNetStatsOverlayEnabled(context, DEFAULT_NET_STATS_OVERLAY)
         setMasterVolume(context, DEFAULT_MASTER_VOLUME)

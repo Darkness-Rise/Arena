@@ -358,6 +358,141 @@
                     android:text="Dibuja las cajas OBB de cabeza, torso, brazos y piernas para verificar CROUCH y SLIDE."
                     android:textColor="#9CA8C2"
                     android:textSize="11sp" />
+
+                <!-- Efectos de combate (fogonazo, casquillos, trazadores e impactos) -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="Nivel de efectos"
+                    android:textColor="#9CA8C2"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btn_fx_level_high"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_marginRight="6dp"
+                        android:layout_weight="1"
+                        android:background="#2D2B8C"
+                        android:text="ALTO"
+                        android:textAllCaps="true"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btn_fx_level_low"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_marginRight="6dp"
+                        android:layout_weight="1"
+                        android:background="#1A1B18"
+                        android:text="BAJO"
+                        android:textAllCaps="true"
+                        android:textColor="#D0D6E4"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btn_fx_level_off"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_weight="1"
+                        android:background="#1A1B18"
+                        android:text="OFF"
+                        android:textAllCaps="true"
+                        android:textColor="#D0D6E4"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Casquillos"
+                        android:textColor="#F2F4F8"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btn_fx_toggle_shells"
+                        android:layout_width="76dp"
+                        android:layout_height="32dp"
+                        android:background="#2D2B8C"
+                        android:text="ON"
+                        android:textAllCaps="true"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Fogonazo"
+                        android:textColor="#F2F4F8"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btn_fx_toggle_muzzle"
+                        android:layout_width="76dp"
+                        android:layout_height="32dp"
+                        android:background="#2D2B8C"
+                        android:text="ON"
+                        android:textAllCaps="true"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Impactos / Trazadores"
+                        android:textColor="#F2F4F8"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btn_fx_toggle_impacts"
+                        android:layout_width="76dp"
+                        android:layout_height="32dp"
+                        android:background="#2D2B8C"
+                        android:text="ON"
+                        android:textAllCaps="true"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- SECCIÓN 3: RED LAN -->
