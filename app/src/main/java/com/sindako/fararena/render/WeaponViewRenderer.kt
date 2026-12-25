@@ -77,12 +77,81 @@ class WeaponViewRenderer(
             leverCycleWave = sin((norm * Math.PI).toFloat().toDouble()).toFloat()
         }
 
-        val wx = lerp(HIP_OFFSET_X, spec.adsOffsetX, adsBlend) - leverCycleWave * 0.020f * (1f - adsBlend * 0.5f)
-        val wy = lerp(HIP_OFFSET_Y, spec.adsOffsetY, adsBlend) + bob + swapDip + reloadDip - leverCycleWave * 0.018f
-        val wz = lerp(HIP_OFFSET_Z, spec.adsOffsetZ, adsBlend) + recoilZ + leverCycleWave * 0.026f
-        val wyaw = lerp(HIP_YAW_DEG, 0f, adsBlend) + leverCycleWave * 5.0f
-        val wroll = lerp(HIP_ROLL_DEG, 0f, adsBlend) - leverCycleWave * (15.0f - adsBlend * 7.0f)
-        val wpitch = recoilPitch * 0.45f + reloadPitch + leverCycleWave * 10.5f
+        // Ciclo de cerrojo para francotiradores M24 / AWP entre disparos (sin allocations)
+        var boltCycleWave = 0f
+        if ((spec.meshId == WeaponVisualRegistry.MESH_M24 || spec.meshId == WeaponVisualRegistry.MESH_AWP) &&
+            !isReloading && shotCycleProgress > 0.14f && shotCycleProgress < 0.78f
+        ) {
+            val norm = (shotCycleProgress - 0.14f) / 0.64f
+            boltCycleWave = sin((norm * Math.PI).toFloat().toDouble()).toFloat()
+        }
+
+        // Ciclo de corte cuerpo a cuerpo y giro en el anillo para Karambit / Cuchillo militar (cero allocations)
+        val isKarambit = spec.meshId == WeaponVisualRegistry.MESH_KARAMBIT
+        val isMilitaryKnife = spec.meshId == WeaponVisualRegistry.MESH_MILITARY_KNIFE
+        var karambitSlashWave = 0f
+        var karambitDrawSpinDeg = 0f
+        var knifeSlashWave = 0f
+        if (isKarambit) {
+            if (shotCycleProgress > 0.02f && shotCycleProgress < 0.96f) {
+                val slashNorm = (shotCycleProgress - 0.02f) / 0.94f
+                karambitSlashWave = sin((slashNorm * Math.PI).toFloat().toDouble()).toFloat()
+            }
+            if (swapAnimTimer > 0f) {
+                karambitDrawSpinDeg = (swapAnimTimer / 0.22f) * 360f
+            }
+        } else if (isMilitaryKnife) {
+            if (shotCycleProgress > 0.02f && shotCycleProgress < 0.96f) {
+                val slashNorm = (shotCycleProgress - 0.02f) / 0.94f
+                knifeSlashWave = sin((slashNorm * Math.PI).toFloat().toDouble()).toFloat()
+            }
+        }
+
+        val meleeGuardYaw = when {
+            isKarambit -> 14f + adsBlend * 28f
+            isMilitaryKnife -> 12f + adsBlend * 24f
+            else -> 0f
+        }
+        val meleeGuardRoll = when {
+            isKarambit -> 12f - adsBlend * 26f
+            isMilitaryKnife -> 10f - adsBlend * 22f
+            else -> 0f
+        }
+        val meleeGuardPitch = if (isKarambit || isMilitaryKnife) adsBlend * 9f else 0f
+
+        val wx = lerp(HIP_OFFSET_X, spec.adsOffsetX, adsBlend) -
+            leverCycleWave * 0.020f * (1f - adsBlend * 0.5f) -
+            boltCycleWave * 0.014f * (1f - adsBlend * 0.6f) -
+            karambitSlashWave * 0.145f -
+            knifeSlashWave * 0.130f
+        val wy = lerp(HIP_OFFSET_Y, spec.adsOffsetY, adsBlend) + bob + swapDip + reloadDip -
+            leverCycleWave * 0.018f -
+            boltCycleWave * 0.016f * (1f - adsBlend * 0.6f) -
+            karambitSlashWave * 0.036f -
+            knifeSlashWave * 0.022f
+        val wz = lerp(HIP_OFFSET_Z, spec.adsOffsetZ, adsBlend) + recoilZ +
+            leverCycleWave * 0.026f +
+            boltCycleWave * 0.020f -
+            karambitSlashWave * 0.095f -
+            knifeSlashWave * 0.155f
+        val wyaw = lerp(HIP_YAW_DEG, 0f, adsBlend) +
+            meleeGuardYaw +
+            leverCycleWave * 5.0f +
+            boltCycleWave * 4.5f * (1f - adsBlend * 0.6f) +
+            karambitSlashWave * 42.0f +
+            knifeSlashWave * 30.0f
+        val wroll = lerp(HIP_ROLL_DEG, 0f, adsBlend) +
+            meleeGuardRoll -
+            leverCycleWave * (15.0f - adsBlend * 7.0f) +
+            boltCycleWave * (12.0f - adsBlend * 6.0f) +
+            karambitSlashWave * 36.0f +
+            knifeSlashWave * 24.0f
+        val wpitch = recoilPitch * 0.45f + reloadPitch +
+            meleeGuardPitch +
+            leverCycleWave * 10.5f +
+            boltCycleWave * 6.0f * (1f - adsBlend * 0.6f) -
+            karambitSlashWave * 34.0f -
+            knifeSlashWave * 26.0f
 
         // Pose del arma sin escala para anclaje anatómico de brazos 1:1
         Matrix.setIdentityM(vmWeaponPoseMatrix, 0)
@@ -91,8 +160,13 @@ class WeaponViewRenderer(
         Matrix.rotateM(vmWeaponPoseMatrix, 0, wpitch, 1f, 0f, 0f)
         Matrix.rotateM(vmWeaponPoseMatrix, 0, wroll, 0f, 0f, 1f)
 
-        // Matriz final del arma con escala de especificación
+        // Matriz final del arma con escala de especificación (incluye giro sobre el anillo en Karambit)
         Matrix.setIdentityM(vmScratchMatrix, 0)
+        if (karambitDrawSpinDeg != 0f) {
+            Matrix.translateM(vmScratchMatrix, 0, 0f, 0.014f * spec.scale, 0.114f * spec.scale)
+            Matrix.rotateM(vmScratchMatrix, 0, karambitDrawSpinDeg, 1f, 0f, 0f)
+            Matrix.translateM(vmScratchMatrix, 0, 0f, -0.014f * spec.scale, -0.114f * spec.scale)
+        }
         Matrix.scaleM(vmScratchMatrix, 0, spec.scale, spec.scale, spec.scale)
         Matrix.multiplyMM(vmWeaponMatrix, 0, vmWeaponPoseMatrix, 0, vmScratchMatrix, 0)
 
@@ -135,6 +209,36 @@ class WeaponViewRenderer(
                 rightZ = 0.052f
             }
             WeaponVisualRegistry.MESH_BERETTA -> {
+                rightX = 0.014f
+                rightY = spec.gripOffsetY
+                rightZ = spec.gripOffsetZ
+            }
+            WeaponVisualRegistry.MESH_AK47 -> {
+                rightX = 0.014f
+                rightY = -0.088f
+                rightZ = 0.048f
+            }
+            WeaponVisualRegistry.MESH_KARAMBIT -> {
+                rightX = 0.012f
+                rightY = spec.gripOffsetY
+                rightZ = spec.gripOffsetZ
+            }
+            WeaponVisualRegistry.MESH_M24 -> {
+                rightX = 0.014f
+                rightY = -0.074f - boltCycleWave * 0.022f
+                rightZ = 0.058f + boltCycleWave * 0.032f
+            }
+            WeaponVisualRegistry.MESH_AWP -> {
+                rightX = 0.014f
+                rightY = -0.068f - boltCycleWave * 0.022f
+                rightZ = 0.064f + boltCycleWave * 0.032f
+            }
+            WeaponVisualRegistry.MESH_MILITARY_KNIFE -> {
+                rightX = 0.012f
+                rightY = spec.gripOffsetY
+                rightZ = spec.gripOffsetZ
+            }
+            WeaponVisualRegistry.MESH_UZI -> {
                 rightX = 0.014f
                 rightY = spec.gripOffsetY
                 rightZ = spec.gripOffsetZ

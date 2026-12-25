@@ -32,11 +32,17 @@ class WeaponMeshBank {
     private val benelliEntry: MeshEntry
     private val m16Entry: MeshEntry
     private val berettaEntry: MeshEntry
+    private val ak47Entry: MeshEntry
+    private val karambitEntry: MeshEntry
+    private val m24Entry: MeshEntry
+    private val awpEntry: MeshEntry
+    private val militaryKnifeEntry: MeshEntry
+    private val uziEntry: MeshEntry
     private val defaultBoxEntry: MeshEntry
     private val muzzleFlashEntry: MeshEntry
 
     // Buffer de IDs preasignado para crear/liberar sin allocs repetidas
-    private val vboIdsScratch: IntArray = IntArray(7)
+    private val vboIdsScratch: IntArray = IntArray(13)
 
     init {
         val builder = VertexBuilder(16384)
@@ -61,6 +67,30 @@ class WeaponMeshBank {
         berettaEntry = builder.toMeshEntry(WeaponVisualRegistry.MESH_BERETTA)
 
         builder.reset()
+        buildAk47Geometry(builder)
+        ak47Entry = builder.toMeshEntry(WeaponVisualRegistry.MESH_AK47)
+
+        builder.reset()
+        buildKarambitGeometry(builder)
+        karambitEntry = builder.toMeshEntry(WeaponVisualRegistry.MESH_KARAMBIT)
+
+        builder.reset()
+        buildM24Geometry(builder)
+        m24Entry = builder.toMeshEntry(WeaponVisualRegistry.MESH_M24)
+
+        builder.reset()
+        buildAwpGeometry(builder)
+        awpEntry = builder.toMeshEntry(WeaponVisualRegistry.MESH_AWP)
+
+        builder.reset()
+        buildMilitaryKnifeGeometry(builder)
+        militaryKnifeEntry = builder.toMeshEntry(WeaponVisualRegistry.MESH_MILITARY_KNIFE)
+
+        builder.reset()
+        buildUziGeometry(builder)
+        uziEntry = builder.toMeshEntry(WeaponVisualRegistry.MESH_UZI)
+
+        builder.reset()
         buildDefaultBoxGeometry(builder)
         defaultBoxEntry = builder.toMeshEntry(WeaponVisualRegistry.MESH_DEFAULT_BOX)
 
@@ -71,41 +101,68 @@ class WeaponMeshBank {
 
     fun uploadToGpu() {
         release()
-        GLES20.glGenBuffers(7, vboIdsScratch, 0)
+        GLES20.glGenBuffers(13, vboIdsScratch, 0)
         mp5kEntry.vboId = vboIdsScratch[0]
         m1887Entry.vboId = vboIdsScratch[1]
         benelliEntry.vboId = vboIdsScratch[2]
         m16Entry.vboId = vboIdsScratch[3]
         berettaEntry.vboId = vboIdsScratch[4]
-        defaultBoxEntry.vboId = vboIdsScratch[5]
-        muzzleFlashEntry.vboId = vboIdsScratch[6]
+        ak47Entry.vboId = vboIdsScratch[5]
+        karambitEntry.vboId = vboIdsScratch[6]
+        m24Entry.vboId = vboIdsScratch[7]
+        awpEntry.vboId = vboIdsScratch[8]
+        militaryKnifeEntry.vboId = vboIdsScratch[9]
+        uziEntry.vboId = vboIdsScratch[10]
+        defaultBoxEntry.vboId = vboIdsScratch[11]
+        muzzleFlashEntry.vboId = vboIdsScratch[12]
 
         uploadStaticVbo(mp5kEntry.vboId, mp5kEntry.buffer)
         uploadStaticVbo(m1887Entry.vboId, m1887Entry.buffer)
         uploadStaticVbo(benelliEntry.vboId, benelliEntry.buffer)
         uploadStaticVbo(m16Entry.vboId, m16Entry.buffer)
         uploadStaticVbo(berettaEntry.vboId, berettaEntry.buffer)
+        uploadStaticVbo(ak47Entry.vboId, ak47Entry.buffer)
+        uploadStaticVbo(karambitEntry.vboId, karambitEntry.buffer)
+        uploadStaticVbo(m24Entry.vboId, m24Entry.buffer)
+        uploadStaticVbo(awpEntry.vboId, awpEntry.buffer)
+        uploadStaticVbo(militaryKnifeEntry.vboId, militaryKnifeEntry.buffer)
+        uploadStaticVbo(uziEntry.vboId, uziEntry.buffer)
         uploadStaticVbo(defaultBoxEntry.vboId, defaultBoxEntry.buffer)
         uploadStaticVbo(muzzleFlashEntry.vboId, muzzleFlashEntry.buffer)
     }
 
     fun release() {
         if (mp5kEntry.vboId != 0 || m1887Entry.vboId != 0 || benelliEntry.vboId != 0 ||
-            m16Entry.vboId != 0 || berettaEntry.vboId != 0 || defaultBoxEntry.vboId != 0 || muzzleFlashEntry.vboId != 0
+            m16Entry.vboId != 0 || berettaEntry.vboId != 0 || ak47Entry.vboId != 0 ||
+            karambitEntry.vboId != 0 || m24Entry.vboId != 0 || awpEntry.vboId != 0 ||
+            militaryKnifeEntry.vboId != 0 || uziEntry.vboId != 0 ||
+            defaultBoxEntry.vboId != 0 || muzzleFlashEntry.vboId != 0
         ) {
             vboIdsScratch[0] = mp5kEntry.vboId
             vboIdsScratch[1] = m1887Entry.vboId
             vboIdsScratch[2] = benelliEntry.vboId
             vboIdsScratch[3] = m16Entry.vboId
             vboIdsScratch[4] = berettaEntry.vboId
-            vboIdsScratch[5] = defaultBoxEntry.vboId
-            vboIdsScratch[6] = muzzleFlashEntry.vboId
-            GLES20.glDeleteBuffers(7, vboIdsScratch, 0)
+            vboIdsScratch[5] = ak47Entry.vboId
+            vboIdsScratch[6] = karambitEntry.vboId
+            vboIdsScratch[7] = m24Entry.vboId
+            vboIdsScratch[8] = awpEntry.vboId
+            vboIdsScratch[9] = militaryKnifeEntry.vboId
+            vboIdsScratch[10] = uziEntry.vboId
+            vboIdsScratch[11] = defaultBoxEntry.vboId
+            vboIdsScratch[12] = muzzleFlashEntry.vboId
+            GLES20.glDeleteBuffers(13, vboIdsScratch, 0)
             mp5kEntry.vboId = 0
             m1887Entry.vboId = 0
             benelliEntry.vboId = 0
             m16Entry.vboId = 0
             berettaEntry.vboId = 0
+            ak47Entry.vboId = 0
+            karambitEntry.vboId = 0
+            m24Entry.vboId = 0
+            awpEntry.vboId = 0
+            militaryKnifeEntry.vboId = 0
+            uziEntry.vboId = 0
             defaultBoxEntry.vboId = 0
             muzzleFlashEntry.vboId = 0
         }
@@ -123,6 +180,12 @@ class WeaponMeshBank {
             WeaponVisualRegistry.MESH_BENELLI -> benelliEntry
             WeaponVisualRegistry.MESH_M16 -> m16Entry
             WeaponVisualRegistry.MESH_BERETTA -> berettaEntry
+            WeaponVisualRegistry.MESH_AK47 -> ak47Entry
+            WeaponVisualRegistry.MESH_KARAMBIT -> karambitEntry
+            WeaponVisualRegistry.MESH_M24 -> m24Entry
+            WeaponVisualRegistry.MESH_AWP -> awpEntry
+            WeaponVisualRegistry.MESH_MILITARY_KNIFE -> militaryKnifeEntry
+            WeaponVisualRegistry.MESH_UZI -> uziEntry
             MESH_MUZZLE_FLASH -> muzzleFlashEntry
             else -> defaultBoxEntry
         }
@@ -1205,6 +1268,1267 @@ class WeaponMeshBank {
         b.addBox(-0.0026f, 0.0026f, 0.086f, 0.090f, -0.152f, -0.141f, sightDotR, sightDotG, sightDotB)
     }
 
+    private fun buildAk47Geometry(b: VertexBuilder) {
+        // Paleta exacta de referencia AK-47
+        // #1A1B1E (receptor metálico negro mate y tapa superior)
+        val recR = 0.102f
+        val recG = 0.106f
+        val recB = 0.118f
+        // #23252A (cañón largo, tubo de gases, bloque de mira y baqueta)
+        val barrelR = 0.137f
+        val barrelG = 0.145f
+        val barrelB = 0.165f
+        // #26282E (cargador curvo banana acanalado gris metálico oscuro)
+        val magR = 0.149f
+        val magG = 0.157f
+        val magB = 0.180f
+        // #2F3239 (palanca selectora, maneta de carga, nervios y remaches)
+        val metalHiR = 0.184f
+        val metalHiG = 0.196f
+        val metalHiB = 0.224f
+        // #6E3522 (guardamanos y culata de madera rojiza)
+        val woodR = 0.431f
+        val woodG = 0.208f
+        val woodB = 0.133f
+        // #4A2215 (sombra de madera, ranura lateral, empuñadura y vetas oscuras)
+        val woodDarkR = 0.290f
+        val woodDarkG = 0.133f
+        val woodDarkB = 0.082f
+        // #121316 (cantonera de acero, retenes y huecos oscuros)
+        val darkR = 0.071f
+        val darkG = 0.075f
+        val darkB = 0.086f
+        // #E0E8F4 (punto de mira delantero limpio para ADS)
+        val sightDotR = 0.878f
+        val sightDotG = 0.910f
+        val sightDotB = 0.957f
+
+        // 1. RECEPTOR METÁLICO (#1A1B1E) CON TAPA SUPERIOR ACANALADA Y PALANCA SELECTORA
+        // Cajón de mecanismos recto negro mate
+        b.addBox(-0.024f, 0.024f, 0.004f, 0.068f, -0.112f, 0.090f, recR, recG, recB)
+        // Tapa superior estampada con perfil abovedado + 5 nervios acanalados transversales
+        b.addBox(-0.021f, 0.021f, 0.068f, 0.084f, -0.106f, 0.088f, barrelR, barrelG, barrelB)
+        b.addBox(-0.015f, 0.015f, 0.083f, 0.088f, -0.102f, 0.082f, recR, recG, recB)
+        var dz = -0.084f
+        for (i in 0 until 5) {
+            b.addBox(-0.019f, 0.019f, 0.084f, 0.090f, dz, dz + 0.010f, metalHiR, metalHiG, metalHiB)
+            dz += 0.032f
+        }
+        // Remaches laterales y botón trasero de liberación de tapa
+        b.addBox(-0.0255f, -0.0235f, 0.020f, 0.028f, -0.088f, -0.078f, metalHiR, metalHiG, metalHiB)
+        b.addBox(0.0235f, 0.0255f, 0.020f, 0.028f, -0.088f, -0.078f, metalHiR, metalHiG, metalHiB)
+        b.addBox(-0.008f, 0.008f, 0.062f, 0.074f, 0.088f, 0.098f, metalHiR, metalHiG, metalHiB)
+
+        // Portacerrojo visible + palanca de carga a la derecha (+X) + palanca selectora lateral (+X)
+        b.addBox(0.0225f, 0.0265f, 0.056f, 0.074f, -0.086f, -0.012f, metalHiR, metalHiG, metalHiB)
+        b.addBox(0.025f, 0.044f, 0.058f, 0.068f, -0.056f, -0.042f, barrelR, barrelG, barrelB)
+        b.addBox(0.039f, 0.048f, 0.057f, 0.069f, -0.059f, -0.039f, metalHiR, metalHiG, metalHiB)
+        // Palanca selectora lateral (+X) característica de AK-47
+        b.addTiltedBlockZ(
+            halfWidth = 0.0025f,
+            yTop = 0.060f,
+            yBot = 0.042f,
+            zTopFront = -0.028f,
+            zTopBack = 0.052f,
+            zBotFront = -0.032f,
+            zBotBack = 0.048f,
+            r = metalHiR, g = metalHiG, b = metalHiB
+        )
+        // Desplazar ligeramente la barra selectora en +X con un brazo ancho en lado derecho
+        b.addBox(0.0235f, 0.0285f, 0.038f, 0.056f, -0.026f, 0.056f, metalHiR, metalHiG, metalHiB)
+        b.addBox(0.024f, 0.032f, 0.036f, 0.048f, -0.036f, -0.020f, barrelR, barrelG, barrelB)
+
+        // 2. GUARDAMANOS DELANTERO DE MADERA ROJIZA (#6E3522 / #4A2215) CON RANURA LATERAL
+        // Trunnion metálico delantero + soporte de mira trasera tangente
+        b.addBox(-0.023f, 0.023f, 0.014f, 0.088f, -0.132f, -0.108f, recR, recG, recB)
+        // Guardamanos inferior de madera rojiza (gripOffset = 0, 0.008, -0.210)
+        b.addBox(-0.0225f, 0.0225f, 0.014f, 0.056f, -0.284f, -0.128f, woodR, woodG, woodB)
+        b.addBox(-0.0175f, 0.0175f, 0.008f, 0.015f, -0.278f, -0.134f, woodDarkR, woodDarkG, woodDarkB)
+        // Ranura lateral profunda característica en ambos lados del guardamanos
+        b.addBox(-0.0240f, -0.0205f, 0.028f, 0.039f, -0.264f, -0.148f, woodDarkR, woodDarkG, woodDarkB)
+        b.addBox(0.0205f, 0.0240f, 0.028f, 0.039f, -0.264f, -0.148f, woodDarkR, woodDarkG, woodDarkB)
+        // Guardamanos superior de madera sobre el tubo de gases
+        b.addBox(-0.0165f, 0.0165f, 0.064f, 0.090f, -0.276f, -0.134f, woodR, woodG, woodB)
+        b.addBox(-0.012f, 0.012f, 0.088f, 0.093f, -0.272f, -0.138f, woodDarkR, woodDarkG, woodDarkB)
+        // Abrazadera metálica delantera del guardamanos
+        b.addBox(-0.023f, 0.023f, 0.014f, 0.084f, -0.294f, -0.282f, recR, recG, recB)
+
+        // 3. CAÑÓN LARGO, BAQUETA INFERIOR PARALELA, TUBO DE GASES Y MIRA DELANTERA TRIANGULAR
+        // Cañón metálico largo (10 caras)
+        b.addCylinderZ(0f, 0.050f, 0.0122f, -0.576f, -0.284f, 10, barrelR, barrelG, barrelB)
+        // Freno de boca inclinado clásico AKM/AK-47 (muzzleOffset = 0, 0.050, -0.608)
+        b.addCylinderZ(0f, 0.050f, 0.0138f, -0.606f, -0.576f, 10, recR, recG, recB)
+        b.addCylinderZ(0f, 0.050f, 0.0085f, -0.609f, -0.605f, 8, darkR, darkG, darkB)
+
+        // Baqueta inferior paralela (cleaning rod) bajo el cañón
+        b.addCylinderZ(0f, 0.025f, 0.0046f, -0.532f, -0.286f, 8, metalHiR, metalHiG, metalHiB)
+
+        // Tubo de gases superior paralelo + bloque inclinado a 45°
+        b.addCylinderZ(0f, 0.078f, 0.0102f, -0.402f, -0.282f, 8, recR, recG, recB)
+        b.addTiltedBlockZ(
+            halfWidth = 0.0115f,
+            yTop = 0.088f,
+            yBot = 0.036f,
+            zTopFront = -0.408f,
+            zTopBack = -0.386f,
+            zBotFront = -0.432f,
+            zBotBack = -0.404f,
+            r = recR, g = recG, b = recB
+        )
+
+        // Mira delantera triangular en la punta del cañón (z = -0.562..-0.526, SIGHT_Y = 0.114f)
+        b.addBox(-0.011f, 0.011f, 0.024f, 0.064f, -0.560f, -0.528f, recR, recG, recB)
+        // Triángulo A del bloque delantero
+        b.addTiltedBlockZ(
+            halfWidth = 0.0075f,
+            yTop = 0.098f,
+            yBot = 0.062f,
+            zTopFront = -0.552f,
+            zTopBack = -0.538f,
+            zBotFront = -0.558f,
+            zBotBack = -0.532f,
+            r = barrelR, g = barrelG, b = barrelB
+        )
+        // Orejetas protectoras laterales + poste fino central a Y = 0.114f
+        b.addBox(-0.0115f, -0.0068f, 0.098f, 0.123f, -0.554f, -0.536f, recR, recG, recB)
+        b.addBox(0.0068f, 0.0115f, 0.098f, 0.123f, -0.554f, -0.536f, recR, recG, recB)
+        b.addBox(-0.0022f, 0.0022f, 0.098f, 0.112f, -0.549f, -0.541f, darkR, darkG, darkB)
+        b.addBox(-0.0024f, 0.0024f, 0.112f, 0.116f, -0.549f, -0.541f, sightDotR, sightDotG, sightDotB)
+
+        // 4. CARGADOR CURVO TIPO BANANA ACANALADO (#26282E) INCLINADO HACIA ADELANTE
+        // Pozo de enganche del cargador
+        b.addBox(-0.0185f, 0.0185f, -0.012f, 0.012f, -0.104f, -0.044f, recR, recG, recB)
+        // Segmento 1 (superior recto)
+        b.addTiltedBlockZ(
+            halfWidth = 0.0145f,
+            yTop = -0.008f,
+            yBot = -0.072f,
+            zTopFront = -0.104f,
+            zTopBack = -0.046f,
+            zBotFront = -0.118f,
+            zBotBack = -0.060f,
+            r = magR, g = magG, b = magB
+        )
+        // Segmento 2 (curva superior)
+        b.addTiltedBlockZ(
+            halfWidth = 0.0145f,
+            yTop = -0.071f,
+            yBot = -0.136f,
+            zTopFront = -0.118f,
+            zTopBack = -0.060f,
+            zBotFront = -0.144f,
+            zBotBack = -0.086f,
+            r = magR, g = magG, b = magB
+        )
+        // Segmento 3 (curva media con nervios laterales acanalados)
+        b.addTiltedBlockZ(
+            halfWidth = 0.0145f,
+            yTop = -0.135f,
+            yBot = -0.194f,
+            zTopFront = -0.144f,
+            zTopBack = -0.086f,
+            zBotFront = -0.180f,
+            zBotBack = -0.122f,
+            r = magR, g = magG, b = magB
+        )
+        b.addTiltedBlockZ(
+            halfWidth = 0.0160f,
+            yTop = -0.074f,
+            yBot = -0.188f,
+            zTopFront = -0.094f,
+            zTopBack = -0.076f,
+            zBotFront = -0.156f,
+            zBotBack = -0.138f,
+            r = metalHiR, g = metalHiG, b = metalHiB
+        )
+        // Segmento 4 (punta inferior curva) + placa base
+        b.addTiltedBlockZ(
+            halfWidth = 0.0140f,
+            yTop = -0.193f,
+            yBot = -0.238f,
+            zTopFront = -0.180f,
+            zTopBack = -0.122f,
+            zBotFront = -0.214f,
+            zBotBack = -0.156f,
+            r = magR, g = magG, b = magB
+        )
+        b.addTiltedBlockZ(
+            halfWidth = 0.0160f,
+            yTop = -0.237f,
+            yBot = -0.247f,
+            zTopFront = -0.216f,
+            zTopBack = -0.154f,
+            zBotFront = -0.220f,
+            zBotBack = -0.158f,
+            r = darkR, g = darkG, b = darkB
+        )
+
+        // 5. EMPUÑADURA DE PISTOLA DE MADERA A JUEGO (#6E3522 / #4A2215) Y GUARDAMONTE
+        b.addTiltedBlockZ(
+            halfWidth = 0.0165f,
+            yTop = 0.004f,
+            yBot = -0.120f,
+            zTopFront = 0.016f,
+            zTopBack = 0.062f,
+            zBotFront = 0.054f,
+            zBotBack = 0.100f,
+            r = woodR, g = woodG, b = woodB
+        )
+        // Paneles laterales oscuros y collarín metálico superior
+        b.addTiltedBlockZ(
+            halfWidth = 0.0185f,
+            yTop = -0.018f,
+            yBot = -0.104f,
+            zTopFront = 0.026f,
+            zTopBack = 0.061f,
+            zBotFront = 0.053f,
+            zBotBack = 0.088f,
+            r = woodDarkR, g = woodDarkG, b = woodDarkB
+        )
+        b.addBox(-0.018f, 0.018f, -0.002f, 0.008f, 0.016f, 0.064f, recR, recG, recB)
+        b.addBox(-0.0185f, 0.0185f, -0.128f, -0.120f, 0.054f, 0.102f, darkR, darkG, darkB)
+
+        // Guardamonte compacto + disparador curvo
+        b.addBox(-0.0075f, 0.0075f, -0.044f, -0.036f, -0.034f, 0.020f, recR, recG, recB)
+        b.addBox(-0.0075f, 0.0075f, -0.042f, 0.004f, -0.036f, -0.026f, recR, recG, recB)
+        b.addTiltedBlockZ(
+            halfWidth = 0.003f,
+            yTop = 0.002f,
+            yBot = -0.028f,
+            zTopFront = -0.010f,
+            zTopBack = -0.001f,
+            zBotFront = -0.003f,
+            zBotBack = 0.005f,
+            r = metalHiR, g = metalHiG, b = metalHiB
+        )
+
+        // 6. CULATA FIJA DE MADERA ROJIZA INCLINADA HACIA ABAJO (#6E3522 / #4A2215)
+        // Collarín metálico trasero del receptor
+        b.addBox(-0.020f, 0.020f, 0.010f, 0.068f, 0.086f, 0.104f, recR, recG, recB)
+        // Cuerpo principal inclinado hacia abajo
+        b.addTaperedBoxZ(
+            zBack = 0.360f, backHalfWidth = 0.0175f, backMinY = -0.098f, backMaxY = 0.018f,
+            zFront = 0.102f, frontHalfWidth = 0.0175f, frontMinY = 0.006f, frontMaxY = 0.066f,
+            r = woodR, g = woodG, b = woodB
+        )
+        // Vetas oscuras / cantos inferior y superior de la culata (#4A2215)
+        b.addSlopedBeamZ(
+            halfWidth = 0.0145f,
+            zStart = 0.104f,
+            yStartBot = 0.058f,
+            yStartTop = 0.068f,
+            zEnd = 0.358f,
+            yEndBot = 0.010f,
+            yEndTop = 0.020f,
+            r = woodDarkR, g = woodDarkG, b = woodDarkB
+        )
+        b.addSlopedBeamZ(
+            halfWidth = 0.0145f,
+            zStart = 0.104f,
+            yStartBot = -0.001f,
+            yStartTop = 0.009f,
+            zEnd = 0.358f,
+            yEndBot = -0.104f,
+            yEndTop = -0.094f,
+            r = woodDarkR, g = woodDarkG, b = woodDarkB
+        )
+        // Cantonera de acero trasera + anilla porta-correa
+        b.addSlopedBeamZ(
+            halfWidth = 0.0185f,
+            zStart = 0.360f,
+            yStartBot = -0.104f,
+            yStartTop = 0.020f,
+            zEnd = 0.376f,
+            yEndBot = -0.108f,
+            yEndTop = 0.017f,
+            r = darkR, g = darkG, b = darkB
+        )
+        b.addBox(-0.007f, 0.007f, -0.106f, -0.092f, 0.312f, 0.340f, metalHiR, metalHiG, metalHiB)
+
+        // 7. ALZA TRASERA TANGENTE SOBRE EL INICIO DEL GUARDAMANOS (SIGHT_Y = 0.114f)
+        b.addBox(-0.0145f, 0.0145f, 0.088f, 0.102f, -0.146f, -0.104f, barrelR, barrelG, barrelB)
+        // Orejetas de muesca abierta en X=0, Y=0.114f para lectura limpia en ADS
+        b.addBox(-0.0155f, -0.0055f, 0.102f, 0.118f, -0.142f, -0.106f, metalHiR, metalHiG, metalHiB)
+        b.addBox(0.0055f, 0.0155f, 0.102f, 0.118f, -0.142f, -0.106f, metalHiR, metalHiG, metalHiB)
+    }
+
+    private fun buildKarambitGeometry(b: VertexBuilder) {
+        // Paleta exacta de referencia Karambit táctico
+        // #C8CDD4 (bisel afilado gris claro en el filo interior de la hoja garra)
+        val bevelR = 0.784f
+        val bevelG = 0.804f
+        val bevelB = 0.831f
+        // #9BA2AC (lomo satinado y cuerpo principal de la hoja curva)
+        val bladeR = 0.608f
+        val bladeG = 0.635f
+        val bladeB = 0.675f
+        // #787F89 (acanaladura sutil y sombra del lomo)
+        val bladeDarkR = 0.471f
+        val bladeDarkG = 0.498f
+        val bladeDarkB = 0.537f
+        // #141518 (empuñadura ergonómica negra mate y ranuras para los dedos)
+        val gripR = 0.078f
+        val gripG = 0.082f
+        val gripB = 0.094f
+        // #26282E (paneles laterales texturizados, guarda delantera y biseles del mango)
+        val scaleR = 0.149f
+        val scaleG = 0.157f
+        val scaleB = 0.180f
+        // #333740 (estriado superior/inferior cerca de la guarda y costillas de textura)
+        val jimpR = 0.200f
+        val jimpG = 0.216f
+        val jimpB = 0.251f
+        // #B8BEC7 (anillo trasero metálico plateado y espolón exterior)
+        val ringR = 0.722f
+        val ringG = 0.745f
+        val ringB = 0.780f
+        // #8F96A1 (chaflán interno del anillo metálico y pasadores del mango)
+        val ringInnerR = 0.561f
+        val ringInnerG = 0.588f
+        val ringInnerB = 0.631f
+
+        // 1. ANILLO TRASERO METÁLICO (#B8BEC7) CON ORIFICIO CIRCULAR REAL Y ESPOLÓN EXTERIOR
+        val ringCenterY = 0.014f
+        val ringCenterZ = 0.114f
+        b.addHollowRingYZ(
+            cy = ringCenterY,
+            cz = ringCenterZ,
+            innerRadius = 0.0140f,
+            outerRadius = 0.0255f,
+            halfWidth = 0.0082f,
+            segments = 14,
+            r = ringR, g = ringG, b = ringB
+        )
+        // Chaflán interno metálico ligeramente más oscuro para lectura clara del hueco del dedo
+        b.addHollowRingYZ(
+            cy = ringCenterY,
+            cz = ringCenterZ,
+            innerRadius = 0.0135f,
+            outerRadius = 0.0168f,
+            halfWidth = 0.0090f,
+            segments = 14,
+            r = ringInnerR, g = ringInnerG, b = ringInnerB
+        )
+        // Pequeña saliente / espolón exterior en el extremo trasero-inferior del anillo
+        b.addProfilePrismX(
+            halfWidth = 0.0065f,
+            yTop0 = 0.020f, zTop0 = 0.136f,
+            yBot0 = -0.002f, zBot0 = 0.132f,
+            yTop1 = 0.008f, zTop1 = 0.153f,
+            yBot1 = -0.005f, zBot1 = 0.145f,
+            r = ringR, g = ringG, b = ringB
+        )
+        // Cuello metálico de unión entre el anillo y el mango ergonómico
+        b.addProfilePrismX(
+            halfWidth = 0.0080f,
+            yTop0 = 0.032f, zTop0 = 0.098f,
+            yBot0 = 0.004f, zBot0 = 0.094f,
+            yTop1 = 0.038f, zTop1 = 0.078f,
+            yBot1 = 0.008f, zBot1 = 0.076f,
+            r = ringR, g = ringG, b = ringB
+        )
+
+        // 2. MANGO ERGONÓMICO (#141518 / #26282E) CON RANURAS PARA DEDOS, PANELES Y ESTRIADO
+        // Núcleo curvo del mango (4 segmentos contorneados siguiendo el arco hacia la guarda)
+        b.addProfilePrismX(
+            halfWidth = 0.0102f,
+            yTop0 = 0.042f, zTop0 = 0.084f,
+            yBot0 = 0.006f, zBot0 = 0.082f,
+            yTop1 = 0.050f, zTop1 = 0.044f,
+            yBot1 = 0.010f, zBot1 = 0.044f,
+            r = gripR, g = gripG, b = gripB
+        )
+        b.addProfilePrismX(
+            halfWidth = 0.0108f,
+            yTop0 = 0.050f, zTop0 = 0.044f,
+            yBot0 = 0.010f, zBot0 = 0.044f,
+            yTop1 = 0.055f, zTop1 = 0.006f,
+            yBot1 = 0.016f, zBot1 = 0.006f,
+            r = gripR, g = gripG, b = gripB
+        )
+        b.addProfilePrismX(
+            halfWidth = 0.0108f,
+            yTop0 = 0.055f, zTop0 = 0.006f,
+            yBot0 = 0.016f, zBot0 = 0.006f,
+            yTop1 = 0.056f, zTop1 = -0.028f,
+            yBot1 = 0.018f, zBot1 = -0.028f,
+            r = gripR, g = gripG, b = gripB
+        )
+        b.addProfilePrismX(
+            halfWidth = 0.0102f,
+            yTop0 = 0.056f, zTop0 = -0.028f,
+            yBot0 = 0.018f, zBot0 = -0.028f,
+            yTop1 = 0.056f, zTop1 = -0.054f,
+            yBot1 = 0.014f, zBot1 = -0.052f,
+            r = gripR, g = gripG, b = gripB
+        )
+
+        // Crestas / contornos ergonómicos inferiores que separan las 3 ranuras para los dedos
+        b.addBox(-0.0095f, 0.0095f, -0.001f, 0.011f, 0.054f, 0.068f, gripR, gripG, gripB)
+        b.addBox(-0.0098f, 0.0098f, 0.003f, 0.016f, 0.014f, 0.028f, gripR, gripG, gripB)
+        b.addBox(-0.0098f, 0.0098f, 0.007f, 0.020f, -0.024f, -0.010f, gripR, gripG, gripB)
+        // Guarda delantera prominente para el índice (#26282E)
+        b.addProfilePrismX(
+            halfWidth = 0.0105f,
+            yTop0 = 0.036f, zTop0 = -0.042f,
+            yBot0 = 0.000f, zBot0 = -0.044f,
+            yTop1 = 0.056f, zTop1 = -0.058f,
+            yBot1 = 0.004f, zBot1 = -0.056f,
+            r = scaleR, g = scaleG, b = scaleB
+        )
+
+        // Paneles laterales texturizados (#26282E) en ambos lados del mango + pasadores
+        b.addProfilePrismX(
+            halfWidth = 0.0124f,
+            yTop0 = 0.041f, zTop0 = 0.068f,
+            yBot0 = 0.014f, zBot0 = 0.068f,
+            yTop1 = 0.049f, zTop1 = 0.012f,
+            yBot1 = 0.021f, zBot1 = 0.012f,
+            r = scaleR, g = scaleG, b = scaleB
+        )
+        b.addProfilePrismX(
+            halfWidth = 0.0124f,
+            yTop0 = 0.049f, zTop0 = 0.012f,
+            yBot0 = 0.021f, zBot0 = 0.012f,
+            yTop1 = 0.051f, zTop1 = -0.042f,
+            yBot1 = 0.023f, zBot1 = -0.042f,
+            r = scaleR, g = scaleG, b = scaleB
+        )
+        // Costillas de agarre texturizadas en los paneles laterales
+        var kRibZ = -0.032f
+        for (i in 0 until 5) {
+            b.addBox(-0.0134f, 0.0134f, 0.024f, 0.042f, kRibZ, kRibZ + 0.007f, jimpR, jimpG, jimpB)
+            kRibZ += 0.019f
+        }
+        // Pasadores metálicos laterales
+        b.addBox(-0.0138f, 0.0138f, 0.031f, 0.038f, 0.054f, 0.061f, ringInnerR, ringInnerG, ringInnerB)
+        b.addBox(-0.0138f, 0.0138f, 0.034f, 0.041f, -0.024f, -0.017f, ringInnerR, ringInnerG, ringInnerB)
+
+        // Estriado superior e inferior (jimping) cerca de la guarda delantera
+        var jz = -0.052f
+        for (i in 0 until 4) {
+            b.addBox(-0.0085f, 0.0085f, 0.055f, 0.060f, jz, jz + 0.0048f, jimpR, jimpG, jimpB)
+            b.addBox(-0.0075f, 0.0075f, 0.010f, 0.016f, jz, jz + 0.0048f, jimpR, jimpG, jimpB)
+            jz += 0.0085f
+        }
+
+        // 3. HOJA CURVA TIPO GARRA (#9BA2AC LOMO SATINADO / #C8CDD4 BISEL AFILADO)
+        // Base / ricasso de unión con la guarda
+        b.addProfilePrismX(
+            halfWidth = 0.0040f,
+            yTop0 = 0.058f, zTop0 = -0.050f,
+            yBot0 = 0.026f, zBot0 = -0.052f,
+            yTop1 = 0.064f, zTop1 = -0.084f,
+            yBot1 = 0.032f, zBot1 = -0.084f,
+            r = bladeR, g = bladeG, b = bladeB
+        )
+        // Tramo 2: lomo satinado arqueándose sobre el filo
+        b.addProfilePrismX(
+            halfWidth = 0.0036f,
+            yTop0 = 0.064f, zTop0 = -0.084f,
+            yBot0 = 0.038f, zBot0 = -0.084f,
+            yTop1 = 0.060f, zTop1 = -0.122f,
+            yBot1 = 0.034f, zBot1 = -0.118f,
+            r = bladeR, g = bladeG, b = bladeB
+        )
+        // Tramo 3: curvatura media descendiendo hacia adelante
+        b.addProfilePrismX(
+            halfWidth = 0.0032f,
+            yTop0 = 0.060f, zTop0 = -0.122f,
+            yBot0 = 0.034f, zBot0 = -0.118f,
+            yTop1 = 0.042f, zTop1 = -0.160f,
+            yBot1 = 0.018f, zBot1 = -0.150f,
+            r = bladeR, g = bladeG, b = bladeB
+        )
+        // Tramo 4: curvatura delantera hacia la punta
+        b.addProfilePrismX(
+            halfWidth = 0.0026f,
+            yTop0 = 0.042f, zTop0 = -0.160f,
+            yBot0 = 0.018f, zBot0 = -0.150f,
+            yTop1 = 0.012f, zTop1 = -0.194f,
+            yBot1 = -0.006f, zBot1 = -0.180f,
+            r = bladeR, g = bladeG, b = bladeB
+        )
+        // Tramo 5: punta pronunciada tipo garra convergente (muzzleOffset = 0, -0.024, -0.224)
+        b.addProfilePrismX(
+            halfWidth = 0.0017f,
+            yTop0 = 0.012f, zTop0 = -0.194f,
+            yBot0 = -0.006f, zBot0 = -0.180f,
+            yTop1 = -0.024f, zTop1 = -0.224f,
+            yBot1 = -0.026f, zBot1 = -0.221f,
+            r = bevelR, g = bevelG, b = bevelB
+        )
+
+        // Bisel afilado interior gris claro (#C8CDD4) más fino que recorre el filo cóncavo
+        b.addProfilePrismX(
+            halfWidth = 0.0018f,
+            yTop0 = 0.038f, zTop0 = -0.084f,
+            yBot0 = 0.024f, zBot0 = -0.080f,
+            yTop1 = 0.034f, zTop1 = -0.118f,
+            yBot1 = 0.020f, zBot1 = -0.110f,
+            r = bevelR, g = bevelG, b = bevelB
+        )
+        b.addProfilePrismX(
+            halfWidth = 0.0016f,
+            yTop0 = 0.034f, zTop0 = -0.118f,
+            yBot0 = 0.020f, zBot0 = -0.110f,
+            yTop1 = 0.018f, zTop1 = -0.150f,
+            yBot1 = 0.004f, zBot1 = -0.140f,
+            r = bevelR, g = bevelG, b = bevelB
+        )
+        b.addProfilePrismX(
+            halfWidth = 0.0014f,
+            yTop0 = 0.018f, zTop0 = -0.150f,
+            yBot0 = 0.004f, zBot0 = -0.140f,
+            yTop1 = -0.006f, zTop1 = -0.180f,
+            yBot1 = -0.015f, zBot1 = -0.172f,
+            r = bevelR, g = bevelG, b = bevelB
+        )
+        b.addProfilePrismX(
+            halfWidth = 0.0010f,
+            yTop0 = -0.006f, zTop0 = -0.180f,
+            yBot0 = -0.015f, zBot0 = -0.172f,
+            yTop1 = -0.024f, zTop1 = -0.224f,
+            yBot1 = -0.027f, zBot1 = -0.220f,
+            r = bevelR, g = bevelG, b = bevelB
+        )
+
+        // Nervio / acanaladura sutil a lo largo del lomo superior
+        b.addProfilePrismX(
+            halfWidth = 0.0041f,
+            yTop0 = 0.056f, zTop0 = -0.064f,
+            yBot0 = 0.048f, zBot0 = -0.064f,
+            yTop1 = 0.053f, zTop1 = -0.124f,
+            yBot1 = 0.046f, zBot1 = -0.122f,
+            r = bladeDarkR, g = bladeDarkG, b = bladeDarkB
+        )
+        b.addProfilePrismX(
+            halfWidth = 0.0036f,
+            yTop0 = 0.053f, zTop0 = -0.124f,
+            yBot0 = 0.046f, zBot0 = -0.122f,
+            yTop1 = 0.028f, zTop1 = -0.172f,
+            yBot1 = 0.022f, zBot1 = -0.168f,
+            r = bladeDarkR, g = bladeDarkG, b = bladeDarkB
+        )
+    }
+
+    private fun buildM24Geometry(b: VertexBuilder) {
+        // Paleta exacta de referencia Rifle M24 táctico
+        // #1C1E21 (cuerpo y chasis táctico negro mate)
+        val chassisR = 0.110f
+        val chassisG = 0.118f
+        val chassisB = 0.129f
+        // #2A2D32 (carrillera, biseles, anillas, riel, freno de boca y bípode)
+        val trimR = 0.165f
+        val trimG = 0.176f
+        val trimB = 0.196f
+        // #141518 (mira telescópica negro mate profunda)
+        val scopeR = 0.078f
+        val scopeG = 0.082f
+        val scopeB = 0.094f
+        // #22252A (cañón largo flotante y cargador metálico)
+        val barrelR = 0.133f
+        val barrelG = 0.145f
+        val barrelB = 0.165f
+        // #383D45 (cerrojo, perillas de ajuste, refuerzos metálicos)
+        val boltR = 0.220f
+        val boltG = 0.239f
+        val boltB = 0.271f
+        // #101114 (cantonera gruesa de goma, perforaciones del freno de boca y patas del bípode)
+        val darkR = 0.063f
+        val darkG = 0.067f
+        val darkB = 0.078f
+        // #5D6470 (pasadores, marcas de torretas y maneta de cerrojo pulida)
+        val steelR = 0.365f
+        val steelG = 0.392f
+        val steelB = 0.439f
+
+        // 1. CUERPO Y CHASIS TÁCTICO (#1C1E21 / #2A2D32)
+        // Cajón de mecanismos superior (acción de cerrojo cilíndrica)
+        b.addCylinderZ(0f, 0.058f, 0.022f, -0.118f, 0.076f, 10, trimR, trimG, trimB)
+        // Ventana de expulsión y cerrojo en lado derecho (+X)
+        b.addBox(0.018f, 0.024f, 0.046f, 0.070f, -0.082f, -0.014f, boltR, boltG, boltB)
+        b.addCylinderZ(0f, 0.058f, 0.013f, 0.058f, 0.088f, 8, steelR, steelG, steelB)
+        // Maneta de cerrojo inclinada hacia abajo a la derecha (+X) con bola táctica
+        b.addBox(0.020f, 0.044f, 0.044f, 0.054f, 0.036f, 0.048f, steelR, steelG, steelB)
+        b.addBox(0.038f, 0.048f, 0.020f, 0.048f, 0.040f, 0.052f, trimR, trimG, trimB)
+        b.addCylinderZ(0.044f, 0.016f, 0.0095f, 0.040f, 0.056f, 8, darkR, darkG, darkB)
+
+        // Bloque principal del chasis bajo el cajón de mecanismos
+        b.addBox(-0.024f, 0.024f, 0.002f, 0.054f, -0.124f, 0.086f, chassisR, chassisG, chassisB)
+        // Guardamanos táctico delantero alargado (#1C1E21) con canal flotante para el cañón
+        b.addBox(-0.022f, 0.022f, 0.012f, 0.048f, -0.342f, -0.122f, chassisR, chassisG, chassisB)
+        b.addBox(-0.016f, 0.016f, 0.004f, 0.014f, -0.334f, -0.126f, trimR, trimG, trimB)
+        b.addTaperedBoxZ(
+            zBack = -0.334f, backHalfWidth = 0.020f, backMinY = 0.012f, backMaxY = 0.046f,
+            zFront = -0.354f, frontHalfWidth = 0.016f, frontMinY = 0.020f, frontMaxY = 0.044f,
+            r = trimR, g = trimG, b = trimB
+        )
+
+        // Empuñadura semi-vertical táctica de francotirador (#1C1E21) + guardamonte y gatillo
+        b.addTiltedBlockZ(
+            halfWidth = 0.0165f,
+            yTop = 0.006f,
+            yBot = -0.114f,
+            zTopFront = 0.024f,
+            zTopBack = 0.078f,
+            zBotFront = 0.052f,
+            zBotBack = 0.104f,
+            r = chassisR, g = chassisG, b = chassisB
+        )
+        b.addBox(-0.018f, 0.018f, -0.122f, -0.114f, 0.052f, 0.106f, trimR, trimG, trimB)
+        // Guardamonte y disparador match
+        b.addBox(-0.0085f, 0.0085f, -0.040f, -0.032f, -0.022f, 0.028f, trimR, trimG, trimB)
+        b.addBox(-0.0085f, 0.0085f, -0.038f, 0.004f, -0.024f, -0.014f, trimR, trimG, trimB)
+        b.addTiltedBlockZ(
+            halfWidth = 0.003f,
+            yTop = 0.002f,
+            yBot = -0.028f,
+            zTopFront = -0.004f,
+            zTopBack = 0.004f,
+            zBotFront = 0.002f,
+            zBotBack = 0.009f,
+            r = steelR, g = steelG, b = steelB
+        )
+
+        // 2. CULATA RECTA, CARRILLERA ELEVADA AJUSTABLE LATERAL Y CANTONERA GRUESA
+        // Cuello de unión y cuerpo recto de la culata (#1C1E21 / #2A2D32)
+        b.addBox(-0.020f, 0.020f, 0.004f, 0.056f, 0.084f, 0.165f, chassisR, chassisG, chassisB)
+        b.addBox(-0.0185f, 0.0185f, -0.054f, 0.058f, 0.164f, 0.376f, chassisR, chassisG, chassisB)
+        // Recorte inferior clásico de culata táctica (hook / monopod rest)
+        b.addBox(-0.015f, 0.015f, -0.072f, -0.052f, 0.256f, 0.376f, trimR, trimG, trimB)
+        // Carrillera elevada ajustable (#2A2D32) con postes y perillas de ajuste lateral (-X / +X)
+        b.addBox(-0.018f, 0.018f, 0.062f, 0.084f, 0.178f, 0.338f, trimR, trimG, trimB)
+        b.addBox(-0.013f, 0.013f, 0.082f, 0.088f, 0.184f, 0.332f, chassisR, chassisG, chassisB)
+        // Postes verticales de la carrillera
+        b.addBox(-0.010f, 0.010f, 0.054f, 0.064f, 0.205f, 0.220f, steelR, steelG, steelB)
+        b.addBox(-0.010f, 0.010f, 0.054f, 0.064f, 0.296f, 0.311f, steelR, steelG, steelB)
+        // Ruedas/perillas laterales de ajuste de la carrillera (+X y -X)
+        b.addBox(0.0185f, 0.0255f, 0.030f, 0.048f, 0.226f, 0.244f, boltR, boltG, boltB)
+        b.addBox(-0.0255f, -0.0185f, 0.030f, 0.048f, 0.226f, 0.244f, boltR, boltG, boltB)
+        b.addBox(0.0185f, 0.0245f, 0.032f, 0.046f, 0.282f, 0.298f, steelR, steelG, steelB)
+        // Cantonera gruesa de goma antideslizante (#101114) con placa espaciadora (#2A2D32)
+        b.addBox(-0.0195f, 0.0195f, -0.078f, 0.066f, 0.376f, 0.386f, trimR, trimG, trimB)
+        b.addBox(-0.0210f, 0.0210f, -0.082f, 0.068f, 0.386f, 0.408f, darkR, darkG, darkB)
+
+        // 3. CAÑÓN LARGO Y RECTO + FRENO DE BOCA CILÍNDRICO PERFORADO
+        // Cañón largo flotante pesado (12 caras)
+        b.addCylinderZ(0f, 0.058f, 0.0138f, -0.620f, -0.114f, 12, barrelR, barrelG, barrelB)
+        // Anillo collarín antes del freno de boca
+        b.addCylinderZ(0f, 0.058f, 0.0162f, -0.622f, -0.610f, 12, trimR, trimG, trimB)
+        // Freno de boca cilíndrico perforado (muzzleOffset = 0, 0.058, -0.666)
+        b.addCylinderZ(0f, 0.058f, 0.0186f, -0.664f, -0.622f, 12, trimR, trimG, trimB)
+        // 3 cámaras/perforaciones oscuras en el freno de boca
+        var mz = -0.658f
+        for (i in 0 until 3) {
+            b.addBox(-0.0192f, 0.0192f, 0.049f, 0.067f, mz, mz + 0.007f, darkR, darkG, darkB)
+            mz += 0.012f
+        }
+        // Boca frontal limpia del freno de boca
+        b.addCylinderZ(0f, 0.058f, 0.0095f, -0.666f, -0.663f, 10, darkR, darkG, darkB)
+
+        // 4. MIRA TELESCÓPICA LARGA (#141518) SOBRE RIEL SUPERIOR CON TORRETAS Y CAMPANA ANCHA
+        // Riel Picatinny superior sobre el cajón
+        b.addBox(-0.014f, 0.014f, 0.076f, 0.085f, -0.110f, 0.064f, trimR, trimG, trimB)
+        // Dos anillas de montaje tácticas
+        b.addBox(-0.018f, 0.018f, 0.084f, 0.124f, -0.086f, -0.062f, trimR, trimG, trimB)
+        b.addBox(-0.018f, 0.018f, 0.084f, 0.124f, 0.018f, 0.042f, trimR, trimG, trimB)
+
+        // Cuerpo tubular hueco de la mira telescópica (SIGHT_Y = 0.114f) para lectura limpia en ADS
+        val sightY = 0.114f
+        // Campana ocular trasera
+        b.addHollowTubeZ(0f, sightY, 0.0165f, 0.0218f, 0.048f, 0.116f, 12, scopeR, scopeG, scopeB)
+        b.addHollowTubeZ(0f, sightY, 0.0165f, 0.0230f, 0.106f, 0.118f, 12, trimR, trimG, trimB)
+        // Tubo central de la mira
+        b.addHollowTubeZ(0f, sightY, 0.0120f, 0.0165f, -0.146f, 0.050f, 12, scopeR, scopeG, scopeB)
+        // Bloque central de torretas
+        b.addBox(-0.018f, 0.018f, 0.096f, 0.132f, -0.042f, -0.008f, scopeR, scopeG, scopeB)
+        // Campana frontal ancha (objetivo)
+        b.addHollowTubeZ(0f, sightY, 0.0165f, 0.0235f, -0.168f, -0.144f, 12, scopeR, scopeG, scopeB)
+        b.addHollowTubeZ(0f, sightY, 0.0205f, 0.0265f, -0.254f, -0.168f, 12, scopeR, scopeG, scopeB)
+        b.addHollowTubeZ(0f, sightY, 0.0210f, 0.0276f, -0.258f, -0.244f, 12, trimR, trimG, trimB)
+
+        // Torretas de ajuste centrales (elevación arriba, deriva a la derecha, paralaje a la izquierda)
+        b.addCylinderY(0f, -0.025f, 0.0115f, 0.130f, 0.151f, 10, scopeR, scopeG, scopeB)
+        b.addCylinderY(0f, -0.025f, 0.0124f, 0.142f, 0.149f, 10, boltR, boltG, boltB)
+        b.addBox(0.016f, 0.036f, 0.104f, 0.124f, -0.035f, -0.015f, scopeR, scopeG, scopeB)
+        b.addBox(0.031f, 0.038f, 0.106f, 0.122f, -0.033f, -0.017f, steelR, steelG, steelB)
+        b.addBox(-0.035f, -0.016f, 0.104f, 0.124f, -0.035f, -0.015f, scopeR, scopeG, scopeB)
+        b.addBox(-0.037f, -0.030f, 0.106f, 0.122f, -0.033f, -0.017f, steelR, steelG, steelB)
+
+        // Retícula fina de referencia en el plano interno para ADS (no tapa el centro)
+        b.addBox(-0.011f, -0.003f, sightY - 0.0008f, sightY + 0.0008f, -0.030f, -0.026f, darkR, darkG, darkB)
+        b.addBox(0.003f, 0.011f, sightY - 0.0008f, sightY + 0.0008f, -0.030f, -0.026f, darkR, darkG, darkB)
+        b.addBox(-0.0008f, 0.0008f, sightY - 0.011f, sightY - 0.003f, -0.030f, -0.026f, darkR, darkG, darkB)
+        b.addBox(-0.0008f, 0.0008f, sightY + 0.003f, sightY + 0.011f, -0.030f, -0.026f, darkR, darkG, darkB)
+
+        // 5. CARGADOR RECTO VERTICAL METÁLICO (#22252A / #383D45)
+        b.addBox(-0.018f, 0.018f, -0.014f, 0.008f, -0.094f, -0.030f, trimR, trimG, trimB)
+        b.addBox(-0.0145f, 0.0145f, -0.068f, -0.010f, -0.090f, -0.034f, barrelR, barrelG, barrelB)
+        b.addBox(-0.0160f, 0.0160f, -0.060f, -0.022f, -0.072f, -0.052f, boltR, boltG, boltB)
+        b.addBox(-0.0165f, 0.0165f, -0.075f, -0.068f, -0.092f, -0.032f, darkR, darkG, darkB)
+
+        // 6. BÍPODE PLEGADO HACIA ADELANTE BAJO EL GUARDAMANOS
+        // Base articulada del bípode bajo la punta del guardamanos
+        b.addBox(-0.016f, 0.016f, -0.004f, 0.014f, -0.328f, -0.292f, trimR, trimG, trimB)
+        b.addBox(-0.025f, 0.025f, -0.002f, 0.010f, -0.322f, -0.304f, boltR, boltG, boltB)
+        // Dos patas telescópicas plegadas hacia adelante (-Z) a los lados (-X y +X)
+        b.addCylinderZ(-0.023f, 0.004f, 0.0068f, -0.454f, -0.312f, 8, boltR, boltG, boltB)
+        b.addCylinderZ(0.023f, 0.004f, 0.0068f, -0.454f, -0.312f, 8, boltR, boltG, boltB)
+        // Collarines de extensión y tacos de goma delanteros del bípode
+        b.addCylinderZ(-0.023f, 0.004f, 0.0085f, -0.398f, -0.382f, 8, trimR, trimG, trimB)
+        b.addCylinderZ(0.023f, 0.004f, 0.0085f, -0.398f, -0.382f, 8, trimR, trimG, trimB)
+        b.addCylinderZ(-0.023f, 0.004f, 0.0102f, -0.472f, -0.452f, 8, darkR, darkG, darkB)
+        b.addCylinderZ(0.023f, 0.004f, 0.0102f, -0.472f, -0.452f, 8, darkR, darkG, darkB)
+    }
+
+    private fun buildAwpGeometry(b: VertexBuilder) {
+        // Paleta exacta de referencia Rifle AWP
+        // #4A534B (chasis y culata thumbhole verde oliva oscuro/grisáceo)
+        val oliveR = 0.290f
+        val oliveG = 0.325f
+        val oliveB = 0.294f
+        // #3B423C (biseles, carrillera y sombreado del chasis verde oliva)
+        val oliveDarkR = 0.231f
+        val oliveDarkG = 0.259f
+        val oliveDarkB = 0.235f
+        // #1C1E21 (cantonera gruesa negra y paneles de agarre)
+        val rubberR = 0.110f
+        val rubberG = 0.118f
+        val rubberB = 0.129f
+        // #26282E (cañón largo flotante y receptor metálico gris oscuro)
+        val barrelR = 0.149f
+        val barrelG = 0.157f
+        val barrelB = 0.180f
+        // #1A1B1E (mira telescópica larga en negro mate)
+        val scopeR = 0.102f
+        val scopeG = 0.106f
+        val scopeB = 0.118f
+        // #2A2D32 (anillas dobles, riel superior, torretas, freno de boca y cargador)
+        val trimR = 0.165f
+        val trimG = 0.176f
+        val trimB = 0.196f
+        // #4B525C (cerrojo lateral, bola redonda de maneta, postes y marcas de torretas)
+        val steelR = 0.294f
+        val steelG = 0.322f
+        val steelB = 0.361f
+        // #0E0F12 (ánima, ranuras de freno de boca y retícula fina)
+        val darkR = 0.055f
+        val darkG = 0.059f
+        val darkB = 0.071f
+
+        // 1. CHASIS Y GUARDAMANOS RECTO VERDE OLIVA (#4A534B / #3B423C)
+        // Cuerpo lateral del chasis bajo el cajón de mecanismos
+        b.addBox(-0.023f, 0.023f, 0.002f, 0.048f, -0.132f, 0.068f, oliveR, oliveG, oliveB)
+        b.addBox(-0.025f, 0.025f, 0.016f, 0.038f, -0.128f, 0.062f, oliveDarkR, oliveDarkG, oliveDarkB)
+        // Guardamanos recto delantero con anclaje inferior delantero
+        b.addBox(-0.021f, 0.021f, 0.010f, 0.046f, -0.354f, -0.130f, oliveR, oliveG, oliveB)
+        b.addBox(-0.017f, 0.017f, 0.004f, 0.012f, -0.348f, -0.132f, oliveDarkR, oliveDarkG, oliveDarkB)
+        // Tapa frontal biselada del guardamanos
+        b.addBox(-0.019f, 0.019f, 0.014f, 0.044f, -0.362f, -0.352f, trimR, trimG, trimB)
+        // Anclaje inferior delantero (bloque de espiga / porta-bípode y anilla bajo el guardamanos)
+        b.addBox(-0.013f, 0.013f, -0.004f, 0.014f, -0.344f, -0.314f, trimR, trimG, trimB)
+        b.addCylinderZ(0f, 0.002f, 0.0075f, -0.362f, -0.340f, 8, steelR, steelG, steelB)
+
+        // 2. CULATA THUMBHOLE CON AGUJERO CIRCULAR PARA PULGAR, CARRILLERA Y CANTONERA NEGRA
+        // Empuñadura semi-vertical delantera del thumbhole (#4A534B + paneles #1C1E21)
+        b.addTiltedBlockZ(
+            halfWidth = 0.0165f,
+            yTop = 0.010f,
+            yBot = -0.056f,
+            zTopFront = 0.036f,
+            zTopBack = 0.088f,
+            zBotFront = 0.052f,
+            zBotBack = 0.100f,
+            r = oliveR, g = oliveG, b = oliveB
+        )
+        b.addTiltedBlockZ(
+            halfWidth = 0.0185f,
+            yTop = -0.002f,
+            yBot = -0.046f,
+            zTopFront = 0.046f,
+            zTopBack = 0.084f,
+            zBotFront = 0.058f,
+            zBotBack = 0.094f,
+            r = rubberR, g = rubberG, b = rubberB
+        )
+        // Agujero circular para el pulgar (thumbhole ring centrado en y=0.016, z=0.118)
+        b.addHollowRingYZ(
+            cy = 0.016f,
+            cz = 0.118f,
+            innerRadius = 0.0225f,
+            outerRadius = 0.0445f,
+            halfWidth = 0.0160f,
+            segments = 14,
+            r = oliveR, g = oliveG, b = oliveB
+        )
+        // Chaflán interno del agujero thumbhole para contraste nítido
+        b.addHollowRingYZ(
+            cy = 0.016f,
+            cz = 0.118f,
+            innerRadius = 0.0220f,
+            outerRadius = 0.0265f,
+            halfWidth = 0.0170f,
+            segments = 14,
+            r = oliveDarkR, g = oliveDarkG, b = oliveDarkB
+        )
+        // Puentes superior e inferior que unen el thumbhole al cuerpo trasero de la culata
+        b.addBox(-0.016f, 0.016f, 0.042f, 0.060f, 0.066f, 0.172f, oliveR, oliveG, oliveB)
+        b.addBox(-0.0155f, 0.0155f, -0.054f, -0.024f, 0.054f, 0.174f, oliveR, oliveG, oliveB)
+        // Cuerpo principal trasero de la culata con recorte inferior característico de AWP
+        b.addBox(-0.0175f, 0.0175f, -0.042f, 0.060f, 0.160f, 0.382f, oliveR, oliveG, oliveB)
+        b.addBox(-0.0155f, 0.0155f, -0.072f, -0.040f, 0.258f, 0.382f, oliveDarkR, oliveDarkG, oliveDarkB)
+        b.addBox(-0.013f, 0.013f, -0.076f, -0.066f, 0.268f, 0.376f, trimR, trimG, trimB)
+
+        // Carrillera elevada ajustable sobre la culata (#3B423C / #1C1E21)
+        b.addBox(-0.018f, 0.018f, 0.064f, 0.084f, 0.184f, 0.342f, oliveDarkR, oliveDarkG, oliveDarkB)
+        b.addBox(-0.015f, 0.015f, 0.082f, 0.090f, 0.190f, 0.336f, rubberR, rubberG, rubberB)
+        // Postes verticales y tornillo lateral de ajuste de carrillera
+        b.addBox(-0.010f, 0.010f, 0.056f, 0.066f, 0.208f, 0.222f, steelR, steelG, steelB)
+        b.addBox(-0.010f, 0.010f, 0.056f, 0.066f, 0.298f, 0.312f, steelR, steelG, steelB)
+        b.addBox(0.0175f, 0.0235f, 0.032f, 0.048f, 0.236f, 0.252f, steelR, steelG, steelB)
+        b.addBox(-0.0235f, -0.0175f, 0.032f, 0.048f, 0.236f, 0.252f, steelR, steelG, steelB)
+
+        // Cantonera gruesa negra (#1C1E21) con espaciadores
+        b.addBox(-0.0185f, 0.0185f, -0.078f, 0.064f, 0.382f, 0.392f, trimR, trimG, trimB)
+        b.addBox(-0.0205f, 0.0205f, -0.084f, 0.066f, 0.392f, 0.416f, rubberR, rubberG, rubberB)
+
+        // Guardamonte rectangular amplio + gatillo match
+        b.addBox(-0.0085f, 0.0085f, -0.040f, -0.032f, -0.026f, 0.038f, trimR, trimG, trimB)
+        b.addBox(-0.0085f, 0.0085f, -0.038f, 0.004f, -0.028f, -0.018f, trimR, trimG, trimB)
+        b.addTiltedBlockZ(
+            halfWidth = 0.003f,
+            yTop = 0.002f,
+            yBot = -0.028f,
+            zTopFront = 0.000f,
+            zTopBack = 0.008f,
+            zBotFront = 0.006f,
+            zBotBack = 0.013f,
+            r = steelR, g = steelG, b = steelB
+        )
+
+        // 3. CERROJO METÁLICO CON MANETA LATERAL DE BOLA REDONDA Y CARGADOR CORTO
+        // Cajón de mecanismos metálico plano superior (#26282E)
+        b.addBox(-0.021f, 0.021f, 0.038f, 0.082f, -0.128f, 0.074f, barrelR, barrelG, barrelB)
+        // Ventana de expulsión y cuerpo de cerrojo en +X
+        b.addBox(0.0185f, 0.0235f, 0.048f, 0.074f, -0.088f, -0.012f, steelR, steelG, steelB)
+        b.addCylinderZ(0f, 0.060f, 0.014f, 0.060f, 0.092f, 8, trimR, trimG, trimB)
+        // Maneta de cerrojo lateral (+X) con bola redonda táctica característica de AWP
+        b.addBox(0.020f, 0.042f, 0.048f, 0.058f, 0.032f, 0.044f, steelR, steelG, steelB)
+        b.addBox(0.037f, 0.047f, 0.024f, 0.052f, 0.036f, 0.048f, steelR, steelG, steelB)
+        // Bola redonda en el extremo de la maneta del cerrojo (construida con anillos escalonados)
+        b.addCylinderZ(0.046f, 0.017f, 0.0115f, 0.036f, 0.054f, 10, rubberR, rubberG, rubberB)
+        b.addCylinderZ(0.046f, 0.017f, 0.0085f, 0.032f, 0.058f, 10, trimR, trimG, trimB)
+
+        // Cargador recto vertical corto que asoma bajo el receptor
+        b.addBox(-0.018f, 0.018f, -0.010f, 0.006f, -0.096f, -0.028f, trimR, trimG, trimB)
+        b.addBox(-0.0145f, 0.0145f, -0.044f, -0.008f, -0.092f, -0.032f, barrelR, barrelG, barrelB)
+        b.addBox(-0.0165f, 0.0165f, -0.050f, -0.043f, -0.094f, -0.030f, rubberR, rubberG, rubberB)
+
+        // 4. CAÑÓN MUY LARGO FLOTANTE (#26282E) Y FRENO DE BOCA CILÍNDRICO COMPACTO
+        // Cañón largo recto de francotirador pesado (12 caras)
+        b.addCylinderZ(0f, 0.060f, 0.0134f, -0.686f, -0.124f, 12, barrelR, barrelG, barrelB)
+        // Collarín y bocacha / freno de boca cilíndrico compacto (muzzleOffset = 0, 0.060, -0.724)
+        b.addCylinderZ(0f, 0.060f, 0.0160f, -0.690f, -0.680f, 12, trimR, trimG, trimB)
+        b.addCylinderZ(0f, 0.060f, 0.0176f, -0.722f, -0.688f, 12, trimR, trimG, trimB)
+        // Ranuras laterales del freno de boca cilíndrico + ánima frontal oscura
+        b.addBox(-0.0184f, 0.0184f, 0.051f, 0.069f, -0.715f, -0.706f, darkR, darkG, darkB)
+        b.addBox(-0.0184f, 0.0184f, 0.051f, 0.069f, -0.701f, -0.693f, darkR, darkG, darkB)
+        b.addCylinderZ(0f, 0.060f, 0.0092f, -0.724f, -0.721f, 10, darkR, darkG, darkB)
+
+        // 5. MIRA TELESCÓPICA (#1A1B1E / #2A2D32) MONTADA EN ALTO CON ANILLAS DOBLES, TORRETAS GRANDES Y CAMPANA CÓNICA
+        // Riel superior elevado y anillas dobles robustas
+        b.addBox(-0.014f, 0.014f, 0.082f, 0.094f, -0.120f, 0.064f, trimR, trimG, trimB)
+        b.addBox(-0.0185f, 0.0185f, 0.092f, 0.132f, -0.092f, -0.064f, trimR, trimG, trimB)
+        b.addBox(-0.0185f, 0.0185f, 0.092f, 0.132f, 0.018f, 0.046f, trimR, trimG, trimB)
+
+        // Eje óptico elevado en Y = 0.122f con tubo hueco para lectura limpia en ADS
+        val sightY = 0.122f
+        // Campana ocular trasera
+        b.addHollowTubeZ(0f, sightY, 0.0170f, 0.0225f, 0.052f, 0.122f, 12, scopeR, scopeG, scopeB)
+        b.addHollowTubeZ(0f, sightY, 0.0170f, 0.0238f, 0.112f, 0.125f, 12, trimR, trimG, trimB)
+        // Tubo principal largo
+        b.addHollowTubeZ(0f, sightY, 0.0124f, 0.0172f, -0.150f, 0.054f, 12, scopeR, scopeG, scopeB)
+        // Bloque central reforzado de torretas
+        b.addBox(-0.0195f, 0.0195f, 0.103f, 0.141f, -0.046f, -0.008f, scopeR, scopeG, scopeB)
+
+        // Campana frontal cónica escalonada hacia el objetivo delantero
+        b.addHollowTubeZ(0f, sightY, 0.0155f, 0.0205f, -0.178f, -0.150f, 12, scopeR, scopeG, scopeB)
+        b.addHollowTubeZ(0f, sightY, 0.0190f, 0.0248f, -0.214f, -0.178f, 12, scopeR, scopeG, scopeB)
+        b.addHollowTubeZ(0f, sightY, 0.0225f, 0.0286f, -0.270f, -0.214f, 12, scopeR, scopeG, scopeB)
+        b.addHollowTubeZ(0f, sightY, 0.0230f, 0.0296f, -0.274f, -0.260f, 12, trimR, trimG, trimB)
+
+        // Torretas de ajuste centrales grandes (elevación superior, deriva derecha, paralaje izquierda)
+        b.addCylinderY(0f, -0.027f, 0.0145f, 0.140f, 0.166f, 10, scopeR, scopeG, scopeB)
+        b.addCylinderY(0f, -0.027f, 0.0154f, 0.154f, 0.163f, 10, trimR, trimG, trimB)
+        b.addCylinderY(0f, -0.027f, 0.0125f, 0.165f, 0.169f, 10, steelR, steelG, steelB)
+        b.addBox(0.018f, 0.042f, 0.110f, 0.134f, -0.039f, -0.015f, scopeR, scopeG, scopeB)
+        b.addBox(0.035f, 0.044f, 0.112f, 0.132f, -0.037f, -0.017f, steelR, steelG, steelB)
+        b.addBox(-0.041f, -0.018f, 0.110f, 0.134f, -0.039f, -0.015f, scopeR, scopeG, scopeB)
+        b.addBox(-0.043f, -0.034f, 0.112f, 0.132f, -0.037f, -0.017f, steelR, steelG, steelB)
+
+        // Retícula fina mil-dot para ADS limpio
+        b.addBox(-0.0115f, -0.003f, sightY - 0.0008f, sightY + 0.0008f, -0.030f, -0.026f, darkR, darkG, darkB)
+        b.addBox(0.003f, 0.0115f, sightY - 0.0008f, sightY + 0.0008f, -0.030f, -0.026f, darkR, darkG, darkB)
+        b.addBox(-0.0008f, 0.0008f, sightY - 0.0115f, sightY - 0.003f, -0.030f, -0.026f, darkR, darkG, darkB)
+        b.addBox(-0.0008f, 0.0008f, sightY + 0.003f, sightY + 0.0115f, -0.030f, -0.026f, darkR, darkG, darkB)
+    }
+
+    private fun buildMilitaryKnifeGeometry(b: VertexBuilder) {
+        // Paleta exacta de referencia Cuchillo militar táctico
+        // #1A1B1E (hoja táctica recta negra mate y lomo dentado)
+        val bladeR = 0.102f
+        val bladeG = 0.106f
+        val bladeB = 0.118f
+        // #C8CDD4 (filo plateado afilado y bisel de punta)
+        val edgeR = 0.784f
+        val edgeG = 0.804f
+        val edgeB = 0.831f
+        // #2C2F36 (bisel de acanaladura lateral fuller y rebordes metálicos)
+        val fullerR = 0.173f
+        val fullerG = 0.184f
+        val fullerB = 0.212f
+        // #121316 (guarda doble compacta, empuñadura cilíndrica y pomo ganchudo)
+        val gripR = 0.071f
+        val gripG = 0.075f
+        val gripB = 0.086f
+        // #22252A (anillos acanalados del mango y pasadores de pomo)
+        val ribR = 0.133f
+        val ribG = 0.145f
+        val ribB = 0.165f
+        // #0A0B0D (fondo oscuro de acanaladura fuller)
+        val deepR = 0.039f
+        val deepG = 0.043f
+        val deepB = 0.051f
+
+        // 1. POMO GANCHUDO CON ORIFICIO PARA CORDÓN (#121316)
+        val handleCenterY = 0.022f
+        // Collarín trasero del mango
+        b.addCylinderZ(0f, handleCenterY, 0.0155f, 0.102f, 0.118f, 10, ribR, ribG, ribB)
+        // Cuerpo del pomo ganchudo con orificio real para cordón (lanyard hole)
+        b.addHollowRingYZ(
+            cy = 0.012f,
+            cz = 0.136f,
+            innerRadius = 0.0068f,
+            outerRadius = 0.0160f,
+            halfWidth = 0.0085f,
+            segments = 10,
+            r = gripR, g = gripG, b = gripB
+        )
+        // Unión superior del pomo al mango
+        b.addBox(-0.0095f, 0.0095f, 0.014f, 0.036f, 0.114f, 0.142f, gripR, gripG, gripB)
+        // Pico ganchudo inferior-trasero del pomo
+        b.addProfilePrismX(
+            halfWidth = 0.0082f,
+            yTop0 = 0.012f, zTop0 = 0.144f,
+            yBot0 = -0.006f, zBot0 = 0.136f,
+            yTop1 = -0.010f, zTop1 = 0.158f,
+            yBot1 = -0.022f, zBot1 = 0.146f,
+            r = gripR, g = gripG, b = gripB
+        )
+
+        // 2. EMPUÑADURA CILÍNDRICA ACANALADA EN NEGRO MATE (#121316)
+        b.addCylinderZ(0f, handleCenterY, 0.0140f, -0.018f, 0.106f, 10, gripR, gripG, gripB)
+        // 6 anillos acanalados antideslizantes a lo largo del mango
+        var hz = -0.008f
+        for (i in 0 until 6) {
+            b.addCylinderZ(0f, handleCenterY, 0.0168f, hz, hz + 0.009f, 10, ribR, ribG, ribB)
+            hz += 0.019f
+        }
+
+        // 3. GUARDA DOBLE COMPACTA (#121316)
+        // Bloque central de guarda
+        b.addBox(-0.012f, 0.012f, -0.004f, 0.048f, -0.032f, -0.016f, gripR, gripG, gripB)
+        // Ala superior compacta inclinada ligeramente hacia adelante
+        b.addTiltedBlockZ(
+            halfWidth = 0.0095f,
+            yTop = 0.059f,
+            yBot = 0.044f,
+            zTopFront = -0.036f,
+            zTopBack = -0.021f,
+            zBotFront = -0.032f,
+            zBotBack = -0.017f,
+            r = ribR, g = ribG, b = ribB
+        )
+        // Ala inferior compacta protectora de dedos
+        b.addTiltedBlockZ(
+            halfWidth = 0.0095f,
+            yTop = 0.000f,
+            yBot = -0.016f,
+            zTopFront = -0.032f,
+            zTopBack = -0.017f,
+            zBotFront = -0.036f,
+            zBotBack = -0.021f,
+            r = ribR, g = ribG, b = ribB
+        )
+
+        // 4. HOJA TÁCTICA RECTA (#1A1B1E) CON FILO PLATEADO (#C8CDD4), FULLER, SIERRA Y MUESCA/GANCHO
+        // Ricasso recto frente a la guarda
+        b.addBox(-0.0042f, 0.0042f, 0.012f, 0.045f, -0.050f, -0.030f, bladeR, bladeG, bladeB)
+        // Cuerpo principal recto de la hoja (#1A1B1E) hasta el inicio de la muesca/punta
+        b.addBox(-0.0038f, 0.0038f, 0.012f, 0.045f, -0.186f, -0.048f, bladeR, bladeG, bladeB)
+
+        // Acanaladura lateral (fuller) en ambos planos (-X y +X)
+        b.addBox(-0.0046f, -0.0034f, 0.024f, 0.032f, -0.182f, -0.052f, fullerR, fullerG, fullerB)
+        b.addBox(0.0034f, 0.0046f, 0.024f, 0.032f, -0.182f, -0.052f, fullerR, fullerG, fullerB)
+        b.addBox(-0.0048f, -0.0039f, 0.0255f, 0.0305f, -0.178f, -0.056f, deepR, deepG, deepB)
+        b.addBox(0.0039f, 0.0048f, 0.0255f, 0.0305f, -0.178f, -0.056f, deepR, deepG, deepB)
+
+        // Lomo dentado tipo sierra a lo largo de la zona trasera-media del lomo superior
+        var sz = -0.146f
+        for (i in 0 until 6) {
+            b.addProfilePrismX(
+                halfWidth = 0.0028f,
+                yTop0 = 0.051f, zTop0 = sz + 0.006f,
+                yBot0 = 0.044f, zBot0 = sz + 0.010f,
+                yTop1 = 0.051f, zTop1 = sz + 0.003f,
+                yBot1 = 0.044f, zBot1 = sz,
+                r = bladeR, g = bladeG, b = bladeB
+            )
+            sz += 0.016f
+        }
+
+        // Muesca / gancho cerca de la punta (diente gancho + rebaje en el lomo delantero)
+        b.addProfilePrismX(
+            halfWidth = 0.0032f,
+            yTop0 = 0.049f, zTop0 = -0.186f,
+            yBot0 = 0.034f, zBot0 = -0.186f,
+            yTop1 = 0.048f, zTop1 = -0.198f,
+            yBot1 = 0.033f, zBot1 = -0.193f,
+            r = bladeR, g = bladeG, b = bladeB
+        )
+        // Tramo rebajado tras el gancho hacia el clip de la punta
+        b.addProfilePrismX(
+            halfWidth = 0.0030f,
+            yTop0 = 0.035f, zTop0 = -0.193f,
+            yBot0 = 0.012f, zBot0 = -0.186f,
+            yTop1 = 0.036f, zTop1 = -0.224f,
+            yBot1 = 0.013f, zBot1 = -0.224f,
+            r = bladeR, g = bladeG, b = bladeB
+        )
+        // Punta bowie / spear afilada convergente (muzzleOffset = 0, 0.026, -0.272)
+        b.addProfilePrismX(
+            halfWidth = 0.0020f,
+            yTop0 = 0.036f, zTop0 = -0.224f,
+            yBot0 = 0.013f, zBot0 = -0.224f,
+            yTop1 = 0.028f, zTop1 = -0.272f,
+            yBot1 = 0.024f, zBot1 = -0.270f,
+            r = bladeR, g = bladeG, b = bladeB
+        )
+
+        // Filo plateado afilado (#C8CDD4) continuo desde el frente de la guarda hasta la punta
+        b.addBox(-0.0018f, 0.0018f, 0.006f, 0.013f, -0.224f, -0.048f, edgeR, edgeG, edgeB)
+        b.addProfilePrismX(
+            halfWidth = 0.0013f,
+            yTop0 = 0.014f, zTop0 = -0.224f,
+            yBot0 = 0.006f, zBot0 = -0.222f,
+            yTop1 = 0.027f, zTop1 = -0.272f,
+            yBot1 = 0.023f, zBot1 = -0.272f,
+            r = edgeR, g = edgeG, b = edgeB
+        )
+        // Contraste plateado fino en el bisel superior de la punta y muesca
+        b.addProfilePrismX(
+            halfWidth = 0.0012f,
+            yTop0 = 0.038f, zTop0 = -0.224f,
+            yBot0 = 0.034f, zBot0 = -0.224f,
+            yTop1 = 0.028f, zTop1 = -0.272f,
+            yBot1 = 0.026f, zBot1 = -0.272f,
+            r = edgeR, g = edgeG, b = edgeB
+        )
+    }
+
+    private fun buildUziGeometry(b: VertexBuilder) {
+        // Paleta exacta de referencia Subfusil Uzi
+        // #1E2024 (receptor rectangular compacto metálico)
+        val recR = 0.118f
+        val recG = 0.125f
+        val recB = 0.141f
+        // #2A2D33 (nervaduras horizontales laterales, palanca de carga, orejas protectoras y tuerca)
+        val trimR = 0.165f
+        val trimG = 0.176f
+        val trimB = 0.200f
+        // #141518 (guardamanos delantero redondeado/ovalado y cachas estriadas negras)
+        val matteR = 0.078f
+        val matteG = 0.082f
+        val matteB = 0.094f
+        // #26282E (cañón expuesto corto y base de cargador)
+        val barrelR = 0.149f
+        val barrelG = 0.157f
+        val barrelB = 0.180f
+        // #5C626B (cargador metálico recto y ventana de expulsión)
+        val magR = 0.361f
+        val magG = 0.384f
+        val magB = 0.420f
+        // #1A1B1E (culata metálica plegable trasera con cantonera en L)
+        val stockR = 0.102f
+        val stockG = 0.106f
+        val stockB = 0.118f
+        // #0C0D0F (ánima, estriado profundo y ranuras)
+        val darkR = 0.047f
+        val darkG = 0.051f
+        val darkB = 0.059f
+        // #DCE4F0 (punto luminoso limpio del poste delantero para ADS)
+        val sightDotR = 0.863f
+        val sightDotG = 0.894f
+        val sightDotB = 0.941f
+
+        // 1. RECEPTOR RECTANGULAR COMPACTO (#1E2024 / #2A2D33)
+        // Cajón metálico recto principal
+        b.addBox(-0.024f, 0.024f, 0.020f, 0.080f, -0.174f, 0.096f, recR, recG, recB)
+        // Tapa superior estampada del receptor
+        b.addBox(-0.020f, 0.020f, 0.078f, 0.086f, -0.170f, 0.092f, trimR, trimG, trimB)
+        // Carcasa inferior de disparador (entre la empuñadura central y el guardamanos)
+        b.addBox(-0.020f, 0.020f, 0.010f, 0.022f, -0.098f, 0.068f, recR, recG, recB)
+
+        // Nervaduras horizontales laterales en ambos lados (-X y +X)
+        b.addBox(-0.0265f, -0.0235f, 0.054f, 0.062f, -0.158f, 0.082f, trimR, trimG, trimB)
+        b.addBox(0.0235f, 0.0265f, 0.054f, 0.062f, -0.158f, 0.082f, trimR, trimG, trimB)
+        b.addBox(-0.0265f, -0.0235f, 0.034f, 0.042f, -0.158f, 0.082f, trimR, trimG, trimB)
+        b.addBox(0.0235f, 0.0265f, 0.034f, 0.042f, -0.158f, 0.082f, trimR, trimG, trimB)
+
+        // Ventana de expulsión en lado derecho (+X) + selector izquierdo (-X)
+        b.addBox(0.023f, 0.027f, 0.048f, 0.072f, -0.082f, -0.016f, magR, magG, magB)
+        b.addBox(-0.027f, -0.023f, 0.024f, 0.032f, 0.012f, 0.032f, trimR, trimG, trimB)
+
+        // Palanca de carga superior compacta (canal central despejado para lectura limpia en ADS)
+        b.addBox(-0.014f, 0.014f, 0.086f, 0.094f, -0.048f, -0.014f, trimR, trimG, trimB)
+        b.addBox(-0.016f, -0.006f, 0.093f, 0.100f, -0.044f, -0.018f, matteR, matteG, matteB)
+        b.addBox(0.006f, 0.016f, 0.093f, 0.100f, -0.044f, -0.018f, matteR, matteG, matteB)
+
+        // 2. GUARDAMANOS DELANTERO REDONDEADO/OVALADO NEGRO MATE (#141518) CON ESTRIADO FINO HORIZONTAL
+        b.addBox(-0.0255f, 0.0255f, -0.002f, 0.022f, -0.172f, -0.068f, matteR, matteG, matteB)
+        b.addBox(-0.0215f, 0.0215f, -0.010f, 0.000f, -0.168f, -0.072f, matteR, matteG, matteB)
+        b.addBox(-0.0275f, 0.0275f, 0.004f, 0.018f, -0.164f, -0.076f, matteR, matteG, matteB)
+        // Estriado fino horizontal en ambos costados del guardamanos
+        b.addBox(-0.0285f, -0.0265f, 0.012f, 0.016f, -0.158f, -0.082f, trimR, trimG, trimB)
+        b.addBox(0.0265f, 0.0285f, 0.012f, 0.016f, -0.158f, -0.082f, trimR, trimG, trimB)
+        b.addBox(-0.0285f, -0.0265f, 0.004f, 0.008f, -0.158f, -0.082f, trimR, trimG, trimB)
+        b.addBox(0.0265f, 0.0285f, 0.004f, 0.008f, -0.158f, -0.082f, trimR, trimG, trimB)
+
+        // 3. CAÑÓN EXPUESTO CORTO (#26282E) Y TUERCA ESTRIADA COMPACTA
+        // Tuerca estriada de sujeción del cañón al frente del receptor
+        b.addCylinderZ(0f, 0.052f, 0.0205f, -0.204f, -0.174f, 10, trimR, trimG, trimB)
+        b.addCylinderZ(0f, 0.052f, 0.0220f, -0.198f, -0.190f, 10, matteR, matteG, matteB)
+        b.addCylinderZ(0f, 0.052f, 0.0220f, -0.184f, -0.177f, 10, matteR, matteG, matteB)
+        // Cañón cilíndrico metálico corto expuesto (muzzleOffset = 0, 0.052, -0.294)
+        b.addCylinderZ(0f, 0.052f, 0.0115f, -0.292f, -0.202f, 10, barrelR, barrelG, barrelB)
+        b.addCylinderZ(0f, 0.052f, 0.0124f, -0.294f, -0.289f, 10, trimR, trimG, trimB)
+        b.addCylinderZ(0f, 0.052f, 0.0078f, -0.295f, -0.292f, 8, darkR, darkG, darkB)
+
+        // 4. EMPUÑADURA CENTRAL VERTICAL Y CARGADOR METÁLICO RECTO (#5C626B)
+        // Empuñadura de pistola central (gripOffset = 0, -0.068, -0.026)
+        b.addTiltedBlockZ(
+            halfWidth = 0.017f,
+            yTop = 0.016f,
+            yBot = -0.108f,
+            zTopFront = -0.054f,
+            zTopBack = -0.002f,
+            zBotFront = -0.046f,
+            zBotBack = 0.004f,
+            r = recR, g = recG, b = recB
+        )
+        // Cachas estriadas negras (#141518) sobre la empuñadura central + seguro de empuñadura trasero
+        b.addTiltedBlockZ(
+            halfWidth = 0.0195f,
+            yTop = 0.004f,
+            yBot = -0.098f,
+            zTopFront = -0.048f,
+            zTopBack = -0.007f,
+            zBotFront = -0.041f,
+            zBotBack = -0.002f,
+            r = matteR, g = matteG, b = matteB
+        )
+        var ugY = -0.084f
+        for (i in 0 until 4) {
+            b.addBox(-0.0205f, 0.0205f, ugY, ugY + 0.006f, -0.045f, -0.004f, darkR, darkG, darkB)
+            ugY += 0.022f
+        }
+        b.addBox(-0.009f, 0.009f, -0.042f, 0.006f, -0.005f, 0.007f, trimR, trimG, trimB)
+
+        // Guardamonte compacto frente a la empuñadura central + gatillo
+        b.addBox(-0.008f, 0.008f, -0.038f, -0.030f, -0.090f, -0.044f, recR, recG, recB)
+        b.addBox(-0.008f, 0.008f, -0.036f, 0.014f, -0.092f, -0.082f, recR, recG, recB)
+        b.addTiltedBlockZ(
+            halfWidth = 0.0032f,
+            yTop = 0.012f,
+            yBot = -0.022f,
+            zTopFront = -0.070f,
+            zTopBack = -0.061f,
+            zBotFront = -0.065f,
+            zBotBack = -0.056f,
+            r = trimR, g = trimG, b = trimB
+        )
+
+        // Cargador metálico recto (#5C626B) que asoma por debajo de la empuñadura central
+        b.addTiltedBlockZ(
+            halfWidth = 0.0125f,
+            yTop = -0.106f,
+            yBot = -0.232f,
+            zTopFront = -0.045f,
+            zTopBack = -0.008f,
+            zBotFront = -0.035f,
+            zBotBack = 0.002f,
+            r = magR, g = magG, b = magB
+        )
+        // Base metálica oscura y refuerzo del cargador recto
+        b.addTiltedBlockZ(
+            halfWidth = 0.0145f,
+            yTop = -0.231f,
+            yBot = -0.240f,
+            zTopFront = -0.037f,
+            zTopBack = 0.004f,
+            zBotFront = -0.036f,
+            zBotBack = 0.005f,
+            r = barrelR, g = barrelG, b = barrelB
+        )
+
+        // 5. CULATA METÁLICA PLEGABLE (#1A1B1E) CON VARILLAS ARTICULADAS Y CANTONERA EN "L"
+        // Bisagra trasera del receptor
+        b.addBox(-0.020f, 0.020f, 0.026f, 0.076f, 0.094f, 0.114f, trimR, trimG, trimB)
+        // Primer tramo articulado superior
+        b.addBox(-0.014f, 0.014f, 0.044f, 0.066f, 0.112f, 0.214f, stockR, stockG, stockB)
+        // Articulación central de plegado
+        b.addCylinderZ(0f, 0.052f, 0.016f, 0.204f, 0.224f, 8, trimR, trimG, trimB)
+        // Varillas metálicas traseras descendentes hacia la cantonera en L
+        b.addSlopedBeamZ(
+            halfWidth = 0.013f,
+            zStart = 0.216f,
+            yStartBot = 0.040f,
+            yStartTop = 0.062f,
+            zEnd = 0.308f,
+            yEndBot = 0.022f,
+            yEndTop = 0.046f,
+            r = stockR, g = stockG, b = stockB
+        )
+        // Tirante inferior de varilla articulada
+        b.addSlopedBeamZ(
+            halfWidth = 0.010f,
+            zStart = 0.112f,
+            yStartBot = 0.028f,
+            yStartTop = 0.040f,
+            zEnd = 0.308f,
+            yEndBot = -0.036f,
+            yEndTop = -0.022f,
+            r = stockR, g = stockG, b = stockB
+        )
+        // Cantonera estrecha en forma de "L"
+        b.addBox(-0.0155f, 0.0155f, -0.044f, 0.048f, 0.304f, 0.320f, stockR, stockG, stockB)
+        b.addBox(-0.0155f, 0.0155f, 0.038f, 0.050f, 0.282f, 0.320f, trimR, trimG, trimB)
+
+        // 6. MIRAS CON OREJAS PROTECTORAS TRASERA Y DELANTERA ALINEADAS EN ADS (SIGHT_Y = 0.108f)
+        // Alza trasera con orejas protectoras laterales (z = 0.054..0.082)
+        b.addBox(-0.016f, 0.016f, 0.084f, 0.096f, 0.054f, 0.082f, trimR, trimG, trimB)
+        b.addBox(-0.017f, -0.0085f, 0.096f, 0.120f, 0.057f, 0.079f, recR, recG, recB)
+        b.addBox(0.0085f, 0.017f, 0.096f, 0.120f, 0.057f, 0.079f, recR, recG, recB)
+
+        // Mira delantera con orejas protectoras y poste limpio en Y = 0.108f (z = -0.168..-0.144)
+        b.addBox(-0.013f, 0.013f, 0.084f, 0.095f, -0.168f, -0.144f, trimR, trimG, trimB)
+        b.addBox(-0.0145f, -0.0075f, 0.095f, 0.119f, -0.165f, -0.147f, recR, recG, recB)
+        b.addBox(0.0075f, 0.0145f, 0.095f, 0.119f, -0.165f, -0.147f, recR, recG, recB)
+        b.addBox(-0.0020f, 0.0020f, 0.095f, 0.106f, -0.160f, -0.152f, matteR, matteG, matteB)
+        b.addBox(-0.0022f, 0.0022f, 0.106f, 0.110f, -0.160f, -0.152f, sightDotR, sightDotG, sightDotB)
+    }
+
     private class VertexBuilder(initialCapacityFloats: Int) {
         private var data: FloatArray = FloatArray(initialCapacityFloats)
         private var size: Int = 0
@@ -1450,6 +2774,165 @@ class WeaponMeshBank {
                 emitTriWithComputedNormal(cx, maxY, cz, x1, maxY, z1, x0, maxY, z0, r, g, b)
                 // Bottom cap (-Y outward)
                 emitTriWithComputedNormal(cx, minY, cz, x0, minY, z0, x1, minY, z1, r, g, b)
+            }
+        }
+
+        fun addProfilePrismX(
+            halfWidth: Float,
+            yTop0: Float, zTop0: Float,
+            yBot0: Float, zBot0: Float,
+            yTop1: Float, zTop1: Float,
+            yBot1: Float, zBot1: Float,
+            r: Float, g: Float, b: Float
+        ) {
+            val minX = -halfWidth
+            val maxX = halfWidth
+            // Right (+X)
+            emitQuad(
+                maxX, yTop0, zTop0,
+                maxX, yBot0, zBot0,
+                maxX, yBot1, zBot1,
+                maxX, yTop1, zTop1,
+                r, g, b
+            )
+            // Left (-X)
+            emitQuad(
+                minX, yTop1, zTop1,
+                minX, yBot1, zBot1,
+                minX, yBot0, zBot0,
+                minX, yTop0, zTop0,
+                r, g, b
+            )
+            // Back (+Z / start edge)
+            emitQuad(
+                minX, yTop0, zTop0,
+                minX, yBot0, zBot0,
+                maxX, yBot0, zBot0,
+                maxX, yTop0, zTop0,
+                r, g, b
+            )
+            // Front (-Z / end edge)
+            emitQuad(
+                maxX, yTop1, zTop1,
+                maxX, yBot1, zBot1,
+                minX, yBot1, zBot1,
+                minX, yTop1, zTop1,
+                r, g, b
+            )
+            // Top / outer spine
+            emitQuad(
+                maxX, yTop0, zTop0,
+                maxX, yTop1, zTop1,
+                minX, yTop1, zTop1,
+                minX, yTop0, zTop0,
+                r, g, b
+            )
+            // Bottom / inner edge
+            emitQuad(
+                maxX, yBot1, zBot1,
+                maxX, yBot0, zBot0,
+                minX, yBot0, zBot0,
+                minX, yBot1, zBot1,
+                r, g, b
+            )
+        }
+
+        fun addHollowRingYZ(
+            cy: Float, cz: Float,
+            innerRadius: Float, outerRadius: Float,
+            halfWidth: Float, segments: Int,
+            r: Float, g: Float, b: Float
+        ) {
+            val minX = -halfWidth
+            val maxX = halfWidth
+            val twoPi = 6.28318530718
+            for (s in 0 until segments) {
+                val a0 = (s.toDouble() / segments.toDouble()) * twoPi
+                val a1 = ((s + 1).toDouble() / segments.toDouble()) * twoPi
+                val cos0 = cos(a0).toFloat()
+                val sin0 = sin(a0).toFloat()
+                val cos1 = cos(a1).toFloat()
+                val sin1 = sin(a1).toFloat()
+
+                val yOut0 = cy + sin0 * outerRadius
+                val zOut0 = cz + cos0 * outerRadius
+                val yOut1 = cy + sin1 * outerRadius
+                val zOut1 = cz + cos1 * outerRadius
+
+                val yIn0 = cy + sin0 * innerRadius
+                val zIn0 = cz + cos0 * innerRadius
+                val yIn1 = cy + sin1 * innerRadius
+                val zIn1 = cz + cos1 * innerRadius
+
+                // Right face (+X)
+                emitQuad(
+                    maxX, yOut0, zOut0,
+                    maxX, yIn0, zIn0,
+                    maxX, yIn1, zIn1,
+                    maxX, yOut1, zOut1,
+                    r, g, b
+                )
+                // Left face (-X)
+                emitQuad(
+                    minX, yOut1, zOut1,
+                    minX, yIn1, zIn1,
+                    minX, yIn0, zIn0,
+                    minX, yOut0, zOut0,
+                    r, g, b
+                )
+                // Outer rim
+                emitQuad(
+                    maxX, yOut0, zOut0,
+                    maxX, yOut1, zOut1,
+                    minX, yOut1, zOut1,
+                    minX, yOut0, zOut0,
+                    r, g, b
+                )
+                // Inner hole rim
+                emitQuad(
+                    maxX, yIn1, zIn1,
+                    maxX, yIn0, zIn0,
+                    minX, yIn0, zIn0,
+                    minX, yIn1, zIn1,
+                    r, g, b
+                )
+            }
+        }
+
+        fun addHollowTubeZ(
+            cx: Float, cy: Float,
+            innerRadius: Float, outerRadius: Float,
+            minZ: Float, maxZ: Float,
+            segments: Int,
+            r: Float, g: Float, b: Float
+        ) {
+            val twoPi = 6.28318530718
+            for (s in 0 until segments) {
+                val a0 = (s.toDouble() / segments.toDouble()) * twoPi
+                val a1 = ((s + 1).toDouble() / segments.toDouble()) * twoPi
+                val cos0 = cos(a0).toFloat()
+                val sin0 = sin(a0).toFloat()
+                val cos1 = cos(a1).toFloat()
+                val sin1 = sin(a1).toFloat()
+
+                val ox0 = cx + cos0 * outerRadius
+                val oy0 = cy + sin0 * outerRadius
+                val ox1 = cx + cos1 * outerRadius
+                val oy1 = cy + sin1 * outerRadius
+
+                val ix0 = cx + cos0 * innerRadius
+                val iy0 = cy + sin0 * innerRadius
+                val ix1 = cx + cos1 * innerRadius
+                val iy1 = cy + sin1 * innerRadius
+
+                // Outer wall
+                emitQuad(ox0, oy0, maxZ, ox0, oy0, minZ, ox1, oy1, minZ, ox1, oy1, maxZ, r, g, b)
+                // Inner wall (facing inward)
+                emitQuad(ix1, iy1, maxZ, ix1, iy1, minZ, ix0, iy0, minZ, ix0, iy0, maxZ, r, g, b)
+                // Front cap (-Z outward)
+                emitQuad(ox1, oy1, minZ, ix1, iy1, minZ, ix0, iy0, minZ, ox0, oy0, minZ, r, g, b)
+                // Back cap (+Z outward)
+                emitQuad(ox0, oy0, maxZ, ix0, iy0, maxZ, ix1, iy1, maxZ, ox1, oy1, maxZ, r, g, b)
             }
         }
     }

@@ -14,6 +14,12 @@ object WeaponVisualRegistry {
     const val MESH_BENELLI: String = "benelli"
     const val MESH_M16: String = "m16"
     const val MESH_BERETTA: String = "beretta"
+    const val MESH_AK47: String = "ak47"
+    const val MESH_KARAMBIT: String = "karambit"
+    const val MESH_M24: String = "m24"
+    const val MESH_AWP: String = "awp"
+    const val MESH_MILITARY_KNIFE: String = "military_knife"
+    const val MESH_UZI: String = "uzi"
     const val MESH_DEFAULT_BOX: String = "default_box"
 
     private const val MP5K_FP_SCALE: Float = 0.88f
@@ -35,6 +41,28 @@ object WeaponVisualRegistry {
     private const val BERETTA_FP_SCALE: Float = 0.78f
     private const val BERETTA_TP_SCALE: Float = 0.76f
     private const val BERETTA_SIGHT_Y: Float = 0.087f
+
+    private const val AK47_FP_SCALE: Float = 0.90f
+    private const val AK47_TP_SCALE: Float = 0.88f
+    private const val AK47_SIGHT_Y: Float = 0.114f
+
+    private const val KARAMBIT_FP_SCALE: Float = 0.78f
+    private const val KARAMBIT_TP_SCALE: Float = 0.76f
+
+    private const val M24_FP_SCALE: Float = 0.94f
+    private const val M24_TP_SCALE: Float = 0.90f
+    private const val M24_SIGHT_Y: Float = 0.114f
+
+    private const val AWP_FP_SCALE: Float = 0.96f
+    private const val AWP_TP_SCALE: Float = 0.92f
+    private const val AWP_SIGHT_Y: Float = 0.122f
+
+    private const val MILITARY_KNIFE_FP_SCALE: Float = 0.80f
+    private const val MILITARY_KNIFE_TP_SCALE: Float = 0.78f
+
+    private const val UZI_FP_SCALE: Float = 0.84f
+    private const val UZI_TP_SCALE: Float = 0.82f
+    private const val UZI_SIGHT_Y: Float = 0.108f
 
     val MP5K_SPEC: WeaponVisualSpec = WeaponVisualSpec(
         weaponId = "mp5k",
@@ -141,6 +169,132 @@ object WeaponVisualRegistry {
         fallbackColorB = 1f
     )
 
+    val AK47_SPEC: WeaponVisualSpec = WeaponVisualSpec(
+        weaponId = "ak47",
+        meshId = MESH_AK47,
+        scale = AK47_FP_SCALE,
+        thirdPersonScale = AK47_TP_SCALE,
+        gripOffsetX = 0f,
+        gripOffsetY = 0.008f,
+        gripOffsetZ = -0.210f,
+        muzzleOffsetX = 0f,
+        muzzleOffsetY = 0.050f,
+        muzzleOffsetZ = -0.608f,
+        adsOffsetX = 0f,
+        adsOffsetY = -AK47_SIGHT_Y * AK47_FP_SCALE,
+        adsOffsetZ = -0.45f,
+        useVertexColors = true,
+        hasVerticalForegrip = true,
+        fallbackColorR = 1f,
+        fallbackColorG = 1f,
+        fallbackColorB = 1f
+    )
+
+    val KARAMBIT_SPEC: WeaponVisualSpec = WeaponVisualSpec(
+        weaponId = "karambit",
+        meshId = MESH_KARAMBIT,
+        scale = KARAMBIT_FP_SCALE,
+        thirdPersonScale = KARAMBIT_TP_SCALE,
+        gripOffsetX = 0f,
+        gripOffsetY = 0.022f,
+        gripOffsetZ = 0.056f,
+        muzzleOffsetX = 0f,
+        muzzleOffsetY = -0.025f,
+        muzzleOffsetZ = -0.224f,
+        adsOffsetX = -0.095f,
+        adsOffsetY = -0.026f,
+        adsOffsetZ = -0.34f,
+        useVertexColors = true,
+        hasVerticalForegrip = false,
+        fallbackColorR = 1f,
+        fallbackColorG = 1f,
+        fallbackColorB = 1f
+    )
+
+    val M24_SPEC: WeaponVisualSpec = WeaponVisualSpec(
+        weaponId = "m24",
+        meshId = MESH_M24,
+        scale = M24_FP_SCALE,
+        thirdPersonScale = M24_TP_SCALE,
+        gripOffsetX = 0f,
+        gripOffsetY = 0.002f,
+        gripOffsetZ = -0.220f,
+        muzzleOffsetX = 0f,
+        muzzleOffsetY = 0.058f,
+        muzzleOffsetZ = -0.666f,
+        adsOffsetX = 0f,
+        adsOffsetY = -M24_SIGHT_Y * M24_FP_SCALE,
+        adsOffsetZ = -0.42f,
+        useVertexColors = true,
+        hasVerticalForegrip = true,
+        fallbackColorR = 1f,
+        fallbackColorG = 1f,
+        fallbackColorB = 1f
+    )
+
+    val AWP_SPEC: WeaponVisualSpec = WeaponVisualSpec(
+        weaponId = "awp",
+        meshId = MESH_AWP,
+        scale = AWP_FP_SCALE,
+        thirdPersonScale = AWP_TP_SCALE,
+        gripOffsetX = 0f,
+        gripOffsetY = 0.002f,
+        gripOffsetZ = -0.230f,
+        muzzleOffsetX = 0f,
+        muzzleOffsetY = 0.060f,
+        muzzleOffsetZ = -0.724f,
+        adsOffsetX = 0f,
+        adsOffsetY = -AWP_SIGHT_Y * AWP_FP_SCALE,
+        adsOffsetZ = -0.42f,
+        useVertexColors = true,
+        hasVerticalForegrip = true,
+        fallbackColorR = 1f,
+        fallbackColorG = 1f,
+        fallbackColorB = 1f
+    )
+
+    val MILITARY_KNIFE_SPEC: WeaponVisualSpec = WeaponVisualSpec(
+        weaponId = "military_knife",
+        meshId = MESH_MILITARY_KNIFE,
+        scale = MILITARY_KNIFE_FP_SCALE,
+        thirdPersonScale = MILITARY_KNIFE_TP_SCALE,
+        gripOffsetX = 0f,
+        gripOffsetY = 0.022f,
+        gripOffsetZ = 0.045f,
+        muzzleOffsetX = 0f,
+        muzzleOffsetY = 0.026f,
+        muzzleOffsetZ = -0.272f,
+        adsOffsetX = -0.088f,
+        adsOffsetY = -0.024f,
+        adsOffsetZ = -0.35f,
+        useVertexColors = true,
+        hasVerticalForegrip = false,
+        fallbackColorR = 1f,
+        fallbackColorG = 1f,
+        fallbackColorB = 1f
+    )
+
+    val UZI_SPEC: WeaponVisualSpec = WeaponVisualSpec(
+        weaponId = "uzi",
+        meshId = MESH_UZI,
+        scale = UZI_FP_SCALE,
+        thirdPersonScale = UZI_TP_SCALE,
+        gripOffsetX = 0f,
+        gripOffsetY = -0.068f,
+        gripOffsetZ = -0.026f,
+        muzzleOffsetX = 0f,
+        muzzleOffsetY = 0.052f,
+        muzzleOffsetZ = -0.294f,
+        adsOffsetX = 0f,
+        adsOffsetY = -UZI_SIGHT_Y * UZI_FP_SCALE,
+        adsOffsetZ = -0.41f,
+        useVertexColors = true,
+        hasVerticalForegrip = false,
+        fallbackColorR = 1f,
+        fallbackColorG = 1f,
+        fallbackColorB = 1f
+    )
+
     private val DEFAULT_FALLBACK_SPEC: WeaponVisualSpec = buildFallbackSpec(
         WeaponCatalog.defaultForSlot(com.sindako.fararena.WeaponSlot.PRIMARY)
     )
@@ -154,6 +308,12 @@ object WeaponVisualRegistry {
                 MESH_BENELLI -> BENELLI_SPEC
                 MESH_M16 -> M16_SPEC
                 MESH_BERETTA -> BERETTA_SPEC
+                MESH_AK47 -> AK47_SPEC
+                MESH_KARAMBIT -> KARAMBIT_SPEC
+                MESH_M24 -> M24_SPEC
+                MESH_AWP -> AWP_SPEC
+                MESH_MILITARY_KNIFE -> MILITARY_KNIFE_SPEC
+                MESH_UZI -> UZI_SPEC
                 else -> buildFallbackSpec(def)
             }
         }
@@ -172,6 +332,12 @@ object WeaponVisualRegistry {
         if (weaponId == MESH_BENELLI) return BENELLI_SPEC
         if (weaponId == MESH_M16) return M16_SPEC
         if (weaponId == MESH_BERETTA) return BERETTA_SPEC
+        if (weaponId == MESH_AK47) return AK47_SPEC
+        if (weaponId == MESH_KARAMBIT) return KARAMBIT_SPEC
+        if (weaponId == MESH_M24) return M24_SPEC
+        if (weaponId == MESH_AWP) return AWP_SPEC
+        if (weaponId == MESH_MILITARY_KNIFE) return MILITARY_KNIFE_SPEC
+        if (weaponId == MESH_UZI) return UZI_SPEC
         val idx = WeaponCatalog.indexOfId(weaponId)
         return resolveForIndex(idx)
     }
