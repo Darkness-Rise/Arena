@@ -1,0 +1,252 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0B0C10"
+    android:orientation="vertical"
+    android:paddingLeft="14dp"
+    android:paddingTop="10dp"
+    android:paddingRight="14dp"
+    android:paddingBottom="10dp">
+
+    <!-- Cabecera unificada -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="8dp">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Ajustes"
+            android:textColor="#F2F5FC"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btn_reset_settings"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginRight="8dp"
+            android:background="@drawable/bg_settings_row"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:text="Restablecer valores"
+            android:textAllCaps="false"
+            android:textColor="#F5A6A0"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btn_settings_back"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:background="@drawable/bg_settings_tab_selected"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingLeft="14dp"
+            android:paddingRight="14dp"
+            android:text="&#8592; Volver"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Barra de pestañas desplazable (API 19) -->
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
+        android:fadingEdge="none"
+        android:overScrollMode="never"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/tab_controls"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginRight="6dp"
+                android:background="@drawable/bg_settings_tab_selected"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingLeft="13dp"
+                android:paddingRight="13dp"
+                android:text="Controles"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/tab_graphics"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginRight="6dp"
+                android:background="@drawable/bg_settings_tab_normal"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingLeft="13dp"
+                android:paddingRight="13dp"
+                android:text="Gráficos"
+                android:textAllCaps="false"
+                android:textColor="#C2CCE2"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/tab_hud"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginRight="6dp"
+                android:background="@drawable/bg_settings_tab_normal"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingLeft="13dp"
+                android:paddingRight="13dp"
+                android:text="HUD / Jugabilidad"
+                android:textAllCaps="false"
+                android:textColor="#C2CCE2"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/tab_skills"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginRight="6dp"
+                android:background="@drawable/bg_settings_tab_normal"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingLeft="13dp"
+                android:paddingRight="13dp"
+                android:text="Habilidades"
+                android:textAllCaps="false"
+                android:textColor="#C2CCE2"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/tab_network"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginRight="6dp"
+                android:background="@drawable/bg_settings_tab_normal"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingLeft="13dp"
+                android:paddingRight="13dp"
+                android:text="Red LAN / Online"
+                android:textAllCaps="false"
+                android:textColor="#C2CCE2"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/tab_audio"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginRight="6dp"
+                android:background="@drawable/bg_settings_tab_normal"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingLeft="13dp"
+                android:paddingRight="13dp"
+                android:text="Audio"
+                android:textAllCaps="false"
+                android:textColor="#C2CCE2"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/tab_accessibility"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:background="@drawable/bg_settings_tab_normal"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingLeft="13dp"
+                android:paddingRight="13dp"
+                android:text="Accesibilidad"
+                android:textAllCaps="false"
+                android:textColor="#C2CCE2"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <!-- Contenedor scrollable único para las 7 secciones -->
+    <ScrollView
+        android:id="@+id/sv_settings_content"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@drawable/bg_settings_card"
+        android:fadeScrollbars="false"
+        android:padding="12dp">
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <LinearLayout
+                android:id="@+id/panel_controls"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <LinearLayout
+                android:id="@+id/panel_graphics"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/panel_hud"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/panel_skills"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/panel_network"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/panel_audio"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/panel_accessibility"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
+        </FrameLayout>
+    </ScrollView>
+
+</LinearLayout>

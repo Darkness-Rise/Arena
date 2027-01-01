@@ -1,0 +1,240 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/far_bg_dark">
+
+    <!-- Fondo oscuro con degradado sutil, halo y cuadrícula táctica -->
+    <com.sindako.fararena.MenuGridBackgroundView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingLeft="18dp"
+        android:paddingTop="10dp"
+        android:paddingRight="18dp"
+        android:paddingBottom="10dp">
+
+        <!-- Cabecera: perfil/apodo (izq) | emblema sin caja + título (centro) | indicador LAN (der) -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <TextView
+                android:id="@+id/tv_menu_nickname"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_gravity="top|start"
+                android:background="@drawable/bg_menu_pill"
+                android:clickable="true"
+                android:ellipsize="end"
+                android:focusable="true"
+                android:gravity="center"
+                android:maxWidth="138dp"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:singleLine="true"
+                android:textColor="@color/menu_text_primary"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal|top"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/ivEmblem"
+                    android:layout_width="50dp"
+                    android:layout_height="50dp"
+                    android:adjustViewBounds="true"
+                    android:background="@null"
+                    android:contentDescription="@string/emblem_desc"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_far_emblem" />
+
+                <TextView
+                    android:id="@+id/tvTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:gravity="center"
+                    android:text="@string/app_name"
+                    android:textColor="@color/menu_text_primary"
+                    android:textSize="19sp"
+                    android:textStyle="bold" />
+
+                <View
+                    android:layout_width="76dp"
+                    android:layout_height="2dp"
+                    android:layout_marginTop="2dp"
+                    android:background="@color/far_accent" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tv_menu_lan_status"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_gravity="top|end"
+                android:background="@drawable/bg_menu_pill"
+                android:clickable="true"
+                android:ellipsize="end"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingLeft="11dp"
+                android:paddingRight="11dp"
+                android:singleLine="true"
+                android:textColor="@color/menu_text_secondary"
+                android:textSize="11sp" />
+        </FrameLayout>
+
+        <!-- Zona principal en 3 columnas: Equipamiento | Jugar + Ajustes | Visor 3D + Skin -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="6dp"
+            android:layout_marginBottom="4dp"
+            android:layout_weight="1"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <!-- Izquierda: Equipamiento compacto -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0.95"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingRight="6dp">
+
+                <Button
+                    android:id="@+id/btnLoadout"
+                    style="@style/FarMenuButtonBase"
+                    android:layout_width="136dp"
+                    android:layout_height="58dp"
+                    android:background="@drawable/bg_menu_loadout_card"
+                    android:minHeight="58dp"
+                    android:text="@string/btn_loadout"
+                    android:textColor="@color/menu_text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Centro: Jugar principal + Ajustes debajo, centrados -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1.15"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingLeft="6dp"
+                android:paddingRight="6dp">
+
+                <Button
+                    android:id="@+id/btnPlay"
+                    style="@style/FarMenuButtonBase"
+                    android:layout_width="172dp"
+                    android:layout_height="56dp"
+                    android:background="@drawable/bg_menu_button_primary"
+                    android:minHeight="56dp"
+                    android:text="@string/btn_play"
+                    android:textColor="@color/menu_text_primary"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnSettings"
+                    style="@style/FarMenuButtonBase"
+                    android:layout_width="144dp"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_menu_button_secondary"
+                    android:minHeight="44dp"
+                    android:text="@string/btn_settings"
+                    android:textColor="@color/menu_text_secondary"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <!-- Derecha: visor 3D flotante (sin caja negra) + botón Skin alineado al halo -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1.25"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingLeft="6dp">
+
+                <com.sindako.fararena.MenuCharacterPreviewView
+                    android:id="@+id/menu_character_preview"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <Button
+                    android:id="@+id/btnSkin"
+                    style="@style/FarMenuButtonBase"
+                    android:layout_width="116dp"
+                    android:layout_height="36dp"
+                    android:layout_marginTop="4dp"
+                    android:background="@drawable/bg_menu_button_secondary"
+                    android:minHeight="36dp"
+                    android:text="@string/btn_skin"
+                    android:textColor="@color/menu_text_primary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_menu_skin_tag"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:maxWidth="148dp"
+                    android:singleLine="true"
+                    android:textColor="@color/menu_text_muted"
+                    android:textSize="10sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Barra inferior: Salir discreto (izq) y versión/FPS (der) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnExit"
+                style="@style/FarMenuButtonBase"
+                android:layout_width="90dp"
+                android:layout_height="34dp"
+                android:background="@drawable/bg_menu_button_exit"
+                android:minHeight="34dp"
+                android:text="@string/btn_exit"
+                android:textColor="@color/menu_text_exit"
+                android:textSize="12sp" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/tv_menu_version"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:singleLine="true"
+                android:textColor="@color/menu_text_muted"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+</FrameLayout>

@@ -1,0 +1,538 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#090A12">
+
+    <!-- Escenario 3D central/pantalla completa interactivo sobre superficie táctica -->
+    <com.sindako.fararena.WeaponShowcase3dView
+        android:id="@+id/picker_weapon_stage"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Capas tácticas flotantes estilo Blood Strike -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingLeft="12dp"
+        android:paddingTop="8dp"
+        android:paddingRight="12dp"
+        android:paddingBottom="8dp">
+
+        <!-- Barra superior compacta: ← + título de ranura + chip de equipada -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
+            android:layout_marginBottom="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btn_picker_back"
+                android:layout_width="40dp"
+                android:layout_height="34dp"
+                android:background="@drawable/bg_armory_action_secondary"
+                android:minHeight="34dp"
+                android:minWidth="0dp"
+                android:padding="0dp"
+                android:text="←"
+                android:textAllCaps="false"
+                android:textColor="@color/menu_text_primary"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_picker_slot_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="10dp"
+                android:singleLine="true"
+                android:textColor="@color/menu_text_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_picker_slot_subtitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="10dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="@color/menu_text_muted"
+                android:textSize="10.5sp" />
+
+            <TextView
+                android:id="@+id/tv_picker_confirm_status"
+                android:layout_width="wrap_content"
+                android:layout_height="26dp"
+                android:background="@drawable/bg_armory_panel"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxWidth="220dp"
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp"
+                android:singleLine="true"
+                android:textColor="@color/menu_text_secondary"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <!-- Cuerpo principal: rail izq + lista vertical | zona 3D + stats flotantes + acciones -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <!-- Rail vertical izquierdo de categorías -->
+            <ScrollView
+                android:layout_width="76dp"
+                android:layout_height="match_parent"
+                android:layout_marginRight="6dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/layout_picker_tabs"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+
+            <!-- Lista vertical compacta de armas (ListView + ViewHolder reciclado) -->
+            <ListView
+                android:id="@+id/lv_picker_weapons"
+                android:layout_width="184dp"
+                android:layout_height="match_parent"
+                android:layout_marginRight="10dp"
+                android:cacheColorHint="@android:color/transparent"
+                android:divider="@android:color/transparent"
+                android:dividerHeight="5dp"
+                android:listSelector="@android:color/transparent"
+                android:scrollbars="none" />
+
+            <!-- Columna derecha flotante: overlay stats superior | escenario 3D libre | acciones inferiores -->
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1">
+
+                <!-- Overlay superior transparente: nombre, tags cortos y stats en 2 columnas -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="top"
+                    android:background="@drawable/bg_armory_floating_glass"
+                    android:orientation="vertical"
+                    android:paddingLeft="11dp"
+                    android:paddingTop="7dp"
+                    android:paddingRight="11dp"
+                    android:paddingBottom="7dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tv_detail_weapon_name"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:singleLine="true"
+                            android:textColor="@color/menu_text_primary"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_detail_category_tag"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginLeft="6dp"
+                            android:background="#66222844"
+                            android:paddingLeft="6dp"
+                            android:paddingTop="2dp"
+                            android:paddingRight="6dp"
+                            android:paddingBottom="2dp"
+                            android:singleLine="true"
+                            android:textColor="#D6DDF0"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_detail_mode_tag"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginLeft="4dp"
+                            android:background="#663634B8"
+                            android:paddingLeft="6dp"
+                            android:paddingTop="2dp"
+                            android:paddingRight="6dp"
+                            android:paddingBottom="2dp"
+                            android:singleLine="true"
+                            android:textColor="#DCD9FF"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_detail_equipped_badge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginLeft="4dp"
+                            android:background="#AA166B52"
+                            android:paddingLeft="6dp"
+                            android:paddingTop="2dp"
+                            android:paddingRight="6dp"
+                            android:paddingBottom="2dp"
+                            android:singleLine="true"
+                            android:text="@string/badge_equipped"
+                            android:textColor="#FFFFFF"
+                            android:textSize="9sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <!-- Stats en 2 columnas: Col 1 (Daño, Alcance, Cadencia) | Col 2 (Control, Movilidad, Precisión) -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="5dp"
+                        android:baselineAligned="false"
+                        android:orientation="horizontal">
+
+                        <!-- Columna 1 -->
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginRight="10dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <!-- Daño -->
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginBottom="3dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="52dp"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/stat_damage"
+                                    android:textColor="@color/menu_text_secondary"
+                                    android:textSize="9.5sp" />
+
+                                <ProgressBar
+                                    android:id="@+id/pb_stat_damage"
+                                    style="?android:attr/progressBarStyleHorizontal"
+                                    android:layout_width="0dp"
+                                    android:layout_height="4.5dp"
+                                    android:layout_marginLeft="3dp"
+                                    android:layout_marginRight="5dp"
+                                    android:layout_weight="1"
+                                    android:indeterminate="false"
+                                    android:max="100"
+                                    android:progressDrawable="@drawable/progress_armory_stat" />
+
+                                <TextView
+                                    android:id="@+id/tv_val_damage"
+                                    android:layout_width="34dp"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="end"
+                                    android:singleLine="true"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="9.5sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+
+                            <!-- Alcance -->
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginBottom="3dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="52dp"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/stat_range"
+                                    android:textColor="@color/menu_text_secondary"
+                                    android:textSize="9.5sp" />
+
+                                <ProgressBar
+                                    android:id="@+id/pb_stat_range"
+                                    style="?android:attr/progressBarStyleHorizontal"
+                                    android:layout_width="0dp"
+                                    android:layout_height="4.5dp"
+                                    android:layout_marginLeft="3dp"
+                                    android:layout_marginRight="5dp"
+                                    android:layout_weight="1"
+                                    android:indeterminate="false"
+                                    android:max="100"
+                                    android:progressDrawable="@drawable/progress_armory_stat" />
+
+                                <TextView
+                                    android:id="@+id/tv_val_range"
+                                    android:layout_width="34dp"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="end"
+                                    android:singleLine="true"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="9.5sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+
+                            <!-- Cadencia -->
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="52dp"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/stat_fire_rate"
+                                    android:textColor="@color/menu_text_secondary"
+                                    android:textSize="9.5sp" />
+
+                                <ProgressBar
+                                    android:id="@+id/pb_stat_fire_rate"
+                                    style="?android:attr/progressBarStyleHorizontal"
+                                    android:layout_width="0dp"
+                                    android:layout_height="4.5dp"
+                                    android:layout_marginLeft="3dp"
+                                    android:layout_marginRight="5dp"
+                                    android:layout_weight="1"
+                                    android:indeterminate="false"
+                                    android:max="100"
+                                    android:progressDrawable="@drawable/progress_armory_stat" />
+
+                                <TextView
+                                    android:id="@+id/tv_val_fire_rate"
+                                    android:layout_width="34dp"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="end"
+                                    android:singleLine="true"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="9.5sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+                        </LinearLayout>
+
+                        <!-- Columna 2 -->
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <!-- Control -->
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginBottom="3dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="52dp"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/stat_control"
+                                    android:textColor="@color/menu_text_secondary"
+                                    android:textSize="9.5sp" />
+
+                                <ProgressBar
+                                    android:id="@+id/pb_stat_control"
+                                    style="?android:attr/progressBarStyleHorizontal"
+                                    android:layout_width="0dp"
+                                    android:layout_height="4.5dp"
+                                    android:layout_marginLeft="3dp"
+                                    android:layout_marginRight="5dp"
+                                    android:layout_weight="1"
+                                    android:indeterminate="false"
+                                    android:max="100"
+                                    android:progressDrawable="@drawable/progress_armory_stat" />
+
+                                <TextView
+                                    android:id="@+id/tv_val_control"
+                                    android:layout_width="34dp"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="end"
+                                    android:singleLine="true"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="9.5sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+
+                            <!-- Movilidad -->
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginBottom="3dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="52dp"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/stat_mobility"
+                                    android:textColor="@color/menu_text_secondary"
+                                    android:textSize="9.5sp" />
+
+                                <ProgressBar
+                                    android:id="@+id/pb_stat_mobility"
+                                    style="?android:attr/progressBarStyleHorizontal"
+                                    android:layout_width="0dp"
+                                    android:layout_height="4.5dp"
+                                    android:layout_marginLeft="3dp"
+                                    android:layout_marginRight="5dp"
+                                    android:layout_weight="1"
+                                    android:indeterminate="false"
+                                    android:max="100"
+                                    android:progressDrawable="@drawable/progress_armory_stat" />
+
+                                <TextView
+                                    android:id="@+id/tv_val_mobility"
+                                    android:layout_width="34dp"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="end"
+                                    android:singleLine="true"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="9.5sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+
+                            <!-- Precisión -->
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="52dp"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/stat_accuracy"
+                                    android:textColor="@color/menu_text_secondary"
+                                    android:textSize="9.5sp" />
+
+                                <ProgressBar
+                                    android:id="@+id/pb_stat_accuracy"
+                                    style="?android:attr/progressBarStyleHorizontal"
+                                    android:layout_width="0dp"
+                                    android:layout_height="4.5dp"
+                                    android:layout_marginLeft="3dp"
+                                    android:layout_marginRight="5dp"
+                                    android:layout_weight="1"
+                                    android:indeterminate="false"
+                                    android:max="100"
+                                    android:progressDrawable="@drawable/progress_armory_stat" />
+
+                                <TextView
+                                    android:id="@+id/tv_val_accuracy"
+                                    android:layout_width="34dp"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="end"
+                                    android:singleLine="true"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="9.5sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tv_detail_summary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:ellipsize="end"
+                        android:singleLine="true"
+                        android:textColor="@color/menu_text_muted"
+                        android:textSize="9.5sp" />
+                </LinearLayout>
+
+                <!-- Ficha inline translúcida al pulsar "Modificar" (sin diálogos pesados) -->
+                <LinearLayout
+                    android:id="@+id/ll_picker_mod_panel"
+                    android:layout_width="250dp"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|start"
+                    android:layout_marginBottom="46dp"
+                    android:background="@drawable/bg_loadout_panel"
+                    android:orientation="vertical"
+                    android:padding="10dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tv_mod_panel_title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:singleLine="true"
+                        android:textColor="#A4A1FF"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_mod_panel_body"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/menu_text_secondary"
+                        android:textSize="10sp" />
+                </LinearLayout>
+
+                <!-- Acciones inferiores flotantes: pista de rotación | Modificar | Equipar / Equipado -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:singleLine="true"
+                        android:text="Arrastra para rotar 3D"
+                        android:textColor="#7F8BA8"
+                        android:textSize="9.5sp" />
+
+                    <Button
+                        android:id="@+id/btn_picker_modify"
+                        android:layout_width="104dp"
+                        android:layout_height="38dp"
+                        android:layout_marginRight="8dp"
+                        android:background="@drawable/bg_armory_action_secondary"
+                        android:minHeight="38dp"
+                        android:text="Modificar"
+                        android:textAllCaps="false"
+                        android:textColor="@color/menu_text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btn_picker_equip"
+                        android:layout_width="126dp"
+                        android:layout_height="38dp"
+                        android:background="@drawable/bg_menu_button_primary"
+                        android:minHeight="38dp"
+                        android:text="@string/btn_equip_weapon"
+                        android:textAllCaps="false"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </FrameLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+</FrameLayout>

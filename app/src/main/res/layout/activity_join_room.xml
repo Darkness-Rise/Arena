@@ -1,0 +1,589 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0B0B0A"
+    android:orientation="vertical"
+    android:paddingLeft="20dp"
+    android:paddingTop="12dp"
+    android:paddingRight="20dp"
+    android:paddingBottom="12dp">
+
+    <LinearLayout
+        android:id="@+id/ll_join_browser"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <!-- Cabecera con selector de pestañas Online / LAN claramente separadas -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingBottom="8dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginRight="14dp"
+                android:text="@string/title_join_room"
+                android:textColor="#F2F4F8"
+                android:textSize="19sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btn_tab_online"
+                android:layout_width="136dp"
+                android:layout_height="40dp"
+                android:layout_marginRight="8dp"
+                android:background="@drawable/bg_settings_tab_selected"
+                android:text="@string/tab_online_rooms"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btn_tab_lan"
+                android:layout_width="126dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_settings_tab_normal"
+                android:text="@string/tab_lan_rooms"
+                android:textAllCaps="false"
+                android:textColor="#B8C2D8"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <Button
+                android:id="@+id/btn_join_back"
+                android:layout_width="88dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_menu_button_secondary"
+                android:text="@string/btn_back"
+                android:textAllCaps="false"
+                android:textColor="#D0D6E4"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- SECCIÓN 1: SALAS ONLINE (código corto FAR-XXXX + relay configurable, lista y estado propios) -->
+        <LinearLayout
+            android:id="@+id/ll_section_online"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_room_panel"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <!-- Estado Online independiente + Endpoint Relay -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingBottom="8dp">
+
+                <TextView
+                    android:id="@+id/tv_online_state_badge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_room_input"
+                    android:paddingLeft="10dp"
+                    android:paddingTop="4dp"
+                    android:paddingRight="10dp"
+                    android:paddingBottom="4dp"
+                    android:text="Desconectado"
+                    android:textColor="#9CA8C2"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_online_relay_label"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="10dp"
+                    android:layout_marginRight="8dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:singleLine="true"
+                    android:text="Relay: relay.fararena.net:45460"
+                    android:textColor="#8A94B0"
+                    android:textSize="11sp" />
+
+                <Button
+                    android:id="@+id/btn_online_relay_config"
+                    android:layout_width="86dp"
+                    android:layout_height="34dp"
+                    android:background="@drawable/bg_stepper_btn"
+                    android:minHeight="34dp"
+                    android:text="Relay"
+                    android:textAllCaps="false"
+                    android:textColor="#D0D6E4"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Barra de acciones Online: Crear sala / Código FAR-XXXX + Unirse por código / Actualizar -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingBottom="8dp">
+
+                <Button
+                    android:id="@+id/btn_online_create_room"
+                    android:layout_width="118dp"
+                    android:layout_height="40dp"
+                    android:layout_marginRight="10dp"
+                    android:background="@drawable/bg_menu_button_primary"
+                    android:text="@string/btn_create_room"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <EditText
+                    android:id="@+id/et_online_code"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginRight="8dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_room_input"
+                    android:hint="@string/hint_room_code"
+                    android:inputType="textCapCharacters|textNoSuggestions"
+                    android:maxLength="10"
+                    android:paddingLeft="10dp"
+                    android:paddingRight="10dp"
+                    android:singleLine="true"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#6B7280"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_online_join_code"
+                    android:layout_width="148dp"
+                    android:layout_height="40dp"
+                    android:layout_marginRight="8dp"
+                    android:background="#2D2B8C"
+                    android:text="@string/btn_join_by_code"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_online_refresh"
+                    android:layout_width="96dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_menu_button_secondary"
+                    android:text="@string/btn_refresh"
+                    android:textAllCaps="false"
+                    android:textColor="#D0D6E4"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Tarjeta de sala Online creada (código FAR-XXXX + botón Copiar + Iniciar/Configurar) -->
+            <LinearLayout
+                android:id="@+id/ll_online_created_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:background="#131926"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="10dp"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tv_online_created_code"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Código: FAR-XXXX"
+                        android:textColor="#8DE5FF"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_online_created_meta"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Conectando al relay..."
+                        android:textColor="#CBD5E1"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btn_online_copy_code"
+                    android:layout_width="110dp"
+                    android:layout_height="38dp"
+                    android:layout_marginRight="8dp"
+                    android:background="#2D2B8C"
+                    android:text="Copiar código"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_online_open_lobby"
+                    android:layout_width="136dp"
+                    android:layout_height="38dp"
+                    android:layout_marginRight="8dp"
+                    android:background="@drawable/bg_menu_button_primary"
+                    android:text="Configurar / Iniciar"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_online_close_room"
+                    android:layout_width="76dp"
+                    android:layout_height="38dp"
+                    android:background="@drawable/bg_menu_button_secondary"
+                    android:text="Cerrar"
+                    android:textAllCaps="false"
+                    android:textColor="#E2B8BC"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tv_online_list_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="Ingresa un código FAR-XXXX o pulsa Crear sala"
+                android:textColor="#9CA8C2"
+                android:textSize="12sp" />
+
+            <ListView
+                android:id="@+id/lv_online_rooms"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:divider="#1A1B18"
+                android:dividerHeight="1dp" />
+        </LinearLayout>
+
+        <!-- SECCIÓN 2: SALAS LAN (descubrimiento UDP local, IP:puerto directa y flujo LAN existente) -->
+        <LinearLayout
+            android:id="@+id/ll_section_lan"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_room_panel"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingBottom="8dp">
+
+                <TextView
+                    android:id="@+id/tv_lan_state_badge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_room_input"
+                    android:paddingLeft="10dp"
+                    android:paddingTop="4dp"
+                    android:paddingRight="10dp"
+                    android:paddingBottom="4dp"
+                    android:text="Desconectado"
+                    android:textColor="#9CA8C2"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <Button
+                    android:id="@+id/btn_lan_create_room"
+                    android:layout_width="126dp"
+                    android:layout_height="38dp"
+                    android:layout_marginRight="8dp"
+                    android:background="@drawable/bg_menu_button_primary"
+                    android:text="Crear sala LAN"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_enter_ip"
+                    android:layout_width="122dp"
+                    android:layout_height="38dp"
+                    android:layout_marginRight="8dp"
+                    android:background="#2D2B8C"
+                    android:text="@string/btn_enter_ip"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_join_refresh"
+                    android:layout_width="96dp"
+                    android:layout_height="38dp"
+                    android:background="@drawable/bg_menu_button_secondary"
+                    android:text="@string/btn_refresh"
+                    android:textAllCaps="false"
+                    android:textColor="#D0D6E4"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tv_join_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="@string/empty_rooms"
+                android:textColor="#9CA8C2"
+                android:textSize="12sp" />
+
+            <ListView
+                android:id="@+id/lv_rooms"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:divider="#1A1B18"
+                android:dividerHeight="1dp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- LOBBY DE ESPERA DE CLIENTE (compartido para espera pre-partida Online o LAN) -->
+    <LinearLayout
+        android:id="@+id/ll_client_waiting_lobby"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingBottom="8dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tv_wait_room_name"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true"
+                    android:text="Sala FAR"
+                    android:textColor="#F2F4F8"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_wait_status"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="CONECTANDO A LA SALA..."
+                    android:textColor="#6EE7B7"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/ll_wait_online_code_bar"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginRight="10dp"
+                android:background="@drawable/bg_room_input"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingLeft="10dp"
+                android:paddingTop="4dp"
+                android:paddingRight="6dp"
+                android:paddingBottom="4dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tv_wait_room_code"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Código: FAR-XXXX"
+                    android:textColor="#8DE5FF"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_wait_copy_code"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginLeft="8dp"
+                    android:background="#2D2B8C"
+                    android:minHeight="34dp"
+                    android:paddingLeft="10dp"
+                    android:paddingRight="10dp"
+                    android:text="@string/btn_copy_code"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/btn_wait_leave"
+                android:layout_width="104dp"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_menu_button_secondary"
+                android:text="Salir"
+                android:textAllCaps="false"
+                android:textColor="#D0D6E4"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_room_panel"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <TextView
+                android:id="@+id/tv_wait_meta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="TDM · Sun Arena · 5 min"
+                android:textColor="#CBD5E1"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/ll_wait_team_selector"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="TU EQUIPO"
+                    android:textColor="#9CA8C2"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal"
+                    android:weightSum="2">
+
+                    <Button
+                        android:id="@+id/btn_wait_team_alpha"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginRight="6dp"
+                        android:layout_weight="1"
+                        android:background="#2B4278"
+                        android:text="Equipo 1 (Azul)"
+                        android:textAllCaps="false"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btn_wait_team_bravo"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginLeft="6dp"
+                        android:layout_weight="1"
+                        android:background="#2B181C"
+                        android:text="Equipo 2 (Rojo)"
+                        android:textAllCaps="false"
+                        android:textColor="#DCB8BC"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="8dp"
+                android:background="#222532" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="JUGADORES EN SALA"
+                    android:textColor="#9CA8C2"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_wait_players_count"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0/8"
+                    android:textColor="#F2F4F8"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/ll_wait_players_list"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="6dp"
+                android:layout_weight="1"
+                android:orientation="vertical" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="Esperando a que el host pulse Iniciar..."
+                android:textColor="#9CA8C2"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+</LinearLayout>

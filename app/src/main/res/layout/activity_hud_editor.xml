@@ -1,0 +1,321 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/hud_editor_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0B0B0A">
+
+    <!-- Lienzo a pantalla completa para la cuadrícula de precisión y arrastre de controles -->
+    <FrameLayout
+        android:id="@+id/hud_editor_canvas_host"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Barra superior mínima: solo toggle de Snap e indicador compacto de estado -->
+    <LinearLayout
+        android:id="@+id/hud_editor_top_bar"
+        android:layout_width="wrap_content"
+        android:layout_height="30dp"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_hud_chip"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="8dp"
+        android:paddingRight="8dp">
+
+        <Button
+            android:id="@+id/btn_hud_snap"
+            android:layout_width="wrap_content"
+            android:layout_height="22dp"
+            android:background="@drawable/bg_hud_btn_primary"
+            android:minWidth="68dp"
+            android:paddingLeft="8dp"
+            android:paddingRight="8dp"
+            android:text="SNAP ON"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <View
+            android:layout_width="1dp"
+            android:layout_height="14dp"
+            android:layout_marginLeft="8dp"
+            android:layout_marginRight="8dp"
+            android:background="#30344A" />
+
+        <TextView
+            android:id="@+id/tv_hud_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:singleLine="true"
+            android:text="GRID FINO · LISTO"
+            android:textColor="#B8C0D6"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Cuadro flotante táctico único y movible (estilo Blood Strike) -->
+    <LinearLayout
+        android:id="@+id/hud_floating_panel"
+        android:layout_width="220dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|left"
+        android:background="@drawable/bg_hud_floating_panel"
+        android:clickable="true"
+        android:focusable="true"
+        android:orientation="vertical">
+
+        <!-- Cabecera arrastrable con nombre corto del control y botón colapsar/minimizar -->
+        <LinearLayout
+            android:id="@+id/hud_floating_header"
+            android:layout_width="match_parent"
+            android:layout_height="32dp"
+            android:background="@drawable/bg_hud_floating_header"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="8dp"
+            android:paddingRight="4dp">
+
+            <TextView
+                android:id="@+id/tv_hud_drag_grip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingRight="6dp"
+                android:text="≡"
+                android:textColor="#7D85A8"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_hud_selected"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:text="DISPARAR"
+                android:textColor="#F2F4FA"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btn_hud_collapse"
+                android:layout_width="28dp"
+                android:layout_height="24dp"
+                android:background="@drawable/bg_stepper_btn"
+                android:padding="0dp"
+                android:text="−"
+                android:textColor="#E2E6F2"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <View
+            android:id="@+id/hud_floating_divider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#2E3148" />
+
+        <!-- Cuerpo colapsable del cuadro flotante -->
+        <LinearLayout
+            android:id="@+id/hud_floating_body"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingLeft="8dp"
+            android:paddingTop="8dp"
+            android:paddingRight="8dp"
+            android:paddingBottom="8dp">
+
+            <!-- Fila Escala (40% - 160%, paso 5%) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="28dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Escala"
+                    android:textColor="#BFC6DC"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_scale_dec"
+                    android:layout_width="30dp"
+                    android:layout_height="26dp"
+                    android:background="@drawable/bg_stepper_btn"
+                    android:padding="0dp"
+                    android:text="&lt;"
+                    android:textColor="#F2F4FA"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_hud_scale"
+                    android:layout_width="46dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:singleLine="true"
+                    android:text="100%"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_scale_inc"
+                    android:layout_width="30dp"
+                    android:layout_height="26dp"
+                    android:background="@drawable/bg_stepper_btn"
+                    android:padding="0dp"
+                    android:text="&gt;"
+                    android:textColor="#F2F4FA"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Fila Opacidad (10% - 100%, paso 5%) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="28dp"
+                android:layout_marginTop="5dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Opacidad"
+                    android:textColor="#BFC6DC"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_alpha_dec"
+                    android:layout_width="30dp"
+                    android:layout_height="26dp"
+                    android:background="@drawable/bg_stepper_btn"
+                    android:padding="0dp"
+                    android:text="&lt;"
+                    android:textColor="#F2F4FA"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_hud_alpha"
+                    android:layout_width="46dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:singleLine="true"
+                    android:text="85%"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_alpha_inc"
+                    android:layout_width="30dp"
+                    android:layout_height="26dp"
+                    android:background="@drawable/bg_stepper_btn"
+                    android:padding="0dp"
+                    android:text="&gt;"
+                    android:textColor="#F2F4FA"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Fila Visibilidad (ON/OFF para cualquier control, incluido DISP 2) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="28dp"
+                android:layout_marginTop="5dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Visibilidad"
+                    android:textColor="#BFC6DC"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_hud_visible"
+                    android:layout_width="106dp"
+                    android:layout_height="26dp"
+                    android:background="@drawable/bg_hud_btn_primary"
+                    android:padding="0dp"
+                    android:text="VISIBLE"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="7dp"
+                android:background="#2A2D42" />
+
+            <!-- Acciones de sesión: Reiniciar, Salir (descartar) y Guardar -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="28dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_hud_reset"
+                    android:layout_width="0dp"
+                    android:layout_height="28dp"
+                    android:layout_marginRight="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_stepper_btn"
+                    android:padding="0dp"
+                    android:text="Reiniciar"
+                    android:textAllCaps="false"
+                    android:textColor="#D6DCF0"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_hud_cancel"
+                    android:layout_width="0dp"
+                    android:layout_height="28dp"
+                    android:layout_marginRight="5dp"
+                    android:layout_weight="0.85"
+                    android:background="@drawable/bg_hud_btn_off"
+                    android:padding="0dp"
+                    android:text="Salir"
+                    android:textAllCaps="false"
+                    android:textColor="#F2CDD2"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_hud_save"
+                    android:layout_width="0dp"
+                    android:layout_height="28dp"
+                    android:layout_weight="1.05"
+                    android:background="@drawable/bg_hud_btn_primary"
+                    android:padding="0dp"
+                    android:text="Guardar"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+</FrameLayout>

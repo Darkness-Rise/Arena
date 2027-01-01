@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FAR: Arena FPS</string>
+    <string name="emblem_desc">Emblema de FAR: Arena FPS</string>
+    <string name="splash_status">Inicializando Arena OpenGL ES 2.0...</string>
+    <string name="btn_enter">ENTRAR</string>
+
+    <string name="btn_play">Jugar</string>
+    <string name="btn_loadout">Equipamiento</string>
+    <string name="btn_skin">Skin</string>
+    <string name="btn_skins">Skins</string>
+    <string name="btn_settings">Ajustes</string>
+    <string name="btn_exit">Salir</string>
+    <string name="btn_back">Volver</string>
+
+    <string name="title_play_mode">Seleccionar modo</string>
+    <string name="btn_create_room">Crear sala</string>
+    <string name="btn_join_room">Unirse</string>
+    <string name="btn_practice_offline">Práctica offline</string>
+
+    <string name="title_create_room">Crear sala LAN</string>
+    <string name="label_room_name">Nombre de la sala</string>
+    <string name="hint_room_name">Sala FAR</string>
+    <string name="label_round_time">Tiempo de ronda</string>
+    <string name="label_password_optional">Contraseña (opcional, vacío = pública)</string>
+    <string name="hint_password_optional">Sin contraseña</string>
+    <string name="btn_start_room">Iniciar</string>
+
+    <string name="title_join_room">Salas Online y LAN</string>
+    <string name="btn_enter_ip">Ingresar IP</string>
+    <string name="btn_refresh">Actualizar</string>
+    <string name="empty_rooms">Escaneando salas UDP en la red local...</string>
+    <string name="tab_online_rooms">Salas Online</string>
+    <string name="tab_lan_rooms">Salas LAN</string>
+    <string name="btn_copy_code">Copiar</string>
+    <string name="btn_join_by_code">Unirse por código</string>
+    <string name="hint_room_code">FAR-XXXX</string>
+
+    <string name="title_loadout">Equipamiento</string>
+    <string name="btn_reset_loadout">Restablecer loadout</string>
+    <string name="title_skins">Skin / Personaje</string>
+    <string name="tab_weapons">Armas</string>
+    <string name="tab_skins">Skin / Personaje</string>
+
+    <string name="title_settings">Ajustes</string>
+    <string name="label_sensitivity">Sensibilidad de cámara</string>
+    <string name="label_volume">Volumen</string>
+    <string name="label_quality">Calidad gráfica</string>
+    <string name="label_fps">Límite de FPS</string>
+
+    <string name="badge_equipped">EQUIPADA</string>
+    <string name="stat_damage">Daño</string>
+    <string name="stat_fire_rate">Cadencia</string>
+    <string name="stat_range">Alcance</string>
+    <string name="stat_accuracy">Precisión</string>
+    <string name="stat_control">Control</string>
+    <string name="stat_mobility">Movilidad</string>
+    <string name="stat_magazine">Cargador</string>
+    <string name="btn_equip_weapon">Equipar</string>
+
+    <string name="title_loadout_upper">EQUIPAMIENTO</string>
+    <string name="btn_reset_short">Restablecer</string>
+    <string name="btn_change">Cambiar</string>
+    <string name="badge_initial">INICIAL</string>
+    <string name="label_initial_slot">CASILLA INICIAL AL ENTRAR</string>
+    <string name="note_loadout_lan_sync">Sincronizado con el botón CAMBIAR ARMA del HUD y el perfil LAN al crear o unirte a una partida.</string>
+
+    <string name="label_game_mode">Modo de partida</string>
+    <string name="mode_ffa_title">Escaramuza FFA</string>
+    <string name="mode_tdm_title">4v4 Sin Respawn</string>
+    <string name="label_kill_limit">Límite de bajas</string>
+    <string name="label_round_format">Formato de rondas</string>
+    <string name="btn_revive">REANIMAR</string>
+    <string name="label_offline_mode">Modo práctica offline:</string>
+    <string name="btn_return_menu">Salir al menú</string>
+    <string name="btn_return_room">Volver a sala</string>
+    <string name="btn_scoreboard">TABLA</string>
+    <string name="btn_close_scoreboard">Cerrar</string>
+    <string name="title_scoreboard">MARCADOR EN VIVO</string>
+    <string name="label_map_arena">MAPA DE ARENA</string>
+    <string name="label_password_compact">Contraseña (opcional)</string>
+    <string name="btn_step_prev">&lt;</string>
+    <string name="btn_step_next">&gt;</string>
+</resources>

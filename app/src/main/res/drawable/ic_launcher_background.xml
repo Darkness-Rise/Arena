@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Base oscura obsidiana (misma paleta que MenuGridBackgroundView) -->
+    <path
+        android:fillColor="#080A12"
+        android:pathData="M0,0h108v108h-108z" />
+
+    <!-- Resplandor radial morado (izquierda) en capas concéntricas compatibles con API 19+ -->
+    <path
+        android:fillColor="#167C3AED"
+        android:pathData="M30,52m-46,0a46,46 0,1 1,92 0a46,46 0,1 1,-92 0" />
+    <path
+        android:fillColor="#228B5CF6"
+        android:pathData="M30,52m-34,0a34,34 0,1 1,68 0a34,34 0,1 1,-68 0" />
+    <path
+        android:fillColor="#2E9333EA"
+        android:pathData="M31,52m-23,0a23,23 0,1 1,46 0a23,23 0,1 1,-46 0" />
+    <path
+        android:fillColor="#26A855F7"
+        android:pathData="M32,52m-14,0a14,14 0,1 1,28 0a14,14 0,1 1,-28 0" />
+
+    <!-- Resplandor radial cian eléctrico (derecha) en capas concéntricas compatibles con API 19+ -->
+    <path
+        android:fillColor="#1406B6D4"
+        android:pathData="M78,56m-44,0a44,44 0,1 1,88 0a44,44 0,1 1,-88 0" />
+    <path
+        android:fillColor="#2006B6D4"
+        android:pathData="M78,56m-32,0a32,32 0,1 1,64 0a32,32 0,1 1,-64 0" />
+    <path
+        android:fillColor="#2A22D3EE"
+        android:pathData="M77,56m-22,0a22,22 0,1 1,44 0a22,22 0,1 1,-44 0" />
+    <path
+        android:fillColor="#2267E8F9"
+        android:pathData="M76,56m-13,0a13,13 0,1 1,26 0a13,13 0,1 1,-26 0" />
+
+    <!-- Halo central índigo suave para unir ambas luces detrás de Ashura -->
+    <path
+        android:fillColor="#184F46E5"
+        android:pathData="M54,50m-28,0a28,28 0,1 1,56 0a28,28 0,1 1,-56 0" />
+
+    <!-- Cuadrícula táctica secundaria (paso 9dp) -->
+    <path
+        android:pathData="M9,0v108M18,0v108M36,0v108M45,0v108M63,0v108M72,0v108M90,0v108M99,0v108M0,9h108M0,18h108M0,36h108M0,45h108M0,63h108M0,72h108M0,90h108M0,99h108"
+        android:strokeColor="#14FFFFFF"
+        android:strokeWidth="0.45" />
+
+    <!-- Cuadrícula táctica principal (paso 27dp) -->
+    <path
+        android:pathData="M27,0v108M54,0v108M81,0v108M0,27h108M0,54h108M0,81h108"
+        android:strokeColor="#2C8A93E8"
+        android:strokeWidth="0.7" />
+</vector>

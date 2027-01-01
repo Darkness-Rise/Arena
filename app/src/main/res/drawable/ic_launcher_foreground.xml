@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Capa foreground Ashura voxel (432x432 RGBA) ajustada dentro del círculo seguro (~19% margen) -->
+    <item>
+        <bitmap
+            android:gravity="fill"
+            android:src="@drawable/ic_ashura_fg" />
+    </item>
+</layer-list>
