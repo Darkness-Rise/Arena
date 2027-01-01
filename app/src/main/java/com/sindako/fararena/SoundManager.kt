@@ -115,12 +115,14 @@ object SoundManager {
 
     private var pitchVariantCounter: Int = 0
 
-    // Música de menú dedicada con MediaPlayer (independiente de SoundPool)
-    private const val MENU_MUSIC_PAUSE_DEBOUNCE_MS: Long = 120L
+    // Música de menú dedicada con MediaPlayer (singleton de proceso, independiente de SoundPool)
+    private const val MENU_MUSIC_PAUSE_DEBOUNCE_MS: Long = 150L
     private const val MENU_MUSIC_BASE_GAIN: Float = 0.80f
     private val mainHandler: Handler = Handler(Looper.getMainLooper())
     private var menuPlayer: MediaPlayer? = null
-    private var menuPlayerReady: Boolean = false
+    private var isMenuPrepared: Boolean = false
+    private var isMenuPreparing: Boolean = false
+    private var lastAppliedMusicVol: Float = -1f
     private var menuStartedCount: Int = 0
     private var menuResumedCount: Int = 0
     private var inMatch: Boolean = false
@@ -138,14 +140,17 @@ object SoundManager {
     }
 
     fun releaseRef() {
+        val shouldSchedulePause: Boolean
         synchronized(lifecycleLock) {
             if (refCount > 0) {
                 refCount--
             }
-            if (refCount <= 0) {
-                refCount = 0
-                releaseLocked()
-            }
+            // Mantiene el singleton (SoundPool + MediaPlayer preparados) vivo durante todo el proceso
+            // para evitar recargas de R.raw.* al navegar entre Activities.
+            shouldSchedulePause = refCount == 0 && menuStartedCount == 0 && menuResumedCount == 0
+        }
+        if (shouldSchedulePause) {
+            schedulePauseMenuMusic()
         }
     }
 
@@ -178,6 +183,7 @@ object SoundManager {
     }
 
     fun onMenuActivityStarted() {
+        mainHandler.removeCallbacks(pauseMenuMusicRunnable)
         synchronized(lifecycleLock) {
             menuStartedCount++
         }
@@ -204,22 +210,20 @@ object SoundManager {
             shouldSchedulePause = menuResumedCount == 0
         }
         if (shouldSchedulePause) {
-            mainHandler.removeCallbacks(pauseMenuMusicRunnable)
-            mainHandler.postDelayed(pauseMenuMusicRunnable, MENU_MUSIC_PAUSE_DEBOUNCE_MS)
+            schedulePauseMenuMusic()
         }
     }
 
     fun onMenuActivityStopped() {
-        val shouldPauseImmediately: Boolean
+        val shouldSchedulePause: Boolean
         synchronized(lifecycleLock) {
             if (menuStartedCount > 0) {
                 menuStartedCount--
             }
-            shouldPauseImmediately = menuStartedCount == 0 && menuResumedCount == 0
+            shouldSchedulePause = menuStartedCount == 0 && menuResumedCount == 0
         }
-        if (shouldPauseImmediately) {
-            mainHandler.removeCallbacks(pauseMenuMusicRunnable)
-            pauseMenuMusicNow()
+        if (shouldSchedulePause) {
+            schedulePauseMenuMusic()
         }
     }
 
@@ -228,63 +232,130 @@ object SoundManager {
         synchronized(lifecycleLock) {
             inMatch = active
             if (active) {
-                releaseMenuMusicLocked()
+                pauseMenuMusicLocked()
             }
         }
     }
 
+    private fun schedulePauseMenuMusic() {
+        mainHandler.removeCallbacks(pauseMenuMusicRunnable)
+        mainHandler.postDelayed(pauseMenuMusicRunnable, MENU_MUSIC_PAUSE_DEBOUNCE_MS)
+    }
+
     private fun startOrResumeMenuMusicLocked(appCtx: Context) {
-        if (menuPlayer == null) {
-            val mp = try {
-                MediaPlayer.create(appCtx, R.raw.bgm_menu)
-            } catch (_: Exception) {
-                null
-            } ?: return
-            mp.isLooping = true
-            mp.setOnErrorListener { failedMp, _, _ ->
-                synchronized(lifecycleLock) {
-                    if (menuPlayer === failedMp) {
-                        releaseMenuMusicLocked()
+        val existing = menuPlayer
+        if (existing == null) {
+            val mp = MediaPlayer()
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    applyMenuAudioAttributesLollipop(mp)
+                } else {
+                    @Suppress("DEPRECATION")
+                    mp.setAudioStreamType(AudioManager.STREAM_MUSIC)
+                }
+                val afd = appCtx.resources.openRawResourceFd(R.raw.bgm_menu) ?: run {
+                    mp.release()
+                    return
+                }
+                try {
+                    mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                } finally {
+                    try {
+                        afd.close()
+                    } catch (_: Exception) {
                     }
                 }
-                true
+                mp.isLooping = true
+                mp.setOnPreparedListener { preparedMp ->
+                    synchronized(lifecycleLock) {
+                        if (menuPlayer !== preparedMp) return@synchronized
+                        isMenuPreparing = false
+                        isMenuPrepared = true
+                        lastAppliedMusicVol = -1f
+                        applyMenuMusicVolumeLocked()
+                        if (!inMatch && menuResumedCount > 0) {
+                            try {
+                                if (!preparedMp.isPlaying) {
+                                    preparedMp.start()
+                                }
+                            } catch (_: Exception) {
+                                releaseMenuMusicLocked()
+                            }
+                        }
+                    }
+                }
+                mp.setOnErrorListener { failedMp, _, _ ->
+                    synchronized(lifecycleLock) {
+                        if (menuPlayer === failedMp) {
+                            releaseMenuMusicLocked()
+                        }
+                    }
+                    true
+                }
+                menuPlayer = mp
+                isMenuPrepared = false
+                isMenuPreparing = true
+                lastAppliedMusicVol = -1f
+                mp.prepareAsync()
+            } catch (_: Exception) {
+                isMenuPrepared = false
+                isMenuPreparing = false
+                menuPlayer = null
+                try {
+                    mp.release()
+                } catch (_: Exception) {
+                }
             }
-            menuPlayer = mp
-            menuPlayerReady = true
+            return
         }
+
+        if (!isMenuPrepared || isMenuPreparing) return
         applyMenuMusicVolumeLocked()
-        val mp = menuPlayer ?: return
-        if (!menuPlayerReady) return
         try {
-            if (!mp.isPlaying) {
-                mp.start()
+            if (!existing.isPlaying) {
+                existing.start()
             }
         } catch (_: Exception) {
             releaseMenuMusicLocked()
         }
     }
 
+    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
+    private fun applyMenuAudioAttributesLollipop(mp: MediaPlayer) {
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_GAME)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+        mp.setAudioAttributes(attrs)
+    }
+
     private fun pauseMenuMusicNow() {
         synchronized(lifecycleLock) {
-            if (menuResumedCount > 0 && !inMatch) return
-            val mp = menuPlayer ?: return
-            if (!menuPlayerReady) return
-            try {
-                if (mp.isPlaying) {
-                    mp.pause()
-                }
-            } catch (_: Exception) {
-                releaseMenuMusicLocked()
+            if ((menuResumedCount > 0 || menuStartedCount > 0) && !inMatch) return
+            pauseMenuMusicLocked()
+        }
+    }
+
+    private fun pauseMenuMusicLocked() {
+        val mp = menuPlayer ?: return
+        if (!isMenuPrepared) return
+        try {
+            if (mp.isPlaying) {
+                mp.pause()
             }
+        } catch (_: Exception) {
+            releaseMenuMusicLocked()
         }
     }
 
     private fun applyMenuMusicVolumeLocked() {
         val mp = menuPlayer ?: return
-        if (!menuPlayerReady) return
+        if (!isMenuPrepared) return
         val vol = (masterGain * musicGain * MENU_MUSIC_BASE_GAIN).coerceIn(0f, 1f)
+        if (vol == lastAppliedMusicVol) return
         try {
             mp.setVolume(vol, vol)
+            lastAppliedMusicVol = vol
         } catch (_: Exception) {
         }
     }
@@ -292,7 +363,9 @@ object SoundManager {
     private fun releaseMenuMusicLocked() {
         val mp = menuPlayer ?: return
         menuPlayer = null
-        menuPlayerReady = false
+        isMenuPrepared = false
+        isMenuPreparing = false
+        lastAppliedMusicVol = -1f
         try {
             if (mp.isPlaying) {
                 mp.stop()
