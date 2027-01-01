@@ -47,6 +47,7 @@ class MenuCharacterPreviewView @JvmOverloads constructor(
         setEGLConfigChooser(8, 8, 8, 8, 16, 0)
         holder.setFormat(PixelFormat.TRANSLUCENT)
         setZOrderOnTop(true)
+        preserveEGLContextOnPause = true
         setRenderer(rendererImpl)
         renderMode = RENDERMODE_CONTINUOUSLY
         isFocusable = false
@@ -200,6 +201,9 @@ class MenuCharacterPreviewView @JvmOverloads constructor(
         private var activeStanceClass: Int = PlayerAnimator.resolveThirdPersonStance(activeWeaponSpec.meshId)
         private var activeFists: Boolean = false
         private var activeShowWeapon: Boolean = true
+        private var activeCustomSkinPath: String = ""
+        private var activeFallbackSkinId: Int = -1
+        private var activeLinearFilter: Boolean = false
 
         // Control de rotación táctil (hilo UI escribe targetYawDeg, hilo GL suaviza)
         @Volatile
@@ -269,6 +273,7 @@ class MenuCharacterPreviewView @JvmOverloads constructor(
             playerRig.uploadToGpu()
             weaponMeshBank.uploadToGpu()
             playerRigRenderer.uploadToGpu()
+            playerRigRenderer.resetTextureCache()
             uploadPedestalVbo()
 
             Matrix.setLookAtM(viewMatrix, 0, camX, camY, camZ, 0f, 0.90f, 0f, 0f, 1f, 0f)
@@ -342,7 +347,7 @@ class MenuCharacterPreviewView @JvmOverloads constructor(
             )
 
             // 3. Personaje 3D
-            if (rigProgram != 0 && skinTexId != 0) {
+            if (rigProgram != 0 && skinTexId > 0) {
                 GLES20.glUseProgram(rigProgram)
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
                 GLES20.glUniform1i(rigTextureHandle, 0)
@@ -355,6 +360,7 @@ class MenuCharacterPreviewView @JvmOverloads constructor(
                 GLES20.glEnableVertexAttribArray(rigNormalHandle)
                 GLES20.glEnableVertexAttribArray(rigTexCoordHandle)
 
+                playerRigRenderer.resetTextureCache()
                 playerRigRenderer.drawCharacter(
                     animator = animator,
                     armModel = activeArmModel,
@@ -422,12 +428,22 @@ class MenuCharacterPreviewView @JvmOverloads constructor(
             activeStanceClass = PlayerAnimator.resolveThirdPersonStance(weaponSpec.meshId)
             activeFists = weaponSpec.meshId == WeaponVisualRegistry.MESH_FISTS
 
-            if (skinTexId != 0) {
-                texIdScratch[0] = skinTexId
-                GLES20.glDeleteTextures(1, texIdScratch, 0)
-                skinTexId = 0
+            val needTextureReload = skinTexId == 0 ||
+                activeCustomSkinPath != path ||
+                activeFallbackSkinId != fallbackId ||
+                activeLinearFilter != linear
+            if (needTextureReload) {
+                if (skinTexId != 0) {
+                    texIdScratch[0] = skinTexId
+                    GLES20.glDeleteTextures(1, texIdScratch, 0)
+                    skinTexId = 0
+                }
+                playerRigRenderer.resetTextureCache()
+                skinTexId = SkinRepository.loadSkinTexture(path, fallbackId, linear)
+                activeCustomSkinPath = path
+                activeFallbackSkinId = fallbackId
+                activeLinearFilter = linear
             }
-            skinTexId = SkinRepository.loadSkinTexture(path, fallbackId, linear)
         }
 
         private fun drawPedestal() {
@@ -583,9 +599,11 @@ class MenuCharacterPreviewView @JvmOverloads constructor(
                 GLES20.glDeleteProgram(pedestalProgram)
                 pedestalProgram = 0
             }
+            playerRigRenderer.resetTextureCache()
             playerRigRenderer.release()
             weaponMeshBank.release()
             playerRig.release()
+            activeFallbackSkinId = -1
             pendingConfigReload = true
         }
 

@@ -286,6 +286,7 @@ class SplashCombatView @JvmOverloads constructor(
             playerRig.uploadToGpu()
             weaponMeshBank.uploadToGpu()
             playerRigRenderer.uploadToGpu()
+            playerRigRenderer.resetTextureCache()
             uploadDynamicFxVbo()
 
             for (i in 0 until SOLDIER_COUNT) {
@@ -364,6 +365,7 @@ class SplashCombatView @JvmOverloads constructor(
                 GLES20.glEnableVertexAttribArray(rigPosHandle)
                 GLES20.glEnableVertexAttribArray(rigNormalHandle)
                 GLES20.glEnableVertexAttribArray(rigTexCoordHandle)
+                playerRigRenderer.resetTextureCache()
 
                 for (i in 0 until SOLDIER_COUNT) {
                     val texId = skinTexIds[i]

@@ -252,11 +252,7 @@ class MenuActivity : Activity() {
         val thread = lanScanThread
         lanScanThread = null
         if (thread != null && thread !== Thread.currentThread()) {
-            try {
-                thread.join(350L)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-            }
+            thread.interrupt()
         }
         try {
             if (multicastLock?.isHeld == true) {
@@ -274,6 +270,13 @@ class MenuActivity : Activity() {
                 broadcast = true
                 soTimeout = 200
                 bind(InetSocketAddress(NetworkManager.DISCOVERY_PORT))
+            }
+            if (!lanScanning) {
+                try {
+                    sock.close()
+                } catch (_: Exception) {
+                }
+                return
             }
             lanSocket = sock
         } catch (_: Exception) {

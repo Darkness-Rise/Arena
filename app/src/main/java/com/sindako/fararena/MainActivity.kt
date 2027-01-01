@@ -1,12 +1,17 @@
 package com.sindako.fararena
 
+import android.annotation.TargetApi
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Display
+import android.view.Surface
+import android.view.SurfaceHolder
 import android.view.View
 import android.view.Window
 import android.view.WindowManager
@@ -146,6 +151,7 @@ class MainActivity : Activity() {
         val adsSensitivity = SettingsPrefs.getAdsSensitivityRadians(this)
         val quality = SettingsPrefs.getQuality(this)
         val targetFps = SettingsPrefs.getTargetFps(this)
+        applyPreferredRefreshRate(targetFps)
         val interpDelayMs = SettingsPrefs.getInterpDelayMs(this).toLong()
         showNetDebug = SettingsPrefs.isNetStatsOverlayEnabled(this)
         currentWeaponId = weaponId
@@ -290,6 +296,9 @@ class MainActivity : Activity() {
         }
         gameRendererRef = renderer
         val glView = GameSurfaceView(this, renderer)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            registerSurfaceFrameRateCallbackR(glView)
+        }
         gameSurfaceView = glView
         inGameView = true
         networkManager.setRemoteSkinReadyListener {
@@ -435,10 +444,12 @@ class MainActivity : Activity() {
             fov3pDeg = SettingsPrefs.getFov3pDeg(this),
             dynamicFovEnabled = SettingsPrefs.isDynamicFovEnabled(this)
         )
+        val liveTargetFps = SettingsPrefs.getTargetFps(this)
+        applyPreferredRefreshRate(liveTargetFps)
         applyResolutionScale(SettingsPrefs.getResolutionScale(this))
         gameRendererRef?.applyLiveSettings(
             quality = SettingsPrefs.getQuality(this),
-            targetFps = SettingsPrefs.getTargetFps(this),
+            targetFps = liveTargetFps,
             overlayEnabled = SettingsPrefs.isOverlayEnabled(this),
             linearSkinFilter = SettingsPrefs.isLinearTextureFilter(this),
             debugHitboxes = SettingsPrefs.isHitboxDebugWireframeEnabled(this),
@@ -447,6 +458,79 @@ class MainActivity : Activity() {
             fxMuzzleFlashEnabled = SettingsPrefs.isFxMuzzleFlashEnabled(this),
             fxImpactsTracersEnabled = SettingsPrefs.isFxImpactsTracersEnabled(this)
         )
+    }
+
+    private fun applyPreferredRefreshRate(targetFps: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            applyPreferredDisplayModeMarshmallow(targetFps)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val surface = gameSurfaceView?.holder?.surface
+            if (surface != null && surface.isValid) {
+                applySurfaceFrameRateR(surface, targetFps)
+            }
+        }
+    }
+
+    @TargetApi(Build.VERSION_CODES.M)
+    @Suppress("DEPRECATION")
+    private fun applyPreferredDisplayModeMarshmallow(targetFps: Int) {
+        try {
+            val display = windowManager.defaultDisplay ?: return
+            val modes: Array<Display.Mode> = display.supportedModes ?: return
+            if (modes.isEmpty()) return
+            val currentMode = display.mode ?: modes[0]
+            val targetW = currentMode.physicalWidth
+            val targetH = currentMode.physicalHeight
+            val desiredHz = targetFps.toFloat()
+            var bestMode: Display.Mode? = null
+            var bestScore = Float.MAX_VALUE
+            for (i in modes.indices) {
+                val mode = modes[i]
+                if (mode.physicalWidth != targetW || mode.physicalHeight != targetH) continue
+                val hz = mode.refreshRate
+                val diff = if (hz >= desiredHz) hz - desiredHz else desiredHz - hz
+                // Evita bajar de frecuencia si existe un modo igual o superior (p. ej. 90 o 120 Hz)
+                val penalty = if (hz < desiredHz - 1f) 1000f else 0f
+                val score = diff + penalty
+                if (score < bestScore) {
+                    bestScore = score
+                    bestMode = mode
+                }
+            }
+            val chosen = bestMode ?: return
+            val attrs = window.attributes
+            if (attrs.preferredDisplayModeId != chosen.modeId) {
+                attrs.preferredDisplayModeId = chosen.modeId
+                window.attributes = attrs
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    @TargetApi(Build.VERSION_CODES.R)
+    private fun registerSurfaceFrameRateCallbackR(glView: GameSurfaceView) {
+        glView.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                val surface = holder.surface
+                if (surface != null && surface.isValid) {
+                    applySurfaceFrameRateR(surface, SettingsPrefs.getTargetFps(this@MainActivity))
+                }
+            }
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+            override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
+        })
+    }
+
+    @TargetApi(Build.VERSION_CODES.R)
+    private fun applySurfaceFrameRateR(surface: Surface, targetFps: Int) {
+        try {
+            surface.setFrameRate(
+                targetFps.toFloat(),
+                Surface.FRAME_RATE_COMPATIBILITY_DEFAULT
+            )
+        } catch (_: Exception) {
+        }
     }
 
     private fun applyResolutionScale(scaleCode: Int) {

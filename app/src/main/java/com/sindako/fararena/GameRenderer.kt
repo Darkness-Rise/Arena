@@ -3674,14 +3674,16 @@ class GameRenderer(
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         } // end !skipSceneRender
 
-        // Limitador de FPS (30 / 60 / 90 FPS) sin busy-wait para evitar calor innecesario en CPU
+        // Limitador de FPS (30 / 60 FPS); en 90 FPS VSync/EGL marca el ritmo sin jitter de Thread.sleep
         val targetFrameNanos = minFrameTimeNanos
         if (targetFrameNanos > 0L) {
             val frameElapsedNanos = System.nanoTime() - nowNanos
             val remainNanos = targetFrameNanos - frameElapsedNanos
-            if (remainNanos > 500_000L) {
+            // Margen de 2 ms para evitar que la latencia del scheduler se pase del VSync
+            if (remainNanos > 2_500_000L) {
+                val sleepNanos = remainNanos - 2_000_000L
                 try {
-                    Thread.sleep(remainNanos / 1_000_000L, (remainNanos % 1_000_000L).toInt())
+                    Thread.sleep(sleepNanos / 1_000_000L, (sleepNanos % 1_000_000L).toInt())
                 } catch (_: InterruptedException) {
                 }
             }
@@ -4974,7 +4976,7 @@ class GameRenderer(
 
         fun frameTimeNanosForFps(targetFps: Int): Long = when (targetFps) {
             30 -> FRAME_TIME_30_FPS_NANOS
-            90 -> FRAME_TIME_90_FPS_NANOS
+            90 -> 0L // 90 Hz guiado por VSync/EGL para evitar micro-tirones a ~80 FPS
             else -> FRAME_TIME_60_FPS_NANOS
         }
         const val MUZZLE_FLASH_DURATION_SEC: Float = 0.050f

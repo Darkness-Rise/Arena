@@ -69,6 +69,7 @@ class SkinActivity : Activity() {
     private lateinit var skillItemsContainer: LinearLayout
 
     private val previewBitmaps: ArrayList<Bitmap> = ArrayList()
+    private val builtInHeadCache: Array<Bitmap?> = Array(GamePrefs.SKIN_NAMES.size) { null }
     private val passiveIdsScratch: IntArray = IntArray(2)
     private var activeTab: Int = TAB_SKINS
     private var activeCategory: SkillCatalog.SkillCategory = SkillCatalog.SkillCategory.ALL
@@ -177,7 +178,6 @@ class SkinActivity : Activity() {
             renderScreen()
         }
 
-        renderScreen()
         applyImmersiveFullscreen()
     }
 
@@ -337,8 +337,14 @@ class SkinActivity : Activity() {
         for (i in GamePrefs.SKIN_NAMES.indices) {
             val isSelected = !snap.isCustomSkin && i == selectedPreset
             val isUnlocked = SkinPrefs.isSkinUnlocked(this, i)
-            val headBmp = SkinRepository.createHeadPreviewBitmap(null, i, 72)
-            previewBitmaps.add(headBmp)
+            val cached = builtInHeadCache[i]
+            val headBmp = if (cached != null && !cached.isRecycled) {
+                cached
+            } else {
+                SkinRepository.createHeadPreviewBitmap(null, i, 72).also {
+                    builtInHeadCache[i] = it
+                }
+            }
             val resBadge = SkinRepository.getBuiltInResolutionLabel(i)
             val state = when {
                 !isUnlocked -> SKIN_STATE_CODE
@@ -1057,6 +1063,13 @@ class SkinActivity : Activity() {
             skillItemsContainer.removeAllViews()
         }
         recycleListPreviewBitmaps()
+        for (i in builtInHeadCache.indices) {
+            val bmp = builtInHeadCache[i]
+            if (bmp != null && !bmp.isRecycled) {
+                bmp.recycle()
+            }
+            builtInHeadCache[i] = null
+        }
         SoundManager.releaseRef()
         super.onDestroy()
     }

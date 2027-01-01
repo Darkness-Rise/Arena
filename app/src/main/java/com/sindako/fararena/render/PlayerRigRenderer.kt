@@ -35,6 +35,7 @@ class PlayerRigRenderer(
 
     fun uploadToGpu() {
         release()
+        lastBoundTextureId = -1
         GLES20.glGenBuffers(1, vboIdsScratch, 0)
         teamAnchorVboId = vboIdsScratch[0]
         if (teamAnchorVboId == 0) return
@@ -50,6 +51,7 @@ class PlayerRigRenderer(
     }
 
     fun release() {
+        lastBoundTextureId = -1
         if (teamAnchorVboId != 0) {
             vboIdsScratch[0] = teamAnchorVboId
             GLES20.glDeleteBuffers(1, vboIdsScratch, 0)
