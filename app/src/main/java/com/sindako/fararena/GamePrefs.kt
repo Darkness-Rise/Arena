@@ -180,11 +180,20 @@ object GamePrefs {
 
     fun getTargetFps(context: Context): Int {
         val v = prefs(context).getInt(KEY_TARGET_FPS, 60)
-        return if (v == 30) 30 else 60
+        return when (v) {
+            30 -> 30
+            90 -> 90
+            else -> 60
+        }
     }
 
     fun setTargetFps(context: Context, fps: Int) {
-        prefs(context).edit().putInt(KEY_TARGET_FPS, if (fps == 30) 30 else 60).apply()
+        val safe = when (fps) {
+            30 -> 30
+            90 -> 90
+            else -> 60
+        }
+        prefs(context).edit().putInt(KEY_TARGET_FPS, safe).apply()
     }
 
     fun getLastRoomName(context: Context): String {

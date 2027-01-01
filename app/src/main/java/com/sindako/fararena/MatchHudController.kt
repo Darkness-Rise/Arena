@@ -109,6 +109,7 @@ class MatchHudController(
     }
 
     // Elementos contextuales / secundarios
+    private val fpsTextView: TextView = rootView.findViewById(R.id.tv_hud_fps)
     private val netDebugTextView: TextView = rootView.findViewById(R.id.tv_hud_net_debug)
     private val skillIconView: SkillHudIconView = rootView.findViewById(R.id.v_hud_skill_icon)
     private val masteryBadgeTextView: TextView = rootView.findViewById(R.id.tv_hud_mastery_badge)
@@ -175,6 +176,9 @@ class MatchHudController(
     private val rowViews: Array<ScoreboardRowViews>
 
     private var showNetDebug: Boolean = false
+    private var showFps: Boolean = SettingsPrefs.DEFAULT_SHOW_FPS
+    private var lastFpsUpdateMs: Long = 0L
+    private var lastDisplayedFps: Int = -1
     private var killfeedFormat: Int = SettingsPrefs.DEFAULT_KILLFEED_FORMAT
     private var showPlateCounter: Boolean = SettingsPrefs.DEFAULT_SHOW_PLATE_COUNTER
     private var showSkillCooldownHud: Boolean = SettingsPrefs.DEFAULT_SHOW_SKILL_COOLDOWN_HUD
@@ -514,6 +518,15 @@ class MatchHudController(
         netDebugTextView.visibility = if (show) View.VISIBLE else View.GONE
     }
 
+    fun setShowFps(show: Boolean) {
+        showFps = show
+        fpsTextView.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) {
+            lastFpsUpdateMs = 0L
+            lastDisplayedFps = -1
+        }
+    }
+
     fun applyHudSettings(
         killfeedFormat: Int,
         showPlateCounter: Boolean,
@@ -541,6 +554,7 @@ class MatchHudController(
             ammoTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f * s)
             timerTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f * s)
             modeScoreTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * s)
+            fpsTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f * s)
             masteryBadgeTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f * s)
             toastAlertTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * s)
             for (i in killFeedRowViews.indices) {
@@ -605,6 +619,15 @@ class MatchHudController(
         updateSpectatorBar(renderer)
         updateRoundBanner(mode, isKnocked, isEliminated)
         updateSkillAndAlerts(renderer, nowMs, hp, isKnocked, isEliminated)
+
+        if (showFps && renderer != null && (nowMs - lastFpsUpdateMs) >= FPS_UI_REFRESH_MS) {
+            lastFpsUpdateMs = nowMs
+            val fps = renderer.hudMeasuredFps.coerceIn(0, MAX_FPS_LABEL)
+            if (fps != lastDisplayedFps) {
+                lastDisplayedFps = fps
+                fpsTextView.text = FPS_LABELS[fps]
+            }
+        }
 
         if (showNetDebug) {
             val jitterInt = networkManager.jitterMs.toInt()
@@ -1793,6 +1816,10 @@ class MatchHudController(
         val COLOR_SKILL_ACTIVE: Int = 0xFF80D8FF.toInt()
         val COLOR_ALERT_WARN: Int = 0xFFFFD166.toInt()
         val COLOR_ALLY_ARMOR_TRACK: Int = 0x3842A8FF.toInt()
+
+        const val FPS_UI_REFRESH_MS: Long = 500L
+        const val MAX_FPS_LABEL: Int = 120
+        val FPS_LABELS: Array<String> = Array(MAX_FPS_LABEL + 1) { "$it FPS" }
 
         val ALLY_SHORT_TAGS: Array<String> = arrayOf(
             "#0", "#1", "#2", "#3", "#4", "#5", "#6", "#7", "#8"

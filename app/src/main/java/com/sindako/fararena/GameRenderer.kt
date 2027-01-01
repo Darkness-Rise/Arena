@@ -392,6 +392,11 @@ class GameRenderer(
     @Volatile
     var hudReloadBlockedSeq: Int = 0
         private set
+    @Volatile
+    var hudMeasuredFps: Int = 0
+        private set
+    private var fpsWindowStartNanos: Long = 0L
+    private var fpsWindowFrames: Int = 0
     private var skillPrevLocalHp: Int = PlayerState.MAX_HP
     private var skillPrevLocalArmor: Int = 0
     private var skillTrackedVitalInit: Boolean = false
@@ -658,7 +663,7 @@ class GameRenderer(
         pendingTexFilterUpdate = false
         networkSnapshotStopped = false
         qualityLevel = quality.coerceIn(GamePrefs.QUALITY_LOW, GamePrefs.QUALITY_HIGH)
-        minFrameTimeNanos = if (targetFps == 30) 33_333_333L else 0L
+        minFrameTimeNanos = frameTimeNanosForFps(targetFps)
         debugHitboxesEnabled = debugHitboxes
         this.effectsLevel = effectsLevel.coerceIn(SettingsPrefs.EFFECTS_OFF, SettingsPrefs.EFFECTS_HIGH)
         this.fxShellsEnabled = fxShellsEnabled
@@ -709,7 +714,7 @@ class GameRenderer(
         fxImpactsTracersEnabled: Boolean = this.fxImpactsTracersEnabled
     ) {
         qualityLevel = quality.coerceIn(GamePrefs.QUALITY_LOW, GamePrefs.QUALITY_HIGH)
-        minFrameTimeNanos = if (targetFps == 30) 33_333_333L else 0L
+        minFrameTimeNanos = frameTimeNanosForFps(targetFps)
         this.overlayEnabled = overlayEnabled
         debugHitboxesEnabled = debugHitboxes
         this.effectsLevel = effectsLevel.coerceIn(SettingsPrefs.EFFECTS_OFF, SettingsPrefs.EFFECTS_HIGH)
@@ -1302,6 +1307,18 @@ class GameRenderer(
             }
         }
         lastFrameNanos = nowNanos
+        if (fpsWindowStartNanos == 0L) {
+            fpsWindowStartNanos = nowNanos
+            fpsWindowFrames = 0
+        } else {
+            fpsWindowFrames++
+            val fpsElapsedNanos = nowNanos - fpsWindowStartNanos
+            if (fpsElapsedNanos >= FPS_SAMPLE_WINDOW_NANOS) {
+                hudMeasuredFps = ((fpsWindowFrames.toLong() * 1_000_000_000L) / fpsElapsedNanos).toInt().coerceIn(0, 120)
+                fpsWindowStartNanos = nowNanos
+                fpsWindowFrames = 0
+            }
+        }
 
         if (fireCooldown > 0f) fireCooldown -= deltaTime
         if (localMuzzleFlash > 0f) {
@@ -3086,6 +3103,7 @@ class GameRenderer(
         GLES20.glUniform4f(rigTeamGlowHandle, 0f, 0f, 0f, 0f)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glUniform1i(rigTextureHandle, 0)
+        playerRigRenderer.resetTextureCache()
         GLES20.glEnableVertexAttribArray(rigPosHandle)
         GLES20.glEnableVertexAttribArray(rigNormalHandle)
         GLES20.glEnableVertexAttribArray(rigTexCoordHandle)
@@ -3656,13 +3674,14 @@ class GameRenderer(
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         } // end !skipSceneRender
 
-        // Limitador opcional 30 FPS para Android 4.4.2
-        if (minFrameTimeNanos > 0L) {
+        // Limitador de FPS (30 / 60 / 90 FPS) sin busy-wait para evitar calor innecesario en CPU
+        val targetFrameNanos = minFrameTimeNanos
+        if (targetFrameNanos > 0L) {
             val frameElapsedNanos = System.nanoTime() - nowNanos
-            val remainNanos = minFrameTimeNanos - frameElapsedNanos
-            if (remainNanos > 1_000_000L) {
+            val remainNanos = targetFrameNanos - frameElapsedNanos
+            if (remainNanos > 500_000L) {
                 try {
-                    Thread.sleep(remainNanos / 1_000_000L)
+                    Thread.sleep(remainNanos / 1_000_000L, (remainNanos % 1_000_000L).toInt())
                 } catch (_: InterruptedException) {
                 }
             }
@@ -4948,6 +4967,16 @@ class GameRenderer(
         const val SHADOW_VERTEX_COUNT: Int = 30 // 10 triángulos
 
         const val MAX_DELTA_TIME: Float = 0.05f
+        const val FPS_SAMPLE_WINDOW_NANOS: Long = 500_000_000L
+        const val FRAME_TIME_30_FPS_NANOS: Long = 33_333_333L
+        const val FRAME_TIME_60_FPS_NANOS: Long = 16_666_667L
+        const val FRAME_TIME_90_FPS_NANOS: Long = 11_111_111L
+
+        fun frameTimeNanosForFps(targetFps: Int): Long = when (targetFps) {
+            30 -> FRAME_TIME_30_FPS_NANOS
+            90 -> FRAME_TIME_90_FPS_NANOS
+            else -> FRAME_TIME_60_FPS_NANOS
+        }
         const val MUZZLE_FLASH_DURATION_SEC: Float = 0.050f
         const val SLIDE_FX_INTERVAL_SEC: Float = 0.060f
         const val RECONCILE_SMOOTH_SPEED: Float = 9.0f

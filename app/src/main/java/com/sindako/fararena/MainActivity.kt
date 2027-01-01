@@ -328,6 +328,7 @@ class MainActivity : Activity() {
             }
         ).apply {
             setShowNetDebug(showNetDebug)
+            setShowFps(SettingsPrefs.isShowFpsEnabled(this@MainActivity))
             applyHudSettings(
                 killfeedFormat = SettingsPrefs.getKillfeedFormat(this@MainActivity),
                 showPlateCounter = SettingsPrefs.isPlateCounterShown(this@MainActivity),
@@ -419,6 +420,7 @@ class MainActivity : Activity() {
         networkManager.setInterpDelayMs(SettingsPrefs.getInterpDelayMs(this).toLong())
         showNetDebug = SettingsPrefs.isNetStatsOverlayEnabled(this)
         matchHudController?.setShowNetDebug(showNetDebug)
+        matchHudController?.setShowFps(SettingsPrefs.isShowFpsEnabled(this))
         matchHudController?.applyHudSettings(
             killfeedFormat = SettingsPrefs.getKillfeedFormat(this),
             showPlateCounter = SettingsPrefs.isPlateCounterShown(this),

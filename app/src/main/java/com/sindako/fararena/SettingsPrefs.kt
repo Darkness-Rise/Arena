@@ -89,6 +89,7 @@ object SettingsPrefs {
     private const val KEY_HITBOX_DEBUG_WIREFRAME: String = "hitboxDebugWireframe"
     private const val KEY_QUALITY: String = "quality"
     private const val KEY_TARGET_FPS: String = "targetFps"
+    private const val KEY_SHOW_FPS: String = "showFps"
     private const val KEY_EFFECTS_LEVEL: String = "effectsLevel"
     private const val KEY_FX_SHELLS: String = "fxShellsEnabled"
     private const val KEY_FX_MUZZLE_FLASH: String = "fxMuzzleFlashEnabled"
@@ -149,6 +150,7 @@ object SettingsPrefs {
     const val DEFAULT_HITBOX_DEBUG: Boolean = false
     const val DEFAULT_QUALITY: Int = GamePrefs.QUALITY_MEDIUM
     const val DEFAULT_TARGET_FPS: Int = 60
+    const val DEFAULT_SHOW_FPS: Boolean = false
     const val DEFAULT_FOV_1P_DEG: Int = 75
     const val DEFAULT_FOV_3P_DEG: Int = 75
     const val DEFAULT_FOV_DEG: Int = DEFAULT_FOV_1P_DEG
@@ -356,13 +358,29 @@ object SettingsPrefs {
     fun getTargetFps(context: Context): Int {
         val p = prefs(context)
         val raw = p.getInt(KEY_TARGET_FPS, GamePrefs.getTargetFps(context))
-        return if (raw == 30) 30 else 60
+        return when (raw) {
+            30 -> 30
+            90 -> 90
+            else -> 60
+        }
     }
 
     fun setTargetFps(context: Context, fps: Int) {
-        val safe = if (fps == 30) 30 else 60
+        val safe = when (fps) {
+            30 -> 30
+            90 -> 90
+            else -> 60
+        }
         prefs(context).edit().putInt(KEY_TARGET_FPS, safe).apply()
         GamePrefs.setTargetFps(context, safe)
+    }
+
+    fun isShowFpsEnabled(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_SHOW_FPS, DEFAULT_SHOW_FPS)
+    }
+
+    fun setShowFpsEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SHOW_FPS, enabled).apply()
     }
 
     // --- Efectos de combate ---
@@ -877,6 +895,7 @@ object SettingsPrefs {
         setHitboxDebugWireframeEnabled(context, DEFAULT_HITBOX_DEBUG)
         setQuality(context, DEFAULT_QUALITY)
         setTargetFps(context, DEFAULT_TARGET_FPS)
+        setShowFpsEnabled(context, DEFAULT_SHOW_FPS)
         setFov1pDeg(context, DEFAULT_FOV_1P_DEG)
         setFov3pDeg(context, DEFAULT_FOV_3P_DEG)
         setDynamicFovEnabled(context, DEFAULT_DYNAMIC_FOV_ENABLED)

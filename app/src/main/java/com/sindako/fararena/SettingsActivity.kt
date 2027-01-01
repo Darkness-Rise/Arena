@@ -447,11 +447,34 @@ class SettingsActivity : Activity() {
         addStepperRow(
             container = container,
             title = "Límite de FPS",
-            subtitle = "30 FPS ahorra batería y evita sobrecalentamiento.",
+            subtitle = "30 ahorra batería · 60 estándar · 90 máxima fluidez.",
             getLabel = { "${SettingsPrefs.getTargetFps(this)} FPS" },
-            onStep = { _ ->
-                val next = if (SettingsPrefs.getTargetFps(this) == 30) 60 else 30
+            onStep = { delta ->
+                val cur = SettingsPrefs.getTargetFps(this)
+                val next = if (delta >= 0) {
+                    when (cur) {
+                        30 -> 60
+                        60 -> 90
+                        else -> 30
+                    }
+                } else {
+                    when (cur) {
+                        30 -> 90
+                        90 -> 60
+                        else -> 30
+                    }
+                }
                 SettingsPrefs.setTargetFps(this, next)
+            }
+        )
+
+        addStepperRow(
+            container = container,
+            title = "Mostrar FPS",
+            subtitle = "Muestra los FPS en la esquina superior derecha durante la partida.",
+            getLabel = { if (SettingsPrefs.isShowFpsEnabled(this)) "ON" else "OFF" },
+            onStep = { _ ->
+                SettingsPrefs.setShowFpsEnabled(this, !SettingsPrefs.isShowFpsEnabled(this))
             }
         )
 

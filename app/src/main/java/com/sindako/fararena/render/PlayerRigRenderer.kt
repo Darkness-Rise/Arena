@@ -27,6 +27,11 @@ class PlayerRigRenderer(
     private val vboIdsScratch: IntArray = IntArray(1)
     private val teamAnchorBuffer: FloatBuffer = buildTeamAnchorBuffer()
     private var teamAnchorVboId: Int = 0
+    private var lastBoundTextureId: Int = -1
+
+    fun resetTextureCache() {
+        lastBoundTextureId = -1
+    }
 
     fun uploadToGpu() {
         release()
@@ -148,7 +153,10 @@ class PlayerRigRenderer(
         teamGlowA: Float = 0f
     ) {
         if (!playerRig.isReady(armModel) || hasInvalidMatrix(vpMatrix)) return
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+        if (textureId != lastBoundTextureId) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+            lastBoundTextureId = textureId
+        }
         GLES20.glUniform3f(rigTintHandle, tintR, tintG, tintB)
         if (rigTeamGlowHandle >= 0) {
             GLES20.glUniform4f(rigTeamGlowHandle, teamGlowR, teamGlowG, teamGlowB, teamGlowA)

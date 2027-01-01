@@ -170,6 +170,23 @@
         android:orientation="vertical">
 
         <TextView
+            android:id="@+id/tv_hud_fps"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="3dp"
+            android:background="@drawable/bg_hud_capsule"
+            android:paddingLeft="7dp"
+            android:paddingTop="2dp"
+            android:paddingRight="7dp"
+            android:paddingBottom="2dp"
+            android:singleLine="true"
+            android:text="60 FPS"
+            android:textColor="#C8F5D4"
+            android:textSize="9sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/tv_hud_net_debug"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
