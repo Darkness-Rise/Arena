@@ -309,9 +309,6 @@ class GameRenderer(
     @Volatile
     private var audioFocusLost: Boolean = false
 
-    @Volatile
-    private var audioFocusLost: Boolean = false
-
     // Configuración de arsenal de 3 casillas preasignado (cero allocations por frame)
     private var primaryWeaponId: Int = 0
     private var activeSlot: Int = 0
@@ -785,10 +782,6 @@ class GameRenderer(
             plateCamPitchDeg = 0f
             networkManager.setLocalPlatingDesired(false)
         }
-    }
-
-    fun setAudioFocusLost(lost: Boolean) {
-        audioFocusLost = lost
     }
 
     fun setAudioFocusLost(lost: Boolean) {
