@@ -113,7 +113,7 @@
                     android:layout_weight="1"
                     android:ellipsize="end"
                     android:singleLine="true"
-                    android:text="Servidor: arena-server-tpe7.onrender.com"
+                    android:text="Servidor: arena-server-tpe7.onrender.com/ws"
                     android:textColor="#8A94B0"
                     android:textSize="11sp" />
 

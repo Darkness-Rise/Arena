@@ -24,9 +24,12 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
+import com.sindako.fararena.network.CompactWsClient
 import com.sindako.fararena.network.LanProtocol
 import com.sindako.fararena.network.NetTransport
 import com.sindako.fararena.network.OnlineRelayTransport
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -104,6 +107,18 @@ class JoinRoomActivity : Activity() {
     private var createdOnlineHost: NetworkManager? = null
     private var createdOnlineCode: String = ""
     private var handedOffCreatedOnlineHost: Boolean = false
+
+    // Conexión WebSocket persistente del navegador de Salas Online (fuera del UI thread)
+    @Volatile
+    private var onlineLobbyActive: Boolean = false
+    @Volatile
+    private var onlineLobbyWs: CompactWsClient? = null
+    @Volatile
+    private var onlineLobbyThread: Thread? = null
+    @Volatile
+    private var onlineLobbyRefreshPending: Boolean = false
+    private var onlineLobbyEndpoint: String = ""
+    private var onlineLobbyGeneration: Int = 0
 
     // Descubrimiento UDP LAN
     private var multicastLock: WifiManager.MulticastLock? = null
@@ -332,7 +347,10 @@ class JoinRoomActivity : Activity() {
                 mainHandler.post(onlineHostPollRunnable)
             }
             if (activeTab == BrowserTab.LAN) {
+                stopOnlineLobbySocket(resetBadge = false)
                 startLanDiscovery()
+            } else if (createdOnlineHost == null && OnlineRelayTransport.isHttpOrWsEndpoint(SettingsPrefs.getOnlineServerUrl(this))) {
+                startOnlineLobbySocket(requestRefresh = true)
             }
         }
     }
@@ -340,6 +358,7 @@ class JoinRoomActivity : Activity() {
     override fun onPause() {
         SoundManager.onMenuActivityPaused()
         stopLanDiscovery()
+        stopOnlineLobbySocket(resetBadge = false)
         mainHandler.removeCallbacks(onlineHostPollRunnable)
         mainHandler.removeCallbacks(waitingPollRunnable)
         super.onPause()
@@ -352,6 +371,7 @@ class JoinRoomActivity : Activity() {
 
     override fun onDestroy() {
         stopLanDiscovery()
+        stopOnlineLobbySocket(resetBadge = false)
         mainHandler.removeCallbacksAndMessages(null)
         if (!launchedMatch) {
             waitingNet = null
@@ -391,7 +411,13 @@ class JoinRoomActivity : Activity() {
 
         if (isOnline) {
             stopLanDiscovery()
+            if (!inWaitingLobby && createdOnlineHost == null &&
+                OnlineRelayTransport.isHttpOrWsEndpoint(SettingsPrefs.getOnlineServerUrl(this))
+            ) {
+                startOnlineLobbySocket(requestRefresh = true)
+            }
         } else if (!inWaitingLobby) {
+            stopOnlineLobbySocket(resetBadge = createdOnlineHost == null)
             startLanDiscovery()
         }
     }
@@ -503,6 +529,7 @@ class JoinRoomActivity : Activity() {
             )
             return
         }
+        stopOnlineLobbySocket(resetBadge = false)
         closeCreatedOnlineRoom()
         val code = OnlineRelayTransport.generateRoomCode()
         val serverUrl = SettingsPrefs.getOnlineServerUrl(this)
@@ -603,9 +630,276 @@ class JoinRoomActivity : Activity() {
         Toast.makeText(this, "Código copiado: $code", Toast.LENGTH_SHORT).show()
     }
 
+    private fun startOnlineLobbySocket(requestRefresh: Boolean) {
+        val rawUrl = SettingsPrefs.getOnlineServerUrl(this)
+        if (!OnlineRelayTransport.isHttpOrWsEndpoint(rawUrl)) {
+            return
+        }
+        val wsUrl = OnlineRelayTransport.normalizeServerUrl(rawUrl)
+        val relayPort = SettingsPrefs.getOnlineRelayPort(this)
+        if (onlineLobbyActive && onlineLobbyEndpoint == wsUrl) {
+            if (requestRefresh) {
+                val activeWs = onlineLobbyWs
+                if (activeWs != null && activeWs.isConnected) {
+                    sendOnlineLobbyListRequestAsync(activeWs, wsUrl)
+                } else {
+                    onlineLobbyRefreshPending = true
+                }
+            }
+            return
+        }
+        stopOnlineLobbySocket(resetBadge = false)
+        onlineLobbyActive = true
+        onlineLobbyEndpoint = wsUrl
+        onlineLobbyRefreshPending = requestRefresh
+        val myGen = ++onlineLobbyGeneration
+
+        if (createdOnlineHost == null) {
+            setOnlineConnectionState(NetTransport.ConnectionState.CONNECTING, 0, 0, "Conectando...")
+        }
+        onlineListStatusView.text = "Conectando a ${OnlineRelayTransport.displayHost(wsUrl)}..."
+
+        val worker = Thread({
+            var attempts = 0
+            var lastPingMs = 0L
+            while (onlineLobbyActive && myGen == onlineLobbyGeneration) {
+                val client = CompactWsClient(
+                    rawUrl = wsUrl,
+                    connectTimeoutMs = OnlineRelayTransport.WS_CONNECT_TIMEOUT_MS,
+                    readTimeoutMs = OnlineRelayTransport.WS_READ_TIMEOUT_MS
+                )
+                val connected = try {
+                    client.connect()
+                } catch (_: Exception) {
+                    false
+                }
+                if (!onlineLobbyActive || myGen != onlineLobbyGeneration) {
+                    client.close()
+                    break
+                }
+                if (!connected) {
+                    client.close()
+                    attempts++
+                    val shouldRetry = attempts <= ONLINE_LOBBY_MAX_RECONNECTS
+                    mainHandler.post {
+                        if (isFinishing || myGen != onlineLobbyGeneration || !onlineLobbyActive) return@post
+                        if (createdOnlineHost == null) {
+                            if (shouldRetry) {
+                                setOnlineConnectionState(
+                                    NetTransport.ConnectionState.RECONNECTING,
+                                    0,
+                                    0,
+                                    "Reconectando ($attempts/$ONLINE_LOBBY_MAX_RECONNECTS)..."
+                                )
+                                onlineListStatusView.text = "Reconectando a ${OnlineRelayTransport.displayHost(wsUrl)}..."
+                            } else {
+                                setOnlineConnectionState(
+                                    NetTransport.ConnectionState.DISCONNECTED,
+                                    0,
+                                    0,
+                                    ""
+                                )
+                                onlineListStatusView.text = "Desconectado de ${OnlineRelayTransport.displayHost(wsUrl)} · Pulsa Actualizar"
+                            }
+                        }
+                    }
+                    if (!shouldRetry) {
+                        onlineLobbyActive = false
+                        break
+                    }
+                    try {
+                        Thread.sleep((ONLINE_LOBBY_BACKOFF_MS * attempts).coerceAtMost(4000L))
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                    continue
+                }
+
+                attempts = 0
+                onlineLobbyWs = client
+                lastPingMs = System.currentTimeMillis()
+                mainHandler.post {
+                    if (isFinishing || myGen != onlineLobbyGeneration || !onlineLobbyActive) return@post
+                    if (createdOnlineHost == null) {
+                        setOnlineConnectionState(NetTransport.ConnectionState.IN_ROOM, 0, 0, "Conectado")
+                    }
+                    onlineListStatusView.text = "Conectado · Consultando salas Online..."
+                }
+
+                onlineLobbyRefreshPending = false
+                sendListRoomsFrame(client)
+
+                while (onlineLobbyActive && myGen == onlineLobbyGeneration && client.isConnected) {
+                    if (onlineLobbyRefreshPending) {
+                        onlineLobbyRefreshPending = false
+                        sendListRoomsFrame(client)
+                    }
+                    val now = System.currentTimeMillis()
+                    if (now - lastPingMs >= ONLINE_LOBBY_PING_MS) {
+                        lastPingMs = now
+                        client.sendPing()
+                    }
+                    val raw = client.receiveText()
+                    if (raw == null) break
+                    if (raw.isEmpty()) continue
+                    handleOnlineLobbyWsMessage(raw, wsUrl, relayPort, myGen)
+                }
+
+                onlineLobbyWs = null
+                client.close()
+                if (!onlineLobbyActive || myGen != onlineLobbyGeneration) break
+
+                attempts++
+                val shouldRetry = attempts <= ONLINE_LOBBY_MAX_RECONNECTS
+                mainHandler.post {
+                    if (isFinishing || myGen != onlineLobbyGeneration || !onlineLobbyActive) return@post
+                    if (createdOnlineHost == null) {
+                        if (shouldRetry) {
+                            setOnlineConnectionState(
+                                NetTransport.ConnectionState.RECONNECTING,
+                                0,
+                                0,
+                                "Reconectando ($attempts/$ONLINE_LOBBY_MAX_RECONNECTS)..."
+                            )
+                            onlineListStatusView.text = "Conexión perdida · Reconectando..."
+                        } else {
+                            setOnlineConnectionState(NetTransport.ConnectionState.DISCONNECTED, 0, 0, "")
+                            onlineListStatusView.text = "Desconectado · Pulsa Actualizar para reconectar"
+                        }
+                    }
+                }
+                if (!shouldRetry) {
+                    onlineLobbyActive = false
+                    break
+                }
+                try {
+                    Thread.sleep((ONLINE_LOBBY_BACKOFF_MS * attempts).coerceAtMost(4000L))
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+            if (myGen == onlineLobbyGeneration) {
+                onlineLobbyWs = null
+                onlineLobbyThread = null
+            }
+        }, "FarArena-OnlineLobbyWs").apply {
+            isDaemon = true
+        }
+        onlineLobbyThread = worker
+        worker.start()
+    }
+
+    private fun stopOnlineLobbySocket(resetBadge: Boolean) {
+        onlineLobbyActive = false
+        onlineLobbyRefreshPending = false
+        onlineLobbyGeneration++
+        val ws = onlineLobbyWs
+        onlineLobbyWs = null
+        onlineLobbyThread = null
+        if (ws != null) {
+            Thread({
+                try {
+                    ws.close()
+                } catch (_: Exception) {
+                }
+            }, "FarArena-OnlineLobbyClose").apply {
+                isDaemon = true
+                start()
+            }
+        }
+        if (resetBadge && createdOnlineHost == null && !inWaitingLobby) {
+            setOnlineConnectionState(NetTransport.ConnectionState.DISCONNECTED, 0, 0, "")
+        }
+    }
+
+    private fun sendListRoomsFrame(client: CompactWsClient) {
+        try {
+            val payload = JSONObject().apply {
+                put("type", "list_rooms")
+                put("t", "list_rooms")
+            }
+            client.sendText(payload.toString())
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun sendOnlineLobbyListRequestAsync(client: CompactWsClient, wsUrl: String) {
+        onlineListStatusView.text = "Actualizando salas en ${OnlineRelayTransport.displayHost(wsUrl)}..."
+        Thread({
+            if (client.isConnected) {
+                sendListRoomsFrame(client)
+            } else {
+                onlineLobbyRefreshPending = true
+            }
+        }, "FarArena-OnlineListReq").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun handleOnlineLobbyWsMessage(raw: String, wsUrl: String, relayPort: Int, myGen: Int) {
+        val obj = try {
+            JSONObject(raw)
+        } catch (_: Exception) {
+            return
+        }
+        val t = obj.optString("type").ifEmpty { obj.optString("t") }.lowercase()
+        if (t == "rooms" || t == "list_rooms_resp" || obj.has("rooms")) {
+            val arr = obj.optJSONArray("rooms") ?: JSONArray()
+            val parsed = OnlineRelayTransport.parseRoomJsonArray(arr, wsUrl, relayPort, System.currentTimeMillis())
+            mainHandler.post {
+                if (isFinishing || myGen != onlineLobbyGeneration) return@post
+                synchronized(onlineRoomsLock) {
+                    onlineRooms.clear()
+                    onlineRooms.addAll(parsed)
+                }
+                onlineAdapter.notifyDataSetChanged()
+                if (createdOnlineHost == null && onlineLobbyActive) {
+                    setOnlineConnectionState(NetTransport.ConnectionState.IN_ROOM, 0, 0, "Conectado")
+                }
+                onlineListStatusView.text = if (parsed.isEmpty()) {
+                    "No hay salas Online públicas activas · Usa Crear sala o Unirse por código"
+                } else {
+                    "Salas Online activas: ${parsed.size} · Toca una para unirte"
+                }
+            }
+        }
+    }
+
     private fun refreshOnlineRoomsList() {
         val serverUrl = SettingsPrefs.getOnlineServerUrl(this)
         val relayPort = SettingsPrefs.getOnlineRelayPort(this)
+        if (OnlineRelayTransport.isHttpOrWsEndpoint(serverUrl)) {
+            if (createdOnlineHost != null) {
+                // Si ya tenemos una sala Online creada, consultamos sin cerrar su WS de host
+                val wsUrl = OnlineRelayTransport.normalizeServerUrl(serverUrl)
+                onlineListStatusView.text = "Actualizando salas en ${OnlineRelayTransport.displayHost(wsUrl)}..."
+                Thread({
+                    val res = OnlineRelayTransport.listActiveRooms(wsUrl, relayPort)
+                    mainHandler.post {
+                        if (isFinishing) return@post
+                        synchronized(onlineRoomsLock) {
+                            onlineRooms.clear()
+                            if (res.success) onlineRooms.addAll(res.rooms)
+                        }
+                        onlineAdapter.notifyDataSetChanged()
+                        onlineListStatusView.text = if (res.success) {
+                            if (res.rooms.isEmpty()) "No hay salas Online públicas activas" else "Salas Online activas: ${res.rooms.size} · Toca una para unirte"
+                        } else {
+                            res.errorMessage
+                        }
+                    }
+                }, "FarArena-OnlineList").apply {
+                    isDaemon = true
+                    start()
+                }
+                return
+            }
+            startOnlineLobbySocket(requestRefresh = true)
+            return
+        }
+
+        // Modo UDP legado manual (Avanzado)
         setOnlineConnectionState(NetTransport.ConnectionState.CONNECTING, 0, GameMode.FFA.maxPlayers, "Consultando salas...")
         onlineListStatusView.text = "Consultando salas Online activas en ${OnlineRelayTransport.displayHost(serverUrl)}..."
 
@@ -1281,6 +1575,9 @@ class JoinRoomActivity : Activity() {
         relayPort: Int
     ) {
         stopLanDiscovery()
+        if (isOnline) {
+            stopOnlineLobbySocket(resetBadge = false)
+        }
         inWaitingLobby = true
         launchedMatch = false
         waitingStartMs = System.currentTimeMillis()
@@ -1649,6 +1946,9 @@ class JoinRoomActivity : Activity() {
     private companion object {
         const val UI_REFRESH_MS: Long = 500L
         const val ONLINE_HOST_POLL_MS: Long = 350L
+        const val ONLINE_LOBBY_PING_MS: Long = 10000L
+        const val ONLINE_LOBBY_BACKOFF_MS: Long = 1200L
+        const val ONLINE_LOBBY_MAX_RECONNECTS: Int = 4
         const val WAIT_POLL_MS: Long = 250L
         const val WAIT_CONNECT_TIMEOUT_MS: Long = 6000L
         const val ROOM_STALE_MS: Long = 3500L

@@ -78,6 +78,7 @@ class CompactWsClient(
             val activeSock: Socket = if (secure) {
                 val ssl = Tls12SocketFactory.socketFactory().createSocket(plain, host, port, true) as SSLSocket
                 Tls12SocketFactory.enableTls12(ssl)
+                Tls12SocketFactory.setSniHost(ssl, host)
                 ssl.startHandshake()
                 val hv = HttpsURLConnection.getDefaultHostnameVerifier()
                 if (!hv.verify(host, ssl.session)) {

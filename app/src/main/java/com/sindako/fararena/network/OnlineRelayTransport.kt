@@ -27,8 +27,8 @@ import kotlin.math.min
 /**
  * Transporte Online para FAR: Arena FPS.
  *
- * - URL base por defecto centralizada en [DEFAULT_SERVER_URL] (`https://arena-server-tpe7.onrender.com`).
- * - Usa HTTPS + WebSocket (`wss://`) con TLS 1.2 (compatible con Android 4.4.2 / API 19, cero deps externas).
+ * - URL base por defecto centralizada en [DEFAULT_SERVER_URL] (`wss://arena-server-tpe7.onrender.com/ws`).
+ * - Usa WebSocket seguro (`wss://`) con TLS 1.2 y SNI (compatible con Android 4.4.2 / API 19, cero deps externas).
  * - Envía paquetes compactos `{"t":"p","d":[...]}` limitados a ~20 Hz (50 ms) para posición/rotación y
  *   `{"t":"r","d":...}` para disparos, daño, derribos (`downerId`), remates y estados de ronda (TDM).
  * - Mantiene fallback UDP legacy únicamente si el usuario configura un relay UDP manual en Avanzado.
@@ -242,7 +242,7 @@ class OnlineRelayTransport(
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
-    // Modo Principal: WebSocket HTTPS/WSS (https://arena-server-tpe7.onrender.com)
+    // Modo Principal: WebSocket seguro (wss://arena-server-tpe7.onrender.com/ws)
     // ─────────────────────────────────────────────────────────────────────────────
 
     private fun openHostWebSocket(): Boolean {
@@ -1501,9 +1501,10 @@ class OnlineRelayTransport(
     )
 
     companion object {
-        /** Punto único de configuración de la URL base del servidor Online. */
-        const val DEFAULT_SERVER_URL: String = "https://arena-server-tpe7.onrender.com"
+        /** Punto único de configuración de la URL WebSocket segura del servidor Online. */
+        const val DEFAULT_SERVER_URL: String = "wss://arena-server-tpe7.onrender.com/ws"
         const val DEFAULT_SERVER_HOST: String = "arena-server-tpe7.onrender.com"
+        const val DEFAULT_WS_PATH: String = "/ws"
         const val DEFAULT_SERVER_PORT: Int = 443
 
         /** Constantes legacy conservadas para modo avanzado UDP manual. */
@@ -1579,22 +1580,54 @@ class OnlineRelayTransport(
             if (clean.isEmpty() || clean.equals(LEGACY_UDP_RELAY_HOST, ignoreCase = true)) {
                 return DEFAULT_SERVER_URL
             }
-            return when {
-                clean.startsWith("https://", ignoreCase = true) ||
-                    clean.startsWith("http://", ignoreCase = true) -> clean
-                clean.startsWith("wss://", ignoreCase = true) -> "https://" + clean.substring(6)
-                clean.startsWith("ws://", ignoreCase = true) -> "http://" + clean.substring(5)
-                else -> "https://$clean"
+            val withWsScheme = when {
+                clean.startsWith("wss://", ignoreCase = true) ||
+                    clean.startsWith("ws://", ignoreCase = true) -> clean
+                clean.startsWith("https://", ignoreCase = true) -> "wss://" + clean.substring(8)
+                clean.startsWith("http://", ignoreCase = true) -> "ws://" + clean.substring(7)
+                else -> "wss://$clean"
+            }
+            val schemeEnd = withWsScheme.indexOf("://")
+            val pathStart = if (schemeEnd >= 0) withWsScheme.indexOf('/', schemeEnd + 3) else -1
+            return if (pathStart < 0) {
+                "$withWsScheme$DEFAULT_WS_PATH"
+            } else {
+                val path = withWsScheme.substring(pathStart)
+                if (path.isEmpty() || path == "/") {
+                    withWsScheme.substring(0, pathStart) + DEFAULT_WS_PATH
+                } else {
+                    withWsScheme
+                }
+            }
+        }
+
+        fun toHttpBaseUrl(raw: String?): String {
+            val wsUrl = normalizeServerUrl(raw)
+            val httpUrl = when {
+                wsUrl.startsWith("wss://", ignoreCase = true) -> "https://" + wsUrl.substring(6)
+                wsUrl.startsWith("ws://", ignoreCase = true) -> "http://" + wsUrl.substring(5)
+                else -> wsUrl
+            }
+            val schemeEnd = httpUrl.indexOf("://")
+            val pathStart = if (schemeEnd >= 0) httpUrl.indexOf('/', schemeEnd + 3) else -1
+            return if (pathStart >= 0) {
+                val hostPart = httpUrl.substring(0, pathStart)
+                val path = httpUrl.substring(pathStart).trimEnd('/')
+                if (path.equals(DEFAULT_WS_PATH, ignoreCase = true) || path.isEmpty()) hostPart else httpUrl.trimEnd('/')
+            } else {
+                httpUrl.trimEnd('/')
             }
         }
 
         fun displayHost(urlOrHost: String?): String {
             val clean = normalizeServerUrl(urlOrHost)
             return clean
+                .removePrefix("wss://")
+                .removePrefix("ws://")
                 .removePrefix("https://")
                 .removePrefix("http://")
-                .substringBefore('/')
-                .ifEmpty { DEFAULT_SERVER_HOST }
+                .trimEnd('/')
+                .ifEmpty { "$DEFAULT_SERVER_HOST$DEFAULT_WS_PATH" }
         }
 
         fun generateRoomCode(): String {
@@ -1648,7 +1681,11 @@ class OnlineRelayTransport(
                 NetTransport.ConnectionState.RECONNECTING ->
                     if (detail.isNotEmpty()) detail else "Reconectando..."
                 NetTransport.ConnectionState.IN_ROOM ->
-                    "Conectado (${playerCount.coerceAtLeast(1)}/${maxPlayers.coerceAtLeast(1)})"
+                    if (maxPlayers <= 0) {
+                        "Conectado"
+                    } else {
+                        "Conectado (${playerCount.coerceAtLeast(1)}/${maxPlayers.coerceAtLeast(1)})"
+                    }
                 NetTransport.ConnectionState.ERROR_TIMEOUT ->
                     if (detail.isNotEmpty()) "Desconectado · $detail" else "Desconectado"
             }
@@ -1707,121 +1744,124 @@ class OnlineRelayTransport(
         }
 
         private fun listActiveRoomsHttpOrWs(
-            baseUrl: String,
+            wsUrl: String,
             port: Int,
             timeoutMs: Int
         ): RelayListResult {
-            val nowMs = System.currentTimeMillis()
+            val normalizedWs = normalizeServerUrl(wsUrl)
+            val ws = CompactWsClient(normalizedWs, connectTimeoutMs = timeoutMs, readTimeoutMs = 180)
             try {
-                val (code, body) = httpGetJson("$baseUrl/rooms", timeoutMs)
-                if (code in 200..299 && body.trim().startsWith("{")) {
-                    val obj = JSONObject(body)
-                    val arr = obj.optJSONArray("rooms") ?: JSONArray()
-                    return RelayListResult(true, false, "", parseRoomJsonArray(arr, baseUrl, port, nowMs))
-                }
-                if (code in 200..299 && body.trim().startsWith("[")) {
-                    val arr = JSONArray(body)
-                    return RelayListResult(true, false, "", parseRoomJsonArray(arr, baseUrl, port, nowMs))
+                if (ws.connect()) {
+                    ws.sendText(JSONObject().apply {
+                        put("type", "list_rooms")
+                        put("t", "list_rooms")
+                    }.toString())
+                    val deadline = System.currentTimeMillis() + timeoutMs
+                    while (ws.isConnected && System.currentTimeMillis() < deadline) {
+                        val raw = ws.receiveText() ?: break
+                        if (raw.isEmpty()) continue
+                        val obj = try {
+                            JSONObject(raw)
+                        } catch (_: Exception) {
+                            continue
+                        }
+                        val t = obj.optString("type").ifEmpty { obj.optString("t") }.lowercase()
+                        if (t == "rooms" || t == "list_rooms_resp" || obj.has("rooms")) {
+                            val arr = obj.optJSONArray("rooms") ?: JSONArray()
+                            return RelayListResult(true, false, "", parseRoomJsonArray(arr, normalizedWs, port, System.currentTimeMillis()))
+                        }
+                    }
+                    return RelayListResult(true, false, "", emptyList())
                 }
             } catch (_: Exception) {
-            }
-
-            // Fallback WebSocket si el backend no expone GET /rooms
-            val ws = CompactWsClient(baseUrl, connectTimeoutMs = timeoutMs, readTimeoutMs = 180)
-            return try {
-                if (!ws.connect()) {
-                    return RelayListResult(false, true, "Sin respuesta de ${displayHost(baseUrl)}", emptyList())
-                }
-                ws.sendText(JSONObject().apply {
-                    put("type", "list_rooms")
-                    put("t", "list_rooms")
-                }.toString())
-                val deadline = System.currentTimeMillis() + timeoutMs
-                while (ws.isConnected && System.currentTimeMillis() < deadline) {
-                    val raw = ws.receiveText() ?: break
-                    if (raw.isEmpty()) continue
-                    val obj = try {
-                        JSONObject(raw)
-                    } catch (_: Exception) {
-                        continue
-                    }
-                    val t = obj.optString("type").ifEmpty { obj.optString("t") }.lowercase()
-                    if (t == "rooms" || t == "list_rooms_resp" || obj.has("rooms")) {
-                        val arr = obj.optJSONArray("rooms") ?: JSONArray()
-                        return RelayListResult(true, false, "", parseRoomJsonArray(arr, baseUrl, port, System.currentTimeMillis()))
-                    }
-                }
-                RelayListResult(true, false, "", emptyList())
-            } catch (e: Exception) {
-                RelayListResult(false, true, e.message ?: "Error consultando ${displayHost(baseUrl)}", emptyList())
             } finally {
                 ws.close()
             }
+
+            // Fallback HTTP REST opcional si el servidor no respondió por WS
+            val nowMs = System.currentTimeMillis()
+            try {
+                val httpBase = toHttpBaseUrl(normalizedWs)
+                val (code, body) = httpGetJson("$httpBase/rooms", timeoutMs.coerceAtMost(2500))
+                if (code in 200..299 && body.trim().startsWith("{")) {
+                    val obj = JSONObject(body)
+                    val arr = obj.optJSONArray("rooms") ?: JSONArray()
+                    return RelayListResult(true, false, "", parseRoomJsonArray(arr, normalizedWs, port, nowMs))
+                }
+                if (code in 200..299 && body.trim().startsWith("[")) {
+                    val arr = JSONArray(body)
+                    return RelayListResult(true, false, "", parseRoomJsonArray(arr, normalizedWs, port, nowMs))
+                }
+            } catch (_: Exception) {
+            }
+            return RelayListResult(false, true, "Sin respuesta de ${displayHost(normalizedWs)}", emptyList())
         }
 
         private fun queryRoomByCodeHttpOrWs(
-            baseUrl: String,
+            wsUrl: String,
             port: Int,
             code: String,
             timeoutMs: Int
         ): RelayQueryResult {
+            val normalizedWs = normalizeServerUrl(wsUrl)
+            val ws = CompactWsClient(normalizedWs, connectTimeoutMs = timeoutMs, readTimeoutMs = 180)
+            try {
+                if (ws.connect()) {
+                    ws.sendText(JSONObject().apply {
+                        put("type", "query_room")
+                        put("t", "query_room")
+                        put("code", code)
+                    }.toString())
+                    val deadline = System.currentTimeMillis() + timeoutMs
+                    while (ws.isConnected && System.currentTimeMillis() < deadline) {
+                        val raw = ws.receiveText() ?: break
+                        if (raw.isEmpty()) continue
+                        val obj = try {
+                            JSONObject(raw)
+                        } catch (_: Exception) {
+                            continue
+                        }
+                        val t = obj.optString("type").ifEmpty { obj.optString("t") }.lowercase()
+                        if (t == "error" || t == "err") {
+                            val err = obj.optString("error").ifEmpty { obj.optString("message", "Sala no encontrada") }
+                            return RelayQueryResult(false, false, mapServerError(err), null)
+                        }
+                        if (t == "room" || t == "query_room_resp" || obj.has("room")) {
+                            val roomObj = obj.optJSONObject("room") ?: obj
+                            val room = parseRoomJson(roomObj, normalizedWs, port, System.currentTimeMillis(), fallbackCode = code)
+                                ?: return RelayQueryResult(false, false, "Sala no encontrada", null)
+                            return RelayQueryResult(true, false, "", room)
+                        }
+                    }
+                    return RelayQueryResult(false, true, "Sala $code no encontrada en ${displayHost(normalizedWs)}", null)
+                }
+            } catch (_: Exception) {
+            } finally {
+                ws.close()
+            }
+
+            // Fallback HTTP REST opcional
             val nowMs = System.currentTimeMillis()
             try {
-                val (httpCode, body) = httpGetJson("$baseUrl/rooms/$code", timeoutMs)
+                val httpBase = toHttpBaseUrl(normalizedWs)
+                val (httpCode, body) = httpGetJson("$httpBase/rooms/$code", timeoutMs.coerceAtMost(2500))
                 if (httpCode == 404) {
                     return RelayQueryResult(false, false, "Código de sala no encontrado", null)
                 }
                 if (httpCode in 200..299 && body.trim().startsWith("{")) {
                     val obj = JSONObject(body)
                     val roomObj = obj.optJSONObject("room") ?: obj
-                    val room = parseRoomJson(roomObj, baseUrl, port, nowMs, fallbackCode = code)
+                    val room = parseRoomJson(roomObj, normalizedWs, port, nowMs, fallbackCode = code)
                     if (room != null) {
                         return RelayQueryResult(true, false, "", room)
                     }
                 }
             } catch (_: Exception) {
             }
-
-            val ws = CompactWsClient(baseUrl, connectTimeoutMs = timeoutMs, readTimeoutMs = 180)
-            return try {
-                if (!ws.connect()) {
-                    return RelayQueryResult(false, true, "Sin respuesta de ${displayHost(baseUrl)}", null)
-                }
-                ws.sendText(JSONObject().apply {
-                    put("type", "query_room")
-                    put("t", "query_room")
-                    put("code", code)
-                }.toString())
-                val deadline = System.currentTimeMillis() + timeoutMs
-                while (ws.isConnected && System.currentTimeMillis() < deadline) {
-                    val raw = ws.receiveText() ?: break
-                    if (raw.isEmpty()) continue
-                    val obj = try {
-                        JSONObject(raw)
-                    } catch (_: Exception) {
-                        continue
-                    }
-                    val t = obj.optString("type").ifEmpty { obj.optString("t") }.lowercase()
-                    if (t == "error" || t == "err") {
-                        val err = obj.optString("error").ifEmpty { obj.optString("message", "Sala no encontrada") }
-                        return RelayQueryResult(false, false, mapServerError(err), null)
-                    }
-                    if (t == "room" || t == "query_room_resp" || obj.has("room")) {
-                        val roomObj = obj.optJSONObject("room") ?: obj
-                        val room = parseRoomJson(roomObj, baseUrl, port, System.currentTimeMillis(), fallbackCode = code)
-                            ?: return RelayQueryResult(false, false, "Sala no encontrada", null)
-                        return RelayQueryResult(true, false, "", room)
-                    }
-                }
-                RelayQueryResult(false, true, "Sala $code no encontrada en ${displayHost(baseUrl)}", null)
-            } catch (e: Exception) {
-                RelayQueryResult(false, true, e.message ?: "Error consultando ${displayHost(baseUrl)}", null)
-            } finally {
-                ws.close()
-            }
+            return RelayQueryResult(false, true, "Sin respuesta de ${displayHost(normalizedWs)}", null)
         }
 
-        private fun parseRoomJsonArray(
+        internal fun parseRoomJsonArray(
             arr: JSONArray,
             serverUrl: String,
             port: Int,
@@ -1836,7 +1876,7 @@ class OnlineRelayTransport(
             return out
         }
 
-        private fun parseRoomJson(
+        internal fun parseRoomJson(
             obj: JSONObject,
             serverUrl: String,
             port: Int,

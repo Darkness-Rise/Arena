@@ -58,6 +58,15 @@ object Tls12SocketFactory {
         return socket
     }
 
+    fun setSniHost(socket: Socket, host: String) {
+        if (socket !is SSLSocket || host.isEmpty()) return
+        try {
+            val method = socket.javaClass.getMethod("setHostname", String::class.java)
+            method.invoke(socket, host)
+        } catch (_: Exception) {
+        }
+    }
+
     private class CompatTls12Factory(
         private val delegate: SSLSocketFactory
     ) : SSLSocketFactory() {
