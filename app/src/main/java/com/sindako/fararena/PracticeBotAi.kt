@@ -199,9 +199,21 @@ class PracticeBotAi {
     private var coverSearchCooldown: Float = 0f
     private var plateHoldTimer: Float = 0f
 
-    // Cambio táctico de arma (principal ↔ pistola / melee)
+    // Loadout fijo por bot (3 slots idénticos al jugador; se asigna una sola vez al iniciar la partida)
+    var loadoutPrimaryIndex: Int = 0
+        private set
+    var loadoutSecondaryIndex: Int = 0
+        private set
+    var loadoutMeleeOrPistolIndex: Int = BERETTA_WEAPON_INDEX
+        private set
+    var loadoutAssigned: Boolean = false
+        private set
+
+    // Cambio táctico de arma dentro del loadout fijo del bot (principal ↔ secundaria ↔ pistola/melee)
     private var primaryWeaponIndex: Int = 0
+    private var activeSlotIndex: Int = SLOT_PRIMARY
     private var primaryAmmoInMag: Int = 0
+    private var secondaryAmmoInMag: Int = 0
     private var sidearmAmmoInMag: Int = 0
     private var usingTacticalFallback: Boolean = false
     private var currentTargetHp: Int = PlayerState.MAX_HP
@@ -311,22 +323,139 @@ class PracticeBotAi {
         setDifficulty(BotDifficulty.fromCode(code))
     }
 
+    /**
+     * Asigna y valida UNA SOLA VEZ el loadout fijo de 3 slots del bot al crear/iniciar la partida:
+     * - EASY: únicamente Beretta en todos los slots.
+     * - MEDIUM / HARD: cualquier arma válida del catálogo del jugador por slot, con variedad entre bots.
+     */
+    fun assignInitialLoadout(botIndex: Int = 0): Int {
+        val forced = difficulty.profile.forcedWeaponIndex
+        if (forced >= 0) {
+            lockLoadoutToWeapon(forced)
+        } else {
+            val safeIdx = if (botIndex > 0) botIndex else 0
+            val firearmPool = FIREARM_WEAPON_INDICES
+            val primaryPoolPos = (nextRngInt() % firearmPool.size + safeIdx) % firearmPool.size
+            val chosenPrimary = validateWeaponForSlot(WeaponSlot.PRIMARY, firearmPool[primaryPoolPos])
+            val chosenSecondary = if (firearmPool.size > 1) {
+                val offset = 1 + (nextRngInt() % (firearmPool.size - 1))
+                validateWeaponForSlot(
+                    WeaponSlot.SECONDARY,
+                    firearmPool[(primaryPoolPos + offset) % firearmPool.size]
+                )
+            } else {
+                chosenPrimary
+            }
+            val slot2Pool = MELEE_OR_PISTOL_INDICES
+            val slot2Pos = (nextRngInt() % slot2Pool.size + safeIdx) % slot2Pool.size
+            val chosenSlot2 = validateWeaponForSlot(WeaponSlot.MELEE_OR_PISTOL, slot2Pool[slot2Pos])
+
+            loadoutPrimaryIndex = chosenPrimary
+            loadoutSecondaryIndex = chosenSecondary
+            loadoutMeleeOrPistolIndex = chosenSlot2
+            loadoutAssigned = true
+        }
+        primaryWeaponIndex = loadoutPrimaryIndex
+        activeSlotIndex = SLOT_PRIMARY
+        usingTacticalFallback = false
+        cachedWeaponIndex = -1
+        refreshWeaponCache(loadoutPrimaryIndex)
+        resetSlotAmmoCaches()
+        ammoInMag = weaponMagSize
+        return loadoutPrimaryIndex
+    }
+
+    private fun lockLoadoutToWeapon(weaponIndex: Int) {
+        val safeWeapon = sanitizeCatalogWeaponIndex(weaponIndex)
+        loadoutPrimaryIndex = safeWeapon
+        loadoutSecondaryIndex = safeWeapon
+        loadoutMeleeOrPistolIndex = safeWeapon
+        loadoutAssigned = true
+    }
+
+    private fun resetSlotAmmoCaches() {
+        primaryAmmoInMag = resolveWeaponMagSize(loadoutPrimaryIndex)
+        secondaryAmmoInMag = resolveWeaponMagSize(loadoutSecondaryIndex)
+        sidearmAmmoInMag = resolveWeaponMagSize(loadoutMeleeOrPistolIndex)
+    }
+
+    private fun isLoadoutValidForDifficulty(): Boolean {
+        if (!loadoutAssigned) return false
+        val forced = difficulty.profile.forcedWeaponIndex
+        if (forced >= 0) {
+            return loadoutPrimaryIndex == forced &&
+                loadoutSecondaryIndex == forced &&
+                loadoutMeleeOrPistolIndex == forced
+        }
+        val weapons = WeaponCatalog.ALL_WEAPONS
+        if (loadoutPrimaryIndex !in weapons.indices ||
+            loadoutSecondaryIndex !in weapons.indices ||
+            loadoutMeleeOrPistolIndex !in weapons.indices
+        ) {
+            return false
+        }
+        return WeaponCatalog.isAllowedInSlot(WeaponSlot.PRIMARY, weapons[loadoutPrimaryIndex].id) &&
+            WeaponCatalog.isAllowedInSlot(WeaponSlot.SECONDARY, weapons[loadoutSecondaryIndex].id) &&
+            WeaponCatalog.isAllowedInSlot(WeaponSlot.MELEE_OR_PISTOL, weapons[loadoutMeleeOrPistolIndex].id)
+    }
+
     fun selectSpawnWeaponIndex(): Int {
         val forced = difficulty.profile.forcedWeaponIndex
-        if (forced >= 0) return forced
-        val pool = FIREARM_WEAPON_INDICES
-        if (pool.isEmpty()) return 0
-        return pool[nextIntRange(0, pool.size - 1)]
+        if (forced >= 0) {
+            if (!loadoutAssigned || loadoutPrimaryIndex != forced) {
+                lockLoadoutToWeapon(forced)
+            }
+            return forced
+        }
+        if (!loadoutAssigned || !isLoadoutValidForDifficulty()) {
+            return assignInitialLoadout(0)
+        }
+        return loadoutPrimaryIndex
+    }
+
+    /**
+     * Restaura exactamente el loadout fijo inicial del bot en respawn (FFA / TDM) sin re-sortear armas.
+     * Solo reinicia munición de cargadores, slot activo (principal), recarga y estado de combate.
+     */
+    fun restoreLoadoutOnRespawn(): Int {
+        val targetWeapon = selectSpawnWeaponIndex()
+        reset(targetWeapon)
+        return targetWeapon
+    }
+
+    fun resolveLoadoutForDifficultyChange(wasForced: Boolean, botIndex: Int = 0): Int {
+        val forced = difficulty.profile.forcedWeaponIndex
+        if (forced >= 0) {
+            lockLoadoutToWeapon(forced)
+            primaryWeaponIndex = forced
+            activeSlotIndex = SLOT_PRIMARY
+            usingTacticalFallback = false
+            cachedWeaponIndex = -1
+            refreshWeaponCache(forced)
+            resetSlotAmmoCaches()
+            ammoInMag = weaponMagSize
+            return forced
+        }
+        if (wasForced || !isLoadoutValidForDifficulty()) {
+            return assignInitialLoadout(botIndex)
+        }
+        return activeWeaponIndex
     }
 
     fun resolveWeaponForDifficultyChange(currentWeaponIndex: Int, wasForced: Boolean): Int {
         val forced = difficulty.profile.forcedWeaponIndex
         if (forced >= 0) return forced
-        val weapons = WeaponCatalog.ALL_WEAPONS
-        if (wasForced || currentWeaponIndex !in weapons.indices || weapons[currentWeaponIndex].isMelee) {
-            return selectSpawnWeaponIndex()
+        if (wasForced || !isLoadoutValidForDifficulty()) {
+            return assignInitialLoadout(0)
         }
-        return currentWeaponIndex
+        return if (currentWeaponIndex == loadoutPrimaryIndex ||
+            currentWeaponIndex == loadoutSecondaryIndex ||
+            currentWeaponIndex == loadoutMeleeOrPistolIndex
+        ) {
+            currentWeaponIndex
+        } else {
+            loadoutPrimaryIndex
+        }
     }
 
     fun setPersonality(code: Int) {
@@ -353,11 +482,26 @@ class PracticeBotAi {
     }
 
     fun equipWeapon(weaponIndex: Int) {
+        val profile = difficulty.profile
+        val resolvedWeapon = if (profile.forcedWeaponIndex >= 0) {
+            lockLoadoutToWeapon(profile.forcedWeaponIndex)
+            profile.forcedWeaponIndex
+        } else {
+            if (!loadoutAssigned) {
+                val safePrimary = validateWeaponForSlot(WeaponSlot.PRIMARY, weaponIndex)
+                loadoutPrimaryIndex = safePrimary
+                loadoutSecondaryIndex = safePrimary
+                loadoutMeleeOrPistolIndex = BERETTA_WEAPON_INDEX
+                loadoutAssigned = true
+            }
+            loadoutPrimaryIndex
+        }
         cachedWeaponIndex = -1
-        refreshWeaponCache(weaponIndex)
-        primaryWeaponIndex = activeWeaponIndex
-        primaryAmmoInMag = weaponMagSize
-        sidearmAmmoInMag = resolveWeaponMagSize(SIDEARM_WEAPON_INDEX)
+        refreshWeaponCache(resolvedWeapon)
+        primaryWeaponIndex = loadoutPrimaryIndex
+        activeSlotIndex = SLOT_PRIMARY
+        resetSlotAmmoCaches()
+        ammoInMag = weaponMagSize
         usingTacticalFallback = false
     }
 
@@ -367,12 +511,26 @@ class PracticeBotAi {
         footstepThisTick = false
         footstepDistAccum = 0f
         val profile = difficulty.profile
-        val resolvedWeapon = if (profile.forcedWeaponIndex >= 0) profile.forcedWeaponIndex else weaponIndex
+        val resolvedWeapon = if (profile.forcedWeaponIndex >= 0) {
+            if (!loadoutAssigned || loadoutPrimaryIndex != profile.forcedWeaponIndex) {
+                lockLoadoutToWeapon(profile.forcedWeaponIndex)
+            }
+            profile.forcedWeaponIndex
+        } else if (loadoutAssigned && isLoadoutValidForDifficulty()) {
+            loadoutPrimaryIndex
+        } else {
+            val safePrimary = validateWeaponForSlot(WeaponSlot.PRIMARY, weaponIndex)
+            loadoutPrimaryIndex = safePrimary
+            loadoutSecondaryIndex = safePrimary
+            loadoutMeleeOrPistolIndex = BERETTA_WEAPON_INDEX
+            loadoutAssigned = true
+            safePrimary
+        }
         cachedWeaponIndex = -1
         refreshWeaponCache(resolvedWeapon)
-        primaryWeaponIndex = activeWeaponIndex
-        primaryAmmoInMag = weaponMagSize
-        sidearmAmmoInMag = resolveWeaponMagSize(SIDEARM_WEAPON_INDEX)
+        primaryWeaponIndex = loadoutPrimaryIndex
+        activeSlotIndex = SLOT_PRIMARY
+        resetSlotAmmoCaches()
         usingTacticalFallback = false
         ammoInMag = weaponMagSize
         reloadRemainingSec = 0f
@@ -471,10 +629,19 @@ class PracticeBotAi {
             if (bot.weaponIndex != profile.forcedWeaponIndex) {
                 bot.weaponIndex = profile.forcedWeaponIndex
             }
+            if (!loadoutAssigned || loadoutPrimaryIndex != profile.forcedWeaponIndex) {
+                lockLoadoutToWeapon(profile.forcedWeaponIndex)
+            }
             primaryWeaponIndex = profile.forcedWeaponIndex
+            activeSlotIndex = SLOT_PRIMARY
             usingTacticalFallback = false
-        } else if (!usingTacticalFallback && bot.weaponIndex != primaryWeaponIndex) {
-            primaryWeaponIndex = bot.weaponIndex
+        } else if (!loadoutAssigned) {
+            assignInitialLoadout(0)
+            bot.weaponIndex = loadoutPrimaryIndex
+        } else if (!usingTacticalFallback && bot.weaponIndex != loadoutPrimaryIndex) {
+            bot.weaponIndex = loadoutPrimaryIndex
+            primaryWeaponIndex = loadoutPrimaryIndex
+            activeSlotIndex = SLOT_PRIMARY
         }
         refreshWeaponCache(bot.weaponIndex)
 
@@ -1039,15 +1206,16 @@ class PracticeBotAi {
     }
 
     private fun saveActiveWeaponAmmo() {
-        if (activeWeaponIndex == primaryWeaponIndex && !activeWeaponIsMelee) {
-            primaryAmmoInMag = ammoInMag
-        } else if (activeWeaponIndex == SIDEARM_WEAPON_INDEX) {
-            sidearmAmmoInMag = ammoInMag
+        when (activeSlotIndex) {
+            SLOT_PRIMARY -> if (!activeWeaponIsMelee) primaryAmmoInMag = ammoInMag
+            SLOT_SECONDARY -> if (!activeWeaponIsMelee) secondaryAmmoInMag = ammoInMag
+            SLOT_MELEE_OR_PISTOL -> if (!activeWeaponIsMelee) sidearmAmmoInMag = ammoInMag
         }
     }
 
-    private fun switchBotWeapon(bot: PlayerState, nextWeaponIndex: Int, savedAmmo: Int) {
+    private fun switchBotWeapon(bot: PlayerState, nextSlotIndex: Int, nextWeaponIndex: Int, savedAmmo: Int) {
         saveActiveWeaponAmmo()
+        activeSlotIndex = nextSlotIndex
         bot.weaponIndex = nextWeaponIndex
         cachedWeaponIndex = -1
         refreshWeaponCache(nextWeaponIndex)
@@ -1064,25 +1232,31 @@ class PracticeBotAi {
     }
 
     private fun tryTacticalWeaponSwitch(bot: PlayerState, distToTarget: Float, targetHp: Int): Boolean {
-        if (difficulty.profile.forcedWeaponIndex >= 0) return false
+        if (difficulty.profile.forcedWeaponIndex >= 0 || !loadoutAssigned) return false
         if (!hasLosToPlayer || distToTarget > CLOSE_FINISH_DIST || targetHp > LOW_HP_FINISH_THRESHOLD) {
             return false
         }
-        val onSidearm = bot.weaponIndex == SIDEARM_WEAPON_INDEX
-        if (distToTarget <= MELEE_FINISH_DIST) {
-            if (MELEE_WEAPON_INDEX >= 0 && bot.weaponIndex != MELEE_WEAPON_INDEX) {
-                switchBotWeapon(bot, MELEE_WEAPON_INDEX, 0)
-                usingTacticalFallback = true
-                return true
-            }
-        }
-        if (!onSidearm && !activeWeaponIsMelee && SIDEARM_WEAPON_INDEX >= 0 && sidearmAmmoInMag > 0) {
-            switchBotWeapon(bot, SIDEARM_WEAPON_INDEX, sidearmAmmoInMag)
+        val slot2IsMelee = isWeaponMelee(loadoutMeleeOrPistolIndex)
+        if (distToTarget <= MELEE_FINISH_DIST && slot2IsMelee && activeSlotIndex != SLOT_MELEE_OR_PISTOL) {
+            switchBotWeapon(bot, SLOT_MELEE_OR_PISTOL, loadoutMeleeOrPistolIndex, 0)
             usingTacticalFallback = true
             return true
         }
-        if (distToTarget <= MELEE_FALLBACK_DIST && MELEE_WEAPON_INDEX >= 0 && bot.weaponIndex != MELEE_WEAPON_INDEX) {
-            switchBotWeapon(bot, MELEE_WEAPON_INDEX, 0)
+        if (activeSlotIndex == SLOT_PRIMARY &&
+            loadoutSecondaryIndex != loadoutPrimaryIndex &&
+            secondaryAmmoInMag > 0
+        ) {
+            switchBotWeapon(bot, SLOT_SECONDARY, loadoutSecondaryIndex, secondaryAmmoInMag)
+            usingTacticalFallback = true
+            return true
+        }
+        if (!slot2IsMelee && activeSlotIndex != SLOT_MELEE_OR_PISTOL && sidearmAmmoInMag > 0) {
+            switchBotWeapon(bot, SLOT_MELEE_OR_PISTOL, loadoutMeleeOrPistolIndex, sidearmAmmoInMag)
+            usingTacticalFallback = true
+            return true
+        }
+        if (distToTarget <= MELEE_FALLBACK_DIST && slot2IsMelee && activeSlotIndex != SLOT_MELEE_OR_PISTOL) {
+            switchBotWeapon(bot, SLOT_MELEE_OR_PISTOL, loadoutMeleeOrPistolIndex, 0)
             usingTacticalFallback = true
             return true
         }
@@ -1091,11 +1265,11 @@ class PracticeBotAi {
 
     private fun tryRestorePrimaryWeapon(bot: PlayerState) {
         if (!usingTacticalFallback || difficulty.profile.forcedWeaponIndex >= 0) return
-        if (primaryWeaponIndex < 0 || bot.weaponIndex == primaryWeaponIndex) {
+        if (loadoutPrimaryIndex < 0 || (activeSlotIndex == SLOT_PRIMARY && bot.weaponIndex == loadoutPrimaryIndex)) {
             usingTacticalFallback = false
             return
         }
-        switchBotWeapon(bot, primaryWeaponIndex, primaryAmmoInMag)
+        switchBotWeapon(bot, SLOT_PRIMARY, loadoutPrimaryIndex, primaryAmmoInMag)
         usingTacticalFallback = false
     }
 
@@ -2323,16 +2497,31 @@ class PracticeBotAi {
         val DEFAULT_DIFFICULTY: BotDifficulty = BotDifficulty.MEDIUM
         const val DEFAULT_DIFFICULTY_CODE: Int = 1
 
-        private val FIREARM_WEAPON_INDICES: IntArray = buildFirearmWeaponIndices()
-        private val SIDEARM_WEAPON_INDEX: Int = resolveFirstWeaponIndexByKind(WeaponKind.PISTOL)
-        private val MELEE_WEAPON_INDEX: Int = resolveFirstWeaponIndexByKind(WeaponKind.MELEE)
+        private const val SLOT_PRIMARY: Int = 0
+        private const val SLOT_SECONDARY: Int = 1
+        private const val SLOT_MELEE_OR_PISTOL: Int = 2
 
-        private fun resolveFirstWeaponIndexByKind(kind: WeaponKind): Int {
+        private val BERETTA_WEAPON_INDEX: Int = resolveForcedWeaponIndexSafe(WeaponCatalog.DEFAULT_MELEE_OR_PISTOL_ID)
+            .let { if (it >= 0) it else 0 }
+        private val FIREARM_WEAPON_INDICES: IntArray = buildSlotWeaponIndices(WeaponSlot.PRIMARY)
+        private val MELEE_OR_PISTOL_INDICES: IntArray = buildSlotWeaponIndices(WeaponSlot.MELEE_OR_PISTOL)
+
+        private fun sanitizeCatalogWeaponIndex(weaponIndex: Int): Int {
             val weapons = WeaponCatalog.ALL_WEAPONS
-            for (i in weapons.indices) {
-                if (weapons[i].kind == kind) return i
+            return if (weaponIndex in weapons.indices) weaponIndex else 0
+        }
+
+        private fun validateWeaponForSlot(slot: WeaponSlot, candidateIndex: Int): Int {
+            val weapons = WeaponCatalog.ALL_WEAPONS
+            if (candidateIndex in weapons.indices && WeaponCatalog.isAllowedInSlot(slot, weapons[candidateIndex].id)) {
+                return candidateIndex
             }
-            return -1
+            return WeaponCatalog.indexOfId(WeaponCatalog.defaultIdForSlot(slot))
+        }
+
+        private fun isWeaponMelee(weaponIndex: Int): Boolean {
+            val weapons = WeaponCatalog.ALL_WEAPONS
+            return weaponIndex in weapons.indices && weapons[weaponIndex].isMelee
         }
 
         private fun resolveWeaponMagSize(weaponIndex: Int): Int {
@@ -2342,17 +2531,19 @@ class PracticeBotAi {
             return if (m > 0) m else 0
         }
 
-        private fun buildFirearmWeaponIndices(): IntArray {
+        private fun buildSlotWeaponIndices(slot: WeaponSlot): IntArray {
             val weapons = WeaponCatalog.ALL_WEAPONS
             var count = 0
             for (i in weapons.indices) {
-                if (!weapons[i].isMelee) count++
+                if (WeaponCatalog.isAllowedInSlot(slot, weapons[i].id)) count++
             }
-            if (count == 0) return intArrayOf(0)
+            if (count == 0) {
+                return intArrayOf(WeaponCatalog.indexOfId(WeaponCatalog.defaultIdForSlot(slot)))
+            }
             val result = IntArray(count)
             var writeIdx = 0
             for (i in weapons.indices) {
-                if (!weapons[i].isMelee) {
+                if (WeaponCatalog.isAllowedInSlot(slot, weapons[i].id)) {
                     result[writeIdx++] = i
                 }
             }

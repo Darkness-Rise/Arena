@@ -643,7 +643,7 @@ class GameRenderer(
                 if (isOfflineCfg) {
                     networkManager.syncOfflineBotInitialState(bot, botId)
                 }
-                val initialBotWeapon = ai.selectSpawnWeaponIndex()
+                val initialBotWeapon = ai.assignInitialLoadout(bIdx)
                 bot.weaponIndex = initialBotWeapon
                 if (isOfflineCfg) {
                     networkManager.setOfflineBotWeaponIndex(initialBotWeapon, botId)
@@ -2970,18 +2970,19 @@ class GameRenderer(
 
         val isSunArena = activeMapId == MapId.SUN_ARENA
         val isOpenField = activeMapId == MapId.OPEN_FIELD
-        val isDaylightMap = isSunArena || isOpenField
+        val isNexterra = activeMapId == MapId.NEXTERRA_BASIN
+        val isDaylightMap = isSunArena || isOpenField || isNexterra
         val ambR = if (isDaylightMap) 0.68f else 0.48f
         val ambG = if (isDaylightMap) 0.72f else 0.48f
         val ambB = if (isDaylightMap) 0.78f else 0.52f
         val sunR = if (isDaylightMap) 0.48f else 0.54f
         val sunG = if (isDaylightMap) 0.44f else 0.54f
         val sunB = if (isDaylightMap) 0.35f else 0.54f
-        val fogR = if (isOpenField) 0.765f else if (isSunArena) 0.961f else 0.043f
-        val fogG = if (isOpenField) 0.855f else if (isSunArena) 0.761f else 0.048f
-        val fogB = if (isOpenField) 0.945f else if (isSunArena) 0.545f else 0.072f
-        val fogStart = if (isOpenField) 68.0f else if (isSunArena) 28.0f else 36.0f
-        val fogEnd = if (isOpenField) 175.0f else if (isSunArena) 68.0f else 84.0f
+        val fogR = if (isNexterra) 0.720f else if (isOpenField) 0.765f else if (isSunArena) 0.961f else 0.043f
+        val fogG = if (isNexterra) 0.870f else if (isOpenField) 0.855f else if (isSunArena) 0.761f else 0.048f
+        val fogB = if (isNexterra) 0.960f else if (isOpenField) 0.945f else if (isSunArena) 0.545f else 0.072f
+        val fogStart = if (isNexterra) 95.0f else if (isOpenField) 68.0f else if (isSunArena) 28.0f else 36.0f
+        val fogEnd = if (isNexterra) 235.0f else if (isOpenField) 175.0f else if (isSunArena) 68.0f else 84.0f
 
         // Fondo de arena limpio (sin flash global en cielo ni pantalla al disparar)
         if (!deathSpectatorState.spectatorActive && localLife == PlayerLifeState.KNOCKED.code) {
@@ -3005,7 +3006,7 @@ class GameRenderer(
         }
 
         // --- PASADA 1: Arena modular (VBOs GL_STATIC_DRAW, cero allocs) ---
-        val isColoredMap = isSunArena || isOpenField
+        val isColoredMap = isSunArena || isOpenField || isNexterra
         if (isColoredMap) {
             GLES20.glUseProgram(weaponProgramHandle)
             GLES20.glUniform3f(weaponLightDirHandle, lightDirX, lightDirY, lightDirZ)
@@ -3740,14 +3741,13 @@ class GameRenderer(
             val bot = offlineTargets[bIdx]
             val wasForced = ai.difficulty.profile.forcedWeaponIndex >= 0
             ai.setDifficulty(targetDiff)
-            val nextWeapon = ai.resolveWeaponForDifficultyChange(
-                currentWeaponIndex = bot.weaponIndex,
-                wasForced = wasForced
+            val nextWeapon = ai.resolveLoadoutForDifficultyChange(
+                wasForced = wasForced,
+                botIndex = bIdx
             )
             if (nextWeapon != bot.weaponIndex) {
                 bot.weaponIndex = nextWeapon
                 networkManager.setOfflineBotWeaponIndex(nextWeapon, bot.id)
-                ai.equipWeapon(nextWeapon)
                 offlineBotMuzzleFlashes[bIdx] = 0f
             }
         }
@@ -3774,12 +3774,13 @@ class GameRenderer(
             ai.reloadTimeScale = practiceBotReloadScale
 
             if (networkManager.consumeOfflineBotRoundReset(bot, bot.id)) {
-                val resetWeapon = bot.weaponIndex
+                val resetWeapon = ai.restoreLoadoutOnRespawn()
+                bot.weaponIndex = resetWeapon
+                networkManager.setOfflineBotWeaponIndex(resetWeapon, bot.id)
                 offlineBotHasLastDeath[bIdx] = false
                 offlineBotLastSpawnIdx[bIdx] = -1
                 offlinePlatingProgress[bIdx] = 0f
                 anim.reset()
-                ai.reset(resetWeapon)
                 offlineBotMuzzleFlashes[bIdx] = 0f
                 if (bot.id in 0 until deathMeshHideUntilMs.size) {
                     deathMeshHideUntilMs[bot.id] = 0L
@@ -3881,7 +3882,7 @@ class GameRenderer(
                     bot.yaw = botRespawnScratch[2]
                     bot.pitch = 0f
 
-                    val respawnWeapon = ai.selectSpawnWeaponIndex()
+                    val respawnWeapon = ai.restoreLoadoutOnRespawn()
                     bot.active = true
                     bot.hp = PlayerState.MAX_HP
                     bot.armor = 0
@@ -3915,7 +3916,6 @@ class GameRenderer(
                     )
                     offlinePlatingProgress[bIdx] = 0f
                     anim.reset()
-                    ai.reset(respawnWeapon)
                     offlineBotMuzzleFlashes[bIdx] = 0f
                 }
                 continue

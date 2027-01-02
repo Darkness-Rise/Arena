@@ -1894,7 +1894,7 @@ class OnlineRelayTransport(
                 MapId.fromCode(obj.optInt("mapCode", MapId.SUN_ARENA.wireCode))
             } else {
                 val mapName = obj.optString("map", "")
-                MapId.values().firstOrNull { it.name.equals(mapName, ignoreCase = true) } ?: MapId.SUN_ARENA
+                MapId.fromWireName(mapName)
             }
             return RoomInfo(
                 name = GamePrefs.sanitizeRoomName(obj.optString("name", "Sala $code")),

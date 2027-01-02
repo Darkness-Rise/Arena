@@ -21,6 +21,9 @@ object ArenaMapData {
     const val STYLE_VEHICLE: Int = 3
     const val STYLE_TOWER: Int = 4
     const val STYLE_TREE: Int = 5
+    const val STYLE_TECH: Int = 6
+    const val STYLE_MODULE: Int = 7
+    const val STYLE_ROCK: Int = 8
 
     const val RAMP_AXIS_X: Int = 0
     const val RAMP_AXIS_Z: Int = 1
@@ -357,9 +360,264 @@ object ArenaMapData {
         ramps = SUN_RAMPS
     )
 
+    // =====================================================================
+    // MAPA 4: NEXTERRA BASIN (NEXTERRA_BASIN) — 120m × 120m (Exclusivo BR)
+    // Estética futurista/industrial limpia integrada con naturaleza:
+    // - Núcleo Central: complejo tecnológico elevado (-11..11, y=1.8m) con 4 rampas amplias,
+    //   núcleo de energía central, coberturas bajas y torres de observación/antenas.
+    // - Zona Industrial / Maquinaria: hangares abiertos (pilares + techo alto), contenedores
+    //   modulares, módulos de laboratorio, turbinas de energía y plataformas de rotación.
+    // - Anillo Natural / Perímetro: colinas bajas escalonadas, afloramientos rocosos,
+    //   arboledas low-poly (troncos colisionables, copas altas libres) y 20 spawns BR.
+    // =====================================================================
+    private val NEXTERRA_OBSTACLES: Array<BoxObstacle> = arrayOf(
+        // --- 1. NÚCLEO CENTRAL ELEVADO (y = 0..1.80 m) ---
+        BoxObstacle(-11.0f, 11.0f, 0f, 1.80f, -11.0f, 11.0f, STYLE_TECH),
+        // Monolito / núcleo energético central (rompe líneas de tiro directas sobre la cubierta)
+        BoxObstacle(-2.6f, 2.6f, 1.80f, 6.40f, -2.6f, 2.6f, STYLE_MODULE),
+        // Coberturas tácticas bajas sobre la cubierta central (cuatro cuadrantes, accesos limpios)
+        BoxObstacle(-8.4f, -4.6f, 1.80f, 3.05f, -8.2f, -7.2f, STYLE_TECH),
+        BoxObstacle(-8.4f, -7.4f, 1.80f, 3.05f, -7.2f, -4.4f, STYLE_TECH),
+        BoxObstacle(4.6f, 8.4f, 1.80f, 3.05f, -8.2f, -7.2f, STYLE_TECH),
+        BoxObstacle(7.4f, 8.4f, 1.80f, 3.05f, -7.2f, -4.4f, STYLE_TECH),
+        BoxObstacle(-8.4f, -4.6f, 1.80f, 3.05f, 7.2f, 8.2f, STYLE_TECH),
+        BoxObstacle(-8.4f, -7.4f, 1.80f, 3.05f, 4.4f, 7.2f, STYLE_TECH),
+        BoxObstacle(4.6f, 8.4f, 1.80f, 3.05f, 7.2f, 8.2f, STYLE_TECH),
+        BoxObstacle(7.4f, 8.4f, 1.80f, 3.05f, 4.4f, 7.2f, STYLE_TECH),
+        // 4 torres de observación / antenas en esquinas exteriores del complejo central
+        BoxObstacle(-12.2f, -10.8f, 0f, 8.20f, -12.2f, -10.8f, STYLE_TOWER),
+        BoxObstacle(10.8f, 12.2f, 0f, 8.20f, -12.2f, -10.8f, STYLE_TOWER),
+        BoxObstacle(-12.2f, -10.8f, 0f, 8.20f, 10.8f, 12.2f, STYLE_TOWER),
+        BoxObstacle(10.8f, 12.2f, 0f, 8.20f, 10.8f, 12.2f, STYLE_TOWER),
+        // Parapetos de aproximación en base de los accesos cardinales (flanqueo)
+        BoxObstacle(-10.8f, -5.2f, 0f, 1.25f, -16.8f, -15.6f, STYLE_COVER),
+        BoxObstacle(5.2f, 10.8f, 0f, 1.25f, -16.8f, -15.6f, STYLE_COVER),
+        BoxObstacle(-10.8f, -5.2f, 0f, 1.25f, 15.6f, 16.8f, STYLE_COVER),
+        BoxObstacle(5.2f, 10.8f, 0f, 1.25f, 15.6f, 16.8f, STYLE_COVER),
+        BoxObstacle(-16.8f, -15.6f, 0f, 1.25f, -10.8f, -5.2f, STYLE_COVER),
+        BoxObstacle(-16.8f, -15.6f, 0f, 1.25f, 5.2f, 10.8f, STYLE_COVER),
+        BoxObstacle(15.6f, 16.8f, 0f, 1.25f, -10.8f, -5.2f, STYLE_COVER),
+        BoxObstacle(15.6f, 16.8f, 0f, 1.25f, 5.2f, 10.8f, STYLE_COVER),
+
+        // --- 2. PLATAFORMAS DE ROTACIÓN OESTE / ESTE (y = 1.60 m con rampas amplias) ---
+        BoxObstacle(-39.0f, -31.0f, 0f, 1.60f, -5.5f, 5.5f, STYLE_TECH),
+        BoxObstacle(-38.6f, -37.6f, 1.60f, 2.75f, -4.8f, -1.8f, STYLE_COVER),
+        BoxObstacle(-38.6f, -37.6f, 1.60f, 2.75f, 1.8f, 4.8f, STYLE_COVER),
+        BoxObstacle(31.0f, 39.0f, 0f, 1.60f, -5.5f, 5.5f, STYLE_TECH),
+        BoxObstacle(37.6f, 38.6f, 1.60f, 2.75f, -4.8f, -1.8f, STYLE_COVER),
+        BoxObstacle(37.6f, 38.6f, 1.60f, 2.75f, 1.8f, 4.8f, STYLE_COVER),
+
+        // --- 3. ZONA INDUSTRIAL NORTE: HANGAR ABIERTO + LABORATORIO + CONTENEDORES ---
+        // Hangar abierto Norte (-14..14, -44..-31): 6 pilares laterales (paso libre interior y techo alto en mesh)
+        BoxObstacle(-13.8f, -12.6f, 0f, 4.6f, -43.8f, -42.6f, STYLE_TECH),
+        BoxObstacle(-13.8f, -12.6f, 0f, 4.6f, -38.1f, -36.9f, STYLE_TECH),
+        BoxObstacle(-13.8f, -12.6f, 0f, 4.6f, -32.4f, -31.2f, STYLE_TECH),
+        BoxObstacle(12.6f, 13.8f, 0f, 4.6f, -43.8f, -42.6f, STYLE_TECH),
+        BoxObstacle(12.6f, 13.8f, 0f, 4.6f, -38.1f, -36.9f, STYLE_TECH),
+        BoxObstacle(12.6f, 13.8f, 0f, 4.6f, -32.4f, -31.2f, STYLE_TECH),
+        // Contenedores y cobertura media dentro/junto al hangar Norte
+        BoxObstacle(-6.8f, -3.8f, 0f, 2.5f, -40.5f, -34.5f, STYLE_WALL),
+        BoxObstacle(3.8f, 6.8f, 0f, 2.5f, -40.5f, -34.5f, STYLE_WALL),
+        BoxObstacle(-1.8f, 1.8f, 0f, 1.25f, -35.8f, -34.4f, STYLE_COVER),
+        // Bloque de laboratorio Noroeste
+        BoxObstacle(-34.0f, -24.0f, 0f, 4.0f, -36.0f, -28.0f, STYLE_TECH),
+        BoxObstacle(-24.0f, -18.8f, 0f, 2.4f, -30.5f, -27.5f, STYLE_WALL),
+        // Módulos de energía / turbinas Noreste
+        BoxObstacle(24.0f, 28.5f, 0f, 3.6f, -35.0f, -30.5f, STYLE_MODULE),
+        BoxObstacle(31.5f, 36.0f, 0f, 3.6f, -35.0f, -30.5f, STYLE_MODULE),
+        BoxObstacle(25.5f, 34.5f, 0f, 1.25f, -26.4f, -25.2f, STYLE_COVER),
+
+        // --- 4. ZONA INDUSTRIAL SUR: HANGAR ABIERTO + LABORATORIO + TURBINAS ---
+        // Hangar abierto Sur (-14..14, 31..44)
+        BoxObstacle(-13.8f, -12.6f, 0f, 4.6f, 31.2f, 32.4f, STYLE_TECH),
+        BoxObstacle(-13.8f, -12.6f, 0f, 4.6f, 36.9f, 38.1f, STYLE_TECH),
+        BoxObstacle(-13.8f, -12.6f, 0f, 4.6f, 42.6f, 43.8f, STYLE_TECH),
+        BoxObstacle(12.6f, 13.8f, 0f, 4.6f, 31.2f, 32.4f, STYLE_TECH),
+        BoxObstacle(12.6f, 13.8f, 0f, 4.6f, 36.9f, 38.1f, STYLE_TECH),
+        BoxObstacle(12.6f, 13.8f, 0f, 4.6f, 42.6f, 43.8f, STYLE_TECH),
+        // Contenedores dentro del hangar Sur
+        BoxObstacle(-6.8f, -3.8f, 0f, 2.5f, 34.5f, 40.5f, STYLE_WALL),
+        BoxObstacle(3.8f, 6.8f, 0f, 2.5f, 34.5f, 40.5f, STYLE_WALL),
+        BoxObstacle(-1.8f, 1.8f, 0f, 1.25f, 34.4f, 35.8f, STYLE_COVER),
+        // Bloque de laboratorio Sureste
+        BoxObstacle(24.0f, 34.0f, 0f, 4.0f, 28.0f, 36.0f, STYLE_TECH),
+        BoxObstacle(18.8f, 24.0f, 0f, 2.4f, 27.5f, 30.5f, STYLE_WALL),
+        // Módulos de energía / turbinas Suroeste
+        BoxObstacle(-28.5f, -24.0f, 0f, 3.6f, 30.5f, 35.0f, STYLE_MODULE),
+        BoxObstacle(-36.0f, -31.5f, 0f, 3.6f, 30.5f, 35.0f, STYLE_MODULE),
+        BoxObstacle(-34.5f, -25.5f, 0f, 1.25f, 25.2f, 26.4f, STYLE_COVER),
+
+        // --- 5. COBERTURA MEDIA EN CORREDORES DIAGONALES (combate medio) ---
+        BoxObstacle(-25.5f, -20.5f, 0f, 2.4f, -15.5f, -12.7f, STYLE_WALL),
+        BoxObstacle(20.5f, 25.5f, 0f, 2.4f, 12.7f, 15.5f, STYLE_WALL),
+        BoxObstacle(12.7f, 15.5f, 0f, 2.4f, -25.5f, -20.5f, STYLE_WALL),
+        BoxObstacle(-15.5f, -12.7f, 0f, 2.4f, 20.5f, 25.5f, STYLE_WALL),
+        BoxObstacle(-28.2f, -24.8f, 0f, 1.30f, 13.8f, 15.2f, STYLE_COVER),
+        BoxObstacle(24.8f, 28.2f, 0f, 1.30f, -15.2f, -13.8f, STYLE_COVER),
+
+        // --- 6. ANILLO NATURAL: LOMAS BAJAS ESCALONADAS, ROCAS Y ÁRBOLES LOW-POLY ---
+        // Lomas/afloramientos de cobertura natural en cuadrantes exteriores
+        BoxObstacle(-49.0f, -43.5f, 0f, 2.3f, -22.0f, -16.5f, STYLE_ROCK),
+        BoxObstacle(43.5f, 49.0f, 0f, 2.3f, -22.0f, -16.5f, STYLE_ROCK),
+        BoxObstacle(-49.0f, -43.5f, 0f, 2.3f, 16.5f, 22.0f, STYLE_ROCK),
+        BoxObstacle(43.5f, 49.0f, 0f, 2.3f, 16.5f, 22.0f, STYLE_ROCK),
+        BoxObstacle(-22.0f, -16.5f, 0f, 2.2f, -51.5f, -46.5f, STYLE_ROCK),
+        BoxObstacle(16.5f, 22.0f, 0f, 2.2f, -51.5f, -46.5f, STYLE_ROCK),
+        BoxObstacle(-22.0f, -16.5f, 0f, 2.2f, 46.5f, 51.5f, STYLE_ROCK),
+        BoxObstacle(16.5f, 22.0f, 0f, 2.2f, 46.5f, 51.5f, STYLE_ROCK),
+        // Rocas de esquina amplias (transición natural con perímetro)
+        BoxObstacle(-59.5f, -50.5f, 0f, 3.8f, -59.5f, -50.5f, STYLE_ROCK),
+        BoxObstacle(50.5f, 59.5f, 0f, 3.8f, -59.5f, -50.5f, STYLE_ROCK),
+        BoxObstacle(-59.5f, -50.5f, 0f, 3.8f, 50.5f, 59.5f, STYLE_ROCK),
+        BoxObstacle(50.5f, 59.5f, 0f, 3.8f, 50.5f, 59.5f, STYLE_ROCK),
+
+        // Troncos de árboles low-poly (copas altas sin colisión en NexterraBasinMesh)
+        BoxObstacle(-44.4f, -43.6f, 0f, 3.0f, -42.4f, -41.6f, STYLE_TREE),
+        BoxObstacle(-38.4f, -37.6f, 0f, 3.0f, -46.4f, -45.6f, STYLE_TREE),
+        BoxObstacle(43.6f, 44.4f, 0f, 3.0f, -42.4f, -41.6f, STYLE_TREE),
+        BoxObstacle(37.6f, 38.4f, 0f, 3.0f, -46.4f, -45.6f, STYLE_TREE),
+        BoxObstacle(-44.4f, -43.6f, 0f, 3.0f, 41.6f, 42.4f, STYLE_TREE),
+        BoxObstacle(-38.4f, -37.6f, 0f, 3.0f, 45.6f, 46.4f, STYLE_TREE),
+        BoxObstacle(43.6f, 44.4f, 0f, 3.0f, 41.6f, 42.4f, STYLE_TREE),
+        BoxObstacle(37.6f, 38.4f, 0f, 3.0f, 45.6f, 46.4f, STYLE_TREE),
+        BoxObstacle(-46.4f, -45.6f, 0f, 3.0f, -8.4f, -7.6f, STYLE_TREE),
+        BoxObstacle(-46.4f, -45.6f, 0f, 3.0f, 7.6f, 8.4f, STYLE_TREE),
+        BoxObstacle(45.6f, 46.4f, 0f, 3.0f, -8.4f, -7.6f, STYLE_TREE),
+        BoxObstacle(45.6f, 46.4f, 0f, 3.0f, 7.6f, 8.4f, STYLE_TREE),
+        BoxObstacle(-22.4f, -21.6f, 0f, 3.0f, -22.4f, -21.6f, STYLE_TREE),
+        BoxObstacle(21.6f, 22.4f, 0f, 3.0f, -22.4f, -21.6f, STYLE_TREE),
+        BoxObstacle(-22.4f, -21.6f, 0f, 3.0f, 21.6f, 22.4f, STYLE_TREE),
+        BoxObstacle(21.6f, 22.4f, 0f, 3.0f, 21.6f, 22.4f, STYLE_TREE)
+    )
+
+    private val NEXTERRA_RAMPS: Array<RampCollider> = arrayOf(
+        // 4 rampas amplias (4.8 m de ancho) hacia el complejo central elevado (y = 1.80 m)
+        RampCollider(
+            minX = -2.4f, maxX = 2.4f,
+            minZ = -17.0f, maxZ = -11.0f,
+            yAtMin = 0f, yAtMax = 1.80f,
+            axis = RAMP_AXIS_Z
+        ),
+        RampCollider(
+            minX = -2.4f, maxX = 2.4f,
+            minZ = 11.0f, maxZ = 17.0f,
+            yAtMin = 1.80f, yAtMax = 0f,
+            axis = RAMP_AXIS_Z
+        ),
+        RampCollider(
+            minX = -17.0f, maxX = -11.0f,
+            minZ = -2.4f, maxZ = 2.4f,
+            yAtMin = 0f, yAtMax = 1.80f,
+            axis = RAMP_AXIS_X
+        ),
+        RampCollider(
+            minX = 11.0f, maxX = 17.0f,
+            minZ = -2.4f, maxZ = 2.4f,
+            yAtMin = 1.80f, yAtMax = 0f,
+            axis = RAMP_AXIS_X
+        ),
+        // 2 rampas amplias hacia la plataforma de rotación Oeste (y = 1.60 m)
+        RampCollider(
+            minX = -37.2f, maxX = -32.8f,
+            minZ = -10.8f, maxZ = -5.5f,
+            yAtMin = 0f, yAtMax = 1.60f,
+            axis = RAMP_AXIS_Z
+        ),
+        RampCollider(
+            minX = -37.2f, maxX = -32.8f,
+            minZ = 5.5f, maxZ = 10.8f,
+            yAtMin = 1.60f, yAtMax = 0f,
+            axis = RAMP_AXIS_Z
+        ),
+        // 2 rampas amplias hacia la plataforma de rotación Este (y = 1.60 m)
+        RampCollider(
+            minX = 32.8f, maxX = 37.2f,
+            minZ = -10.8f, maxZ = -5.5f,
+            yAtMin = 0f, yAtMax = 1.60f,
+            axis = RAMP_AXIS_Z
+        ),
+        RampCollider(
+            minX = 32.8f, maxX = 37.2f,
+            minZ = 5.5f, maxZ = 10.8f,
+            yAtMin = 1.60f, yAtMax = 0f,
+            axis = RAMP_AXIS_Z
+        )
+    )
+
+    private val NEXTERRA_ACCENTS: Array<BoxObstacle> = arrayOf(
+        BoxObstacle(-2.8f, 2.8f, 6.20f, 6.45f, -2.8f, 2.8f, STYLE_MODULE)
+    )
+
+    private val NEXTERRA_ALPHA_MARKERS: Array<BoxObstacle> = arrayOf(
+        BoxObstacle(-26.0f, 26.0f, 0.006f, 0.020f, 45.8f, 46.2f, STYLE_TECH)
+    )
+
+    private val NEXTERRA_BRAVO_MARKERS: Array<BoxObstacle> = arrayOf(
+        BoxObstacle(-26.0f, 26.0f, 0.006f, 0.020f, -46.2f, -45.8f, STYLE_TECH)
+    )
+
+    // 20 puntos de aparición distribuidos en anillo exterior/medio (cupo BR = 20)
+    private val NEXTERRA_FFA_SPAWNS: Array<SpawnPoint> = arrayOf(
+        SpawnPoint(0f, 52.0f, 0f),
+        SpawnPoint(0f, -52.0f, 3.1415927f),
+        SpawnPoint(-52.0f, 0f, 1.5707964f),
+        SpawnPoint(52.0f, 0f, -1.5707964f),
+        SpawnPoint(-28.0f, 49.0f, 0.45f),
+        SpawnPoint(28.0f, -49.0f, -2.69f),
+        SpawnPoint(-28.0f, -49.0f, 2.69f),
+        SpawnPoint(28.0f, 49.0f, -0.45f),
+        SpawnPoint(-49.0f, 28.0f, 1.12f),
+        SpawnPoint(49.0f, -28.0f, -2.02f),
+        SpawnPoint(-49.0f, -28.0f, 2.02f),
+        SpawnPoint(49.0f, 28.0f, -1.12f),
+        SpawnPoint(-42.0f, -18.0f, 1.95f),
+        SpawnPoint(42.0f, 18.0f, -1.18f),
+        SpawnPoint(-42.0f, 18.0f, 1.18f),
+        SpawnPoint(42.0f, -18.0f, -1.95f),
+        SpawnPoint(-18.0f, -42.0f, 2.75f),
+        SpawnPoint(18.0f, 42.0f, -0.39f),
+        SpawnPoint(18.0f, -42.0f, -2.75f),
+        SpawnPoint(-18.0f, 42.0f, 0.39f)
+    )
+
+    private val NEXTERRA_ALPHA_SPAWNS: Array<SpawnPoint> = arrayOf(
+        SpawnPoint(0f, 52.0f, 0f),
+        SpawnPoint(-12.0f, 51.0f, 0.12f),
+        SpawnPoint(12.0f, 51.0f, -0.12f),
+        SpawnPoint(-28.0f, 49.0f, 0.35f),
+        SpawnPoint(28.0f, 49.0f, -0.35f),
+        SpawnPoint(6.0f, 49.5f, 0f)
+    )
+
+    private val NEXTERRA_BRAVO_SPAWNS: Array<SpawnPoint> = arrayOf(
+        SpawnPoint(0f, -52.0f, 3.1415927f),
+        SpawnPoint(-12.0f, -51.0f, 3.02f),
+        SpawnPoint(12.0f, -51.0f, -3.02f),
+        SpawnPoint(-28.0f, -49.0f, 2.79f),
+        SpawnPoint(28.0f, -49.0f, -2.79f),
+        SpawnPoint(-6.0f, -49.5f, 3.1415927f)
+    )
+
+    val NEXTERRA_SPEC: MapSpec = MapSpec(
+        mapId = MapId.NEXTERRA_BASIN,
+        halfX = 60.0f,
+        halfZ = 60.0f,
+        perimeterHeight = 5.0f,
+        obstacles = NEXTERRA_OBSTACLES,
+        accentStrips = NEXTERRA_ACCENTS,
+        alphaMarkers = NEXTERRA_ALPHA_MARKERS,
+        bravoMarkers = NEXTERRA_BRAVO_MARKERS,
+        ffaSpawns = NEXTERRA_FFA_SPAWNS,
+        alphaSpawns = NEXTERRA_ALPHA_SPAWNS,
+        bravoSpawns = NEXTERRA_BRAVO_SPAWNS,
+        ramps = NEXTERRA_RAMPS,
+        farPlane = 240.0f
+    )
+
     fun specFor(mapId: MapId): MapSpec {
         return when (mapId) {
             MapId.OPEN_FIELD -> OPEN_SPEC
+            MapId.NEXTERRA_BASIN -> NEXTERRA_SPEC
             else -> SUN_SPEC
         }
     }

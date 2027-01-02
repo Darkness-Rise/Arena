@@ -82,408 +82,612 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Submenú modal de configuración de Práctica offline -->
-    <FrameLayout
+    <!-- Configuración de Práctica offline — diseño apaisado de 2 columnas idéntico a Crear sala LAN -->
+    <LinearLayout
         android:id="@+id/ll_practice_modal"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#CC07080C"
+        android:background="#0B0B0A"
         android:clickable="true"
         android:focusable="true"
-        android:paddingLeft="28dp"
-        android:paddingTop="14dp"
-        android:paddingRight="28dp"
-        android:paddingBottom="14dp"
+        android:orientation="vertical"
+        android:paddingLeft="18dp"
+        android:paddingTop="10dp"
+        android:paddingRight="18dp"
+        android:paddingBottom="10dp"
         android:visibility="gone">
 
-        <ScrollView
-            android:layout_width="500dp"
+        <!-- Cabecera compacta idéntica a Crear sala LAN -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:background="@drawable/bg_room_panel"
-            android:clickable="true"
-            android:fadeScrollbars="true"
-            android:focusable="true">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingLeft="18dp"
-                android:paddingTop="12dp"
-                android:paddingRight="18dp"
-                android:paddingBottom="12dp">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingBottom="8dp">
 
             <TextView
-                android:layout_width="wrap_content"
+                android:id="@+id/tv_practice_title"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:text="Configurar práctica offline"
-                android:textColor="@color/menu_text_primary"
-                android:textSize="18sp"
+                android:textColor="#F2F4F8"
+                android:textSize="20sp"
                 android:textStyle="bold" />
 
-            <View
-                android:layout_width="76dp"
-                android:layout_height="2dp"
-                android:layout_marginTop="4dp"
-                android:layout_marginBottom="10dp"
-                android:background="@color/far_accent" />
-
-            <!-- Modo de práctica: FFA / 4v4 Sin Respawn / TDM -->
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="MODO DE PRÁCTICA"
-                android:textColor="@color/menu_text_muted"
-                android:textSize="10sp"
+            <Button
+                android:id="@+id/btn_practice_cancel"
+                android:layout_width="96dp"
+                android:layout_height="48dp"
+                android:background="@drawable/bg_menu_button_secondary"
+                android:minHeight="48dp"
+                android:text="@string/btn_back"
+                android:textAllCaps="false"
+                android:textColor="#D0D6E4"
+                android:textSize="13sp"
                 android:textStyle="bold" />
+        </LinearLayout>
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:orientation="horizontal"
-                android:weightSum="2">
+        <!-- Cuerpo apaisado de 2 columnas (5.7 / 4.3) idéntico a Crear sala LAN -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:baselineAligned="false"
+            android:orientation="horizontal"
+            android:weightSum="10">
 
-                <Button
-                    android:id="@+id/btn_practice_mode_ffa"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_marginRight="6dp"
-                    android:layout_weight="1"
-                    android:background="@color/far_accent"
-                    android:text="FFA"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+            <!-- Columna izquierda: configuración de modo y bots con selectores < > -->
+            <ScrollView
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="5.7"
+                android:fillViewport="true"
+                android:scrollbars="none">
 
-                <Button
-                    android:id="@+id/btn_practice_mode_4v4"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:background="#1A1D28"
-                    android:text="4v4 Sin Respawn"
-                    android:textAllCaps="false"
-                    android:textColor="#C2CCE0"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <!-- Selector de mapa para práctica offline -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Mapa"
-                    android:textColor="@color/menu_text_secondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:background="@drawable/bg_room_panel"
+                    android:orientation="vertical"
+                    android:padding="12dp">
 
-                <Button
-                    android:id="@+id/btn_practice_map_prev"
-                    android:layout_width="40dp"
-                    android:layout_height="36dp"
-                    android:background="@drawable/bg_stepper_btn"
-                    android:padding="0dp"
-                    android:text="@string/btn_step_prev"
-                    android:textColor="@color/menu_text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
+                    <!-- Fila 1: Modo de partida (< Free for All >) -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:minHeight="48dp"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical"
+                            android:paddingRight="6dp">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/label_game_mode"
+                                android:textColor="#D0D6E4"
+                                android:textSize="13sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tv_practice_mode_desc"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="Todos contra todos táctico · Sin equipos · Respawn"
+                                android:textColor="#7D89A8"
+                                android:textSize="10sp" />
+                        </LinearLayout>
+
+                        <Button
+                            android:id="@+id/btn_practice_mode_prev"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:background="@drawable/bg_stepper_btn"
+                            android:minWidth="48dp"
+                            android:minHeight="48dp"
+                            android:padding="0dp"
+                            android:text="@string/btn_step_prev"
+                            android:textColor="#F2F4F8"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_practice_mode_value"
+                            android:layout_width="132dp"
+                            android:layout_height="48dp"
+                            android:layout_marginLeft="6dp"
+                            android:layout_marginRight="6dp"
+                            android:background="@drawable/bg_room_input"
+                            android:ellipsize="end"
+                            android:gravity="center"
+                            android:maxLines="1"
+                            android:paddingLeft="4dp"
+                            android:paddingRight="4dp"
+                            android:text="Free for All"
+                            android:textColor="#F2F4F8"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btn_practice_mode_next"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:background="@drawable/bg_stepper_btn"
+                            android:minWidth="48dp"
+                            android:minHeight="48dp"
+                            android:padding="0dp"
+                            android:text="@string/btn_step_next"
+                            android:textColor="#F2F4F8"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- Fila 2: Tiempo de ronda / partida (< 5 min >) -->
+                    <LinearLayout
+                        android:id="@+id/ll_practice_time_row"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center_vertical"
+                        android:minHeight="48dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/label_round_time"
+                            android:textColor="#D0D6E4"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btn_practice_time_prev"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:background="@drawable/bg_stepper_btn"
+                            android:minWidth="48dp"
+                            android:minHeight="48dp"
+                            android:padding="0dp"
+                            android:text="@string/btn_step_prev"
+                            android:textColor="#F2F4F8"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_practice_time_value"
+                            android:layout_width="132dp"
+                            android:layout_height="48dp"
+                            android:layout_marginLeft="6dp"
+                            android:layout_marginRight="6dp"
+                            android:background="@drawable/bg_room_input"
+                            android:gravity="center"
+                            android:text="5 min"
+                            android:textColor="#F2F4F8"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btn_practice_time_next"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:background="@drawable/bg_stepper_btn"
+                            android:minWidth="48dp"
+                            android:minHeight="48dp"
+                            android:padding="0dp"
+                            android:text="@string/btn_step_next"
+                            android:textColor="#F2F4F8"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- Separador sutil -->
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="10dp"
+                        android:layout_marginBottom="8dp"
+                        android:background="#222532" />
+
+                    <!-- Fila 3: Dificultad del bot (EASY / MEDIUM / HARD) -->
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="5dp"
+                        android:text="DIFICULTAD DEL BOT"
+                        android:textColor="#9CA8C2"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="42dp"
+                        android:orientation="horizontal"
+                        android:weightSum="3">
+
+                        <Button
+                            android:id="@+id/btn_practice_bot_easy"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginRight="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_settings_tab_normal"
+                            android:text="EASY"
+                            android:textAllCaps="false"
+                            android:textColor="#B8C2D8"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btn_practice_bot_medium"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginRight="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_settings_tab_selected"
+                            android:text="MEDIUM"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btn_practice_bot_hard"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_settings_tab_normal"
+                            android:text="HARD"
+                            android:textAllCaps="false"
+                            android:textColor="#B8C2D8"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- Fila 4: Cantidad de bots (< 1 / 10 >) -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:gravity="center_vertical"
+                        android:minHeight="48dp"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical"
+                            android:paddingRight="6dp">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Cantidad de bots"
+                                android:textColor="#D0D6E4"
+                                android:textSize="13sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tv_practice_bots_hint"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="Máx. 10 en FFA"
+                                android:textColor="#7D89A8"
+                                android:textSize="10sp" />
+                        </LinearLayout>
+
+                        <Button
+                            android:id="@+id/btn_practice_bot_count_prev"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:background="@drawable/bg_stepper_btn"
+                            android:minWidth="48dp"
+                            android:minHeight="48dp"
+                            android:padding="0dp"
+                            android:text="@string/btn_step_prev"
+                            android:textColor="#F2F4F8"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_practice_bot_count_value"
+                            android:layout_width="132dp"
+                            android:layout_height="48dp"
+                            android:layout_marginLeft="6dp"
+                            android:layout_marginRight="6dp"
+                            android:background="@drawable/bg_room_input"
+                            android:gravity="center"
+                            android:text="1 / 10"
+                            android:textColor="#F2F4F8"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btn_practice_bot_count_next"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:background="@drawable/bg_stepper_btn"
+                            android:minWidth="48dp"
+                            android:minHeight="48dp"
+                            android:padding="0dp"
+                            android:text="@string/btn_step_next"
+                            android:textColor="#F2F4F8"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- Fila 5: Recarga del bot (< Normal (1.0×) >) + Dispara: SÍ / NO -->
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:layout_marginBottom="5dp"
+                        android:text="RECARGA DEL BOT"
+                        android:textColor="#9CA8C2"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:minHeight="44dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btn_practice_reload_prev"
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:background="@drawable/bg_stepper_btn"
+                            android:minWidth="44dp"
+                            android:minHeight="44dp"
+                            android:padding="0dp"
+                            android:text="@string/btn_step_prev"
+                            android:textColor="#F2F4F8"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_practice_reload_value"
+                            android:layout_width="0dp"
+                            android:layout_height="44dp"
+                            android:layout_marginLeft="6dp"
+                            android:layout_marginRight="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_room_input"
+                            android:ellipsize="end"
+                            android:gravity="center"
+                            android:maxLines="1"
+                            android:paddingLeft="6dp"
+                            android:paddingRight="6dp"
+                            android:text="Normal (1.0×)"
+                            android:textColor="#F2F4F8"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btn_practice_reload_next"
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:background="@drawable/bg_stepper_btn"
+                            android:minWidth="44dp"
+                            android:minHeight="44dp"
+                            android:padding="0dp"
+                            android:text="@string/btn_step_next"
+                            android:textColor="#F2F4F8"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btn_practice_bot_fire"
+                            android:layout_width="112dp"
+                            android:layout_height="44dp"
+                            android:layout_marginLeft="10dp"
+                            android:background="#225C3E"
+                            android:minHeight="44dp"
+                            android:text="Dispara: SÍ"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+            </ScrollView>
+
+            <!-- Columna derecha: mapa, selector < >, resumen e Iniciar práctica (idéntico a Crear sala LAN) -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginLeft="12dp"
+                android:layout_weight="4.3"
+                android:background="@drawable/bg_room_panel"
+                android:orientation="vertical"
+                android:padding="12dp">
 
                 <TextView
-                    android:id="@+id/tv_practice_map_value"
-                    android:layout_width="140dp"
-                    android:layout_height="36dp"
-                    android:layout_marginLeft="6dp"
-                    android:layout_marginRight="6dp"
-                    android:background="@drawable/bg_room_input"
-                    android:gravity="center"
-                    android:text="Sun Arena"
-                    android:textColor="@color/menu_text_primary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <Button
-                    android:id="@+id/btn_practice_map_next"
-                    android:layout_width="40dp"
-                    android:layout_height="36dp"
-                    android:background="@drawable/bg_stepper_btn"
-                    android:padding="0dp"
-                    android:text="@string/btn_step_next"
-                    android:textColor="@color/menu_text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <!-- Dificultad del bot: EASY / MEDIUM / HARD -->
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="DIFICULTAD DEL BOT"
-                android:textColor="@color/menu_text_muted"
-                android:textSize="10sp"
-                android:textStyle="bold" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:orientation="horizontal"
-                android:weightSum="3">
-
-                <Button
-                    android:id="@+id/btn_practice_bot_easy"
-                    android:layout_width="0dp"
-                    android:layout_height="36dp"
-                    android:layout_marginRight="6dp"
-                    android:layout_weight="1"
-                    android:background="#1A1D28"
-                    android:text="EASY"
-                    android:textAllCaps="false"
-                    android:textColor="#C2CCE0"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <Button
-                    android:id="@+id/btn_practice_bot_medium"
-                    android:layout_width="0dp"
-                    android:layout_height="36dp"
-                    android:layout_marginRight="6dp"
-                    android:layout_weight="1"
-                    android:background="@color/far_accent"
-                    android:text="MEDIUM"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <Button
-                    android:id="@+id/btn_practice_bot_hard"
-                    android:layout_width="0dp"
-                    android:layout_height="36dp"
-                    android:layout_weight="1"
-                    android:background="#1A1D28"
-                    android:text="HARD"
-                    android:textAllCaps="false"
-                    android:textColor="#C2CCE0"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <!-- Ajustes ligeros del bot: recarga y disparo -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
+                    android:id="@+id/tv_practice_status_label"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Recarga del bot"
-                    android:textColor="@color/menu_text_secondary"
-                    android:textSize="12sp"
+                    android:ellipsize="end"
+                    android:singleLine="true"
+                    android:text="PRÁCTICA OFFLINE · CON BOTS"
+                    android:textColor="#7FD39B"
+                    android:textSize="10sp"
                     android:textStyle="bold" />
 
-                <Button
-                    android:id="@+id/btn_practice_reload_prev"
-                    android:layout_width="40dp"
-                    android:layout_height="36dp"
-                    android:background="@drawable/bg_stepper_btn"
-                    android:padding="0dp"
-                    android:text="@string/btn_step_prev"
-                    android:textColor="@color/menu_text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tv_practice_reload_value"
-                    android:layout_width="116dp"
-                    android:layout_height="36dp"
-                    android:layout_marginLeft="6dp"
-                    android:layout_marginRight="6dp"
-                    android:background="@drawable/bg_room_input"
-                    android:gravity="center"
-                    android:text="Normal (1.0×)"
-                    android:textColor="@color/menu_text_primary"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <Button
-                    android:id="@+id/btn_practice_reload_next"
-                    android:layout_width="40dp"
-                    android:layout_height="36dp"
-                    android:background="@drawable/bg_stepper_btn"
-                    android:padding="0dp"
-                    android:text="@string/btn_step_next"
-                    android:textColor="@color/menu_text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <Button
-                    android:id="@+id/btn_practice_bot_fire"
-                    android:layout_width="124dp"
-                    android:layout_height="36dp"
-                    android:layout_marginLeft="10dp"
-                    android:background="#225C3E"
-                    android:text="Dispara: SÍ"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <!-- Cantidad de bots en práctica: < 1 > .. < 8 > (máx. 7 en 4v4 Sin Respawn) -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/label_map_arena"
+                        android:textColor="#9CA8C2"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_practice_map_dimensions"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="32 × 38 m"
+                        android:textColor="#9593F5"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <com.sindako.fararena.MapPreviewView
+                    android:id="@+id/practice_map_preview"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="4dp"
                     android:layout_weight="1"
-                    android:text="Cantidad de bots"
-                    android:textColor="@color/menu_text_secondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <Button
-                    android:id="@+id/btn_practice_bot_count_prev"
-                    android:layout_width="40dp"
-                    android:layout_height="36dp"
-                    android:background="@drawable/bg_stepper_btn"
-                    android:padding="0dp"
-                    android:text="@string/btn_step_prev"
-                    android:textColor="@color/menu_text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
+                    android:minHeight="68dp" />
 
                 <TextView
-                    android:id="@+id/tv_practice_bot_count_value"
-                    android:layout_width="140dp"
-                    android:layout_height="36dp"
-                    android:layout_marginLeft="6dp"
-                    android:layout_marginRight="6dp"
-                    android:background="@drawable/bg_room_input"
-                    android:gravity="center"
-                    android:text="1"
-                    android:textColor="@color/menu_text_primary"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <Button
-                    android:id="@+id/btn_practice_bot_count_next"
-                    android:layout_width="40dp"
-                    android:layout_height="36dp"
-                    android:background="@drawable/bg_stepper_btn"
-                    android:padding="0dp"
-                    android:text="@string/btn_step_next"
-                    android:textColor="@color/menu_text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <!-- Tiempo de partida: 3, 5, 10 min o sin límite -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
+                    android:id="@+id/tv_practice_map_desc"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Tiempo de partida"
-                    android:textColor="@color/menu_text_secondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:layout_marginTop="4dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Cielo brillante · Vehículos averiados, contenedores y torres"
+                    android:textColor="#8A94B0"
+                    android:textSize="10sp" />
 
-                <Button
-                    android:id="@+id/btn_practice_time_prev"
-                    android:layout_width="40dp"
-                    android:layout_height="36dp"
-                    android:background="@drawable/bg_stepper_btn"
-                    android:padding="0dp"
-                    android:text="@string/btn_step_prev"
-                    android:textColor="@color/menu_text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
+                <!-- Selector de mapa < Sun Arena > -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:minHeight="44dp"
+                    android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/tv_practice_time_value"
-                    android:layout_width="140dp"
-                    android:layout_height="36dp"
-                    android:layout_marginLeft="6dp"
-                    android:layout_marginRight="6dp"
-                    android:background="@drawable/bg_room_input"
-                    android:gravity="center"
-                    android:text="5 min"
-                    android:textColor="@color/menu_text_primary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    <Button
+                        android:id="@+id/btn_practice_map_prev"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:background="@drawable/bg_stepper_btn"
+                        android:minWidth="44dp"
+                        android:minHeight="44dp"
+                        android:padding="0dp"
+                        android:text="@string/btn_step_prev"
+                        android:textColor="#F2F4F8"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
 
-                <Button
-                    android:id="@+id/btn_practice_time_next"
-                    android:layout_width="40dp"
-                    android:layout_height="36dp"
-                    android:background="@drawable/bg_stepper_btn"
-                    android:padding="0dp"
-                    android:text="@string/btn_step_next"
-                    android:textColor="@color/menu_text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+                    <TextView
+                        android:id="@+id/tv_practice_map_value"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_marginLeft="6dp"
+                        android:layout_marginRight="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_room_input"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:paddingLeft="6dp"
+                        android:paddingRight="6dp"
+                        android:text="Sun Arena"
+                        android:textColor="#F2F4F8"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
 
-            <!-- Botones de acción -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:gravity="end"
-                android:orientation="horizontal">
+                    <Button
+                        android:id="@+id/btn_practice_map_next"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:background="@drawable/bg_stepper_btn"
+                        android:minWidth="44dp"
+                        android:minHeight="44dp"
+                        android:padding="0dp"
+                        android:text="@string/btn_step_next"
+                        android:textColor="#F2F4F8"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
-                <Button
-                    android:id="@+id/btn_practice_cancel"
-                    style="@style/FarMenuButtonBase"
-                    android:layout_width="126dp"
-                    android:layout_height="42dp"
-                    android:layout_marginRight="10dp"
-                    android:background="@drawable/bg_menu_button_secondary"
-                    android:text="Cancelar"
-                    android:textColor="@color/menu_text_secondary"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
+                <!-- Resumen compacto de partida/bots -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="EN PARTIDA"
+                        android:textColor="#9CA8C2"
+                        android:textSize="10sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_practice_summary_count"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="1 + 1 bots"
+                        android:textColor="#F2F4F8"
+                        android:textSize="10sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:background="#0F1016"
+                    android:orientation="vertical"
+                    android:paddingLeft="6dp"
+                    android:paddingTop="4dp"
+                    android:paddingRight="6dp"
+                    android:paddingBottom="4dp">
+
+                    <TextView
+                        android:id="@+id/tv_practice_summary_detail"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:singleLine="true"
+                        android:text="FFA · MEDIUM · 5 min · Disparo SÍ"
+                        android:textColor="#E0E6F4"
+                        android:textSize="11sp" />
+                </LinearLayout>
 
                 <Button
                     android:id="@+id/btn_practice_start"
-                    style="@style/FarMenuButtonBase"
-                    android:layout_width="164dp"
-                    android:layout_height="42dp"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:layout_marginTop="6dp"
                     android:background="@drawable/bg_menu_button_primary"
+                    android:minHeight="46dp"
                     android:text="Iniciar práctica"
-                    android:textColor="@color/menu_text_primary"
-                    android:textSize="13sp"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
-                </LinearLayout>
             </LinearLayout>
-        </ScrollView>
-    </FrameLayout>
+        </LinearLayout>
+    </LinearLayout>
 
 </FrameLayout>

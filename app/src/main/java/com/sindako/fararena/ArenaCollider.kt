@@ -286,6 +286,7 @@ object ArenaCollider {
         val maxBoundX = spec.halfX - radius
         val maxBoundZ = spec.halfZ - radius
         val gateOffset = when (mapId) {
+            MapId.NEXTERRA_BASIN -> 46.0f
             MapId.OPEN_FIELD -> 37.5f
             else -> 14.2f
         }

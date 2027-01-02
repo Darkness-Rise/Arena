@@ -536,7 +536,7 @@ class JoinRoomActivity : Activity() {
         val relayPort = SettingsPrefs.getOnlineRelayPort(this)
         val weapons = LoadoutPrefs.WeaponsSnapshot.fromIntent(intent, this)
         val skin = SkinPrefs.SkinSnapshot.fromIntent(intent, this)
-        val mapId = GamePrefs.getLastMapId(this)
+        val mapId = GamePrefs.getLastMapId(this).ensureSupportedForMode(mode)
         val roundMins = GamePrefs.DEFAULT_ROUND_MINUTES
         val roomName = GamePrefs.getLastRoomName(this)
 

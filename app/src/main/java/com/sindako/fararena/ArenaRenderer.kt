@@ -2,6 +2,7 @@ package com.sindako.fararena
 
 import android.opengl.GLES20
 import android.opengl.Matrix
+import com.sindako.fararena.render.NexterraBasinMesh
 import com.sindako.fararena.render.OpenFieldMesh
 import com.sindako.fararena.render.SunArenaMesh
 import java.nio.ByteBuffer
@@ -11,7 +12,7 @@ import java.nio.FloatBuffer
 /**
  * Renderizador estático VBO (`GL_STATIC_DRAW`) para los mapas de FAR: Arena FPS.
  *
- * - Preasigna los VBOs para `SUN_ARENA` y `OPEN_FIELD` al inicializar.
+ * - Preasigna los VBOs para `SUN_ARENA`, `OPEN_FIELD` y `NEXTERRA_BASIN` al inicializar.
  * - Cero asignaciones de memoria dentro de [draw] y [drawColoredMap] (`onDrawFrame`).
  */
 class ArenaRenderer {
@@ -76,6 +77,7 @@ class ArenaRenderer {
     private val openFieldBuffers: MapGeometryBuffers = MapGeometryBuffers(ArenaMapData.OPEN_SPEC)
     private val sunArenaMesh: SunArenaMesh = SunArenaMesh()
     private val openFieldMesh: OpenFieldMesh = OpenFieldMesh()
+    private val nexterraBasinMesh: NexterraBasinMesh = NexterraBasinMesh()
 
     @Volatile
     var activeMapId: MapId = MapId.SUN_ARENA
@@ -91,6 +93,7 @@ class ArenaRenderer {
 
         sunArenaMesh.uploadToGpu()
         openFieldMesh.uploadToGpu()
+        nexterraBasinMesh.uploadToGpu()
     }
 
     private fun uploadMapBuffers(vboIds: IntArray, buffers: MapGeometryBuffers) {
@@ -113,8 +116,8 @@ class ArenaRenderer {
         colorHandle: Int,
         showTeamZoneAccents: Boolean
     ) {
-        if (activeMapId == MapId.OPEN_FIELD) {
-            openFieldMesh.draw(
+        when (activeMapId) {
+            MapId.OPEN_FIELD -> openFieldMesh.draw(
                 vpMatrix = vpMatrix,
                 modelHandle = modelHandle,
                 mvpHandle = mvpHandle,
@@ -124,8 +127,17 @@ class ArenaRenderer {
                 colorHandle = colorHandle,
                 showTeamZoneAccents = showTeamZoneAccents
             )
-        } else {
-            sunArenaMesh.draw(
+            MapId.NEXTERRA_BASIN -> nexterraBasinMesh.draw(
+                vpMatrix = vpMatrix,
+                modelHandle = modelHandle,
+                mvpHandle = mvpHandle,
+                tintHandle = tintHandle,
+                posHandle = posHandle,
+                normalHandle = normalHandle,
+                colorHandle = colorHandle,
+                showTeamZoneAccents = showTeamZoneAccents
+            )
+            else -> sunArenaMesh.draw(
                 vpMatrix = vpMatrix,
                 modelHandle = modelHandle,
                 mvpHandle = mvpHandle,

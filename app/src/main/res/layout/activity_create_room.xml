@@ -142,6 +142,7 @@
                     </LinearLayout>
 
                     <LinearLayout
+                        android:id="@+id/ll_create_password_col"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginLeft="10dp"
@@ -183,6 +184,7 @@
 
                 <!-- Fila 1: Tiempo de ronda (< 5 min >) -->
                 <LinearLayout
+                    android:id="@+id/ll_create_round_row"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
@@ -319,6 +321,7 @@
 
                 <!-- Fila 3: Límite de bajas (< 20 bajas >) -->
                 <LinearLayout
+                    android:id="@+id/ll_create_limit_row"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
@@ -375,6 +378,23 @@
                         android:textSize="16sp"
                         android:textStyle="bold" />
                 </LinearLayout>
+
+                <!-- Aviso compacto exclusivo para Battle Royale -->
+                <TextView
+                    android:id="@+id/tv_create_br_notice"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_room_input"
+                    android:paddingLeft="10dp"
+                    android:paddingTop="8dp"
+                    android:paddingRight="10dp"
+                    android:paddingBottom="8dp"
+                    android:text="Battle Royale · Mapa exclusivo Nexterra Basin · Próximamente / Coming Soon"
+                    android:textColor="#FCD34D"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
 
                 <!-- Selector de equipo del host (visible solo en TDM / modos por equipos) -->
                 <LinearLayout

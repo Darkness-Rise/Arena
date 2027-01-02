@@ -55,6 +55,12 @@ class CreateRoomActivity : Activity() {
     private lateinit var teamSelectorContainer: View
     private lateinit var teamAlphaBtn: Button
     private lateinit var teamBravoBtn: Button
+    private lateinit var passwordCol: View
+    private lateinit var roundRow: View
+    private lateinit var limitRow: View
+    private lateinit var brNoticeView: TextView
+    private lateinit var mapPrevBtn: Button
+    private lateinit var mapNextBtn: Button
     private lateinit var liveStatusView: TextView
     private lateinit var playersCountView: TextView
     private lateinit var playersListContainer: LinearLayout
@@ -105,6 +111,12 @@ class CreateRoomActivity : Activity() {
         teamSelectorContainer = findViewById(R.id.ll_create_team_selector)
         teamAlphaBtn = findViewById(R.id.btn_create_team_alpha)
         teamBravoBtn = findViewById(R.id.btn_create_team_bravo)
+        passwordCol = findViewById(R.id.ll_create_password_col)
+        roundRow = findViewById(R.id.ll_create_round_row)
+        limitRow = findViewById(R.id.ll_create_limit_row)
+        brNoticeView = findViewById(R.id.tv_create_br_notice)
+        mapPrevBtn = findViewById(R.id.btn_map_prev)
+        mapNextBtn = findViewById(R.id.btn_map_next)
         liveStatusView = findViewById(R.id.tv_lobby_live_status)
         playersCountView = findViewById(R.id.tv_create_players_count)
         playersListContainer = findViewById(R.id.ll_create_players_list)
@@ -137,7 +149,7 @@ class CreateRoomActivity : Activity() {
         roomNameInput.setText(intent.getStringExtra(GamePrefs.EXTRA_ROOM_NAME) ?: GamePrefs.getLastRoomName(this))
         val loadedMode = GamePrefs.getLastGameMode(this)
         currentMode = if (!loadedMode.isPlayable) GameMode.FFA else loadedMode
-        currentMapId = GamePrefs.getLastMapId(this)
+        currentMapId = GamePrefs.getLastMapId(this).ensureSupportedForMode(currentMode)
         killLimitIdx = indexOfOption(KILL_LIMIT_OPTIONS, GameMode.FFA.defaultKillLimit, 1)
         roundWinIdx = indexOfOption(ROUND_WIN_OPTIONS, GameMode.TDM.defaultKillLimit, 0)
         selectedHostTeam = if (intent.getIntExtra(GamePrefs.EXTRA_HOST_TEAM_ID, GameMode.TEAM_ALPHA) == GameMode.TEAM_BRAVO) {
@@ -189,6 +201,7 @@ class CreateRoomActivity : Activity() {
             val modes = GameMode.values()
             val nextIdx = wrapIndex(currentMode.ordinal + dir, modes.size)
             currentMode = modes[nextIdx]
+            currentMapId = currentMapId.ensureSupportedForMode(currentMode)
             refreshUi()
             if (currentMode.isPlayable) {
                 pushConfigToLiveHost()
@@ -219,15 +232,15 @@ class CreateRoomActivity : Activity() {
             pushConfigToLiveHost()
         }
 
-        findViewById<Button>(R.id.btn_map_prev).setOnClickListener {
+        mapPrevBtn.setOnClickListener {
             SoundManager.playUiClick()
-            currentMapId = currentMapId.stepped(-1)
+            currentMapId = currentMapId.steppedForMode(currentMode, -1)
             refreshUi()
             pushConfigToLiveHost()
         }
-        findViewById<Button>(R.id.btn_map_next).setOnClickListener {
+        mapNextBtn.setOnClickListener {
             SoundManager.playUiClick()
-            currentMapId = currentMapId.stepped(1)
+            currentMapId = currentMapId.steppedForMode(currentMode, 1)
             refreshUi()
             pushConfigToLiveHost()
         }
@@ -494,6 +507,7 @@ class CreateRoomActivity : Activity() {
     }
 
     private fun refreshUi() {
+        val isBr = currentMode == GameMode.BR
         val roundMin = ROUND_OPTIONS[roundIdx]
         roundValueView.text = "$roundMin min"
         modeValueView.text = if (currentMode.isPlayable) {
@@ -502,6 +516,19 @@ class CreateRoomActivity : Activity() {
             "${currentMode.displayName} (Soon)"
         }
         modeDescView.text = currentMode.description
+
+        passwordCol.visibility = if (isBr) View.GONE else View.VISIBLE
+        roundRow.visibility = if (isBr) View.GONE else View.VISIBLE
+        limitRow.visibility = if (isBr) View.GONE else View.VISIBLE
+        brNoticeView.visibility = if (isBr) View.VISIBLE else View.GONE
+        if (isBr) {
+            brNoticeView.text = if (currentMode.isPlayable) {
+                "Battle Royale · Hasta ${GameMode.BR.maxPlayers} jugadores · Sin límite de bajas"
+            } else {
+                "Battle Royale · Mapa exclusivo Nexterra Basin · Próximamente / Coming Soon"
+            }
+        }
+
         if (!currentMode.isPlayable) {
             limitLabelView.text = "Estado"
             limitValueView.text = "Próximamente"
@@ -514,12 +541,21 @@ class CreateRoomActivity : Activity() {
             limitLabelView.setText(R.string.label_kill_limit)
             limitValueView.text = "$killLimit bajas"
         }
+
+        currentMapId = currentMapId.ensureSupportedForMode(currentMode)
+        val availableMaps = MapId.forMode(currentMode)
+        val canCycleMaps = availableMaps.size > 1
+        mapPrevBtn.isEnabled = canCycleMaps
+        mapNextBtn.isEnabled = canCycleMaps
+        mapPrevBtn.alpha = if (canCycleMaps) 1f else 0.35f
+        mapNextBtn.alpha = if (canCycleMaps) 1f else 0.35f
+
         mapNameView.text = currentMapId.displayName
         mapDimensionsView.text = currentMapId.dimensionsLabel
         mapDescView.text = currentMapId.description
         mapPreviewView.setMapAndMode(currentMapId, currentMode)
 
-        teamSelectorContainer.visibility = if (currentMode.allowsTeams && currentMode.isPlayable) View.VISIBLE else View.GONE
+        teamSelectorContainer.visibility = if (!isBr && currentMode.allowsTeams && currentMode.isPlayable) View.VISIBLE else View.GONE
         findViewById<Button>(R.id.btn_start_room).apply {
             isEnabled = currentMode.isPlayable
             alpha = if (currentMode.isPlayable) 1f else 0.45f

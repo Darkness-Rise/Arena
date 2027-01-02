@@ -130,6 +130,44 @@ class MapPreviewView @JvmOverloads constructor(
         style = Paint.Style.FILL
         color = 0xFFE5A124.toInt()
     }
+    // Pinceles preasignados para Nexterra Basin (sci-fi + naturaleza, cero allocs)
+    private val nexGrassDarkPaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = 0xFF3A8139.toInt()
+    }
+    private val nexGrassLightPaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = 0xFF5AAD4D.toInt()
+    }
+    private val nexPadPaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = 0xFF5D6773.toInt()
+    }
+    private val nexTechPaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = 0xFFE4E9F0.toInt()
+    }
+    private val nexCyanStrokePaint = Paint().apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f
+        color = 0xFF18C4E0.toInt()
+    }
+    private val nexModulePaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = 0xFF18C4E0.toInt()
+    }
+    private val nexOrangePaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = 0xFFF27D24.toInt()
+    }
+    private val nexRockPaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = 0xFF6B675E.toInt()
+    }
+    private val nexDirtPaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = 0xFFB8A683.toInt()
+    }
 
     private val mapRect = RectF()
     private val boxRect = RectF()
@@ -175,7 +213,8 @@ class MapPreviewView @JvmOverloads constructor(
 
         val isSun = mapId == MapId.SUN_ARENA
         val isOpen = mapId == MapId.OPEN_FIELD
-        val isBrightMap = isSun || isOpen
+        val isNexterra = mapId == MapId.NEXTERRA_BASIN
+        val isBrightMap = isSun || isOpen || isNexterra
         canvas.drawRect(mapRect, if (isBrightMap) sunGrassPaint else floorPaint)
 
         if (isSun) {
@@ -199,6 +238,25 @@ class MapPreviewView @JvmOverloads constructor(
             val flX1 = left + (35.0f + spec.halfZ) * scale
             canvas.drawRect(flX0, top + (-29.0f + spec.halfX) * scale, flX1, top + (-24.5f + spec.halfX) * scale, sunDirtPaint)
             canvas.drawRect(flX0, top + (24.5f + spec.halfX) * scale, flX1, top + (29.0f + spec.halfX) * scale, sunDirtPaint)
+        } else if (isNexterra) {
+            // Franjas de vegetación verde clara y oscura
+            canvas.drawRect(left + (-56f + spec.halfZ) * scale, top + (-56f + spec.halfX) * scale, left + (-18f + spec.halfZ) * scale, top + (-18f + spec.halfX) * scale, nexGrassLightPaint)
+            canvas.drawRect(left + (18f + spec.halfZ) * scale, top + (18f + spec.halfX) * scale, left + (56f + spec.halfZ) * scale, top + (56f + spec.halfX) * scale, nexGrassLightPaint)
+            canvas.drawRect(left + (18f + spec.halfZ) * scale, top + (-56f + spec.halfX) * scale, left + (56f + spec.halfZ) * scale, top + (-18f + spec.halfX) * scale, nexGrassDarkPaint)
+            canvas.drawRect(left + (-56f + spec.halfZ) * scale, top + (18f + spec.halfX) * scale, left + (-18f + spec.halfZ) * scale, top + (56f + spec.halfX) * scale, nexGrassDarkPaint)
+            // Anillo y ejes de rotación de tierra
+            canvas.drawRect(left + (-49f + spec.halfZ) * scale, top + (-49f + spec.halfX) * scale, left + (49f + spec.halfZ) * scale, top + (-44f + spec.halfX) * scale, nexDirtPaint)
+            canvas.drawRect(left + (-49f + spec.halfZ) * scale, top + (44f + spec.halfX) * scale, left + (49f + spec.halfZ) * scale, top + (49f + spec.halfX) * scale, nexDirtPaint)
+            canvas.drawRect(left + (-49f + spec.halfZ) * scale, top + (-44f + spec.halfX) * scale, left + (-44f + spec.halfZ) * scale, top + (44f + spec.halfX) * scale, nexDirtPaint)
+            canvas.drawRect(left + (44f + spec.halfZ) * scale, top + (-44f + spec.halfX) * scale, left + (49f + spec.halfZ) * scale, top + (44f + spec.halfX) * scale, nexDirtPaint)
+            canvas.drawRect(left + (-54f + spec.halfZ) * scale, top + (-4.5f + spec.halfX) * scale, left + (54f + spec.halfZ) * scale, top + (4.5f + spec.halfX) * scale, nexDirtPaint)
+            canvas.drawRect(left + (-4.5f + spec.halfZ) * scale, top + (-54f + spec.halfX) * scale, left + (4.5f + spec.halfZ) * scale, top + (54f + spec.halfX) * scale, nexDirtPaint)
+            // Losas industriales Norte/Sur y plaza central
+            canvas.drawRect(left + (-45.5f + spec.halfZ) * scale, top + (-38f + spec.halfX) * scale, left + (-25f + spec.halfZ) * scale, top + (38f + spec.halfX) * scale, nexPadPaint)
+            canvas.drawRect(left + (25f + spec.halfZ) * scale, top + (-38f + spec.halfX) * scale, left + (45.5f + spec.halfZ) * scale, top + (38f + spec.halfX) * scale, nexPadPaint)
+            boxRect.set(left + (-19f + spec.halfZ) * scale, top + (-19f + spec.halfX) * scale, left + (19f + spec.halfZ) * scale, top + (19f + spec.halfX) * scale)
+            canvas.drawRect(boxRect, nexPadPaint)
+            canvas.drawRect(boxRect, nexCyanStrokePaint)
         }
 
         // Rejilla táctica ligera (cada 6 m o 12 m en campo abierto)
@@ -256,10 +314,21 @@ class MapPreviewView @JvmOverloads constructor(
                 ArenaMapData.STYLE_TREE -> {
                     val cx = (bx0 + bx1) * 0.5f
                     val cy = (by0 + by1) * 0.5f
-                    canvas.drawCircle(cx, cy, spawnRadiusPx * 1.45f, sunTreePaint)
+                    canvas.drawCircle(cx, cy, if (isNexterra) spawnRadiusPx * 1.15f else spawnRadiusPx * 1.45f, sunTreePaint)
+                }
+                ArenaMapData.STYLE_TECH -> {
+                    canvas.drawRect(boxRect, nexTechPaint)
+                    canvas.drawRect(boxRect, nexCyanStrokePaint)
+                }
+                ArenaMapData.STYLE_MODULE -> {
+                    canvas.drawRect(boxRect, nexModulePaint)
+                    canvas.drawRect(boxRect, wallOutlinePaint)
+                }
+                ArenaMapData.STYLE_ROCK -> {
+                    canvas.drawRect(boxRect, nexRockPaint)
                 }
                 ArenaMapData.STYLE_WALL -> {
-                    canvas.drawRect(boxRect, if (isBrightMap) sunContainerPaint else wallPaint)
+                    canvas.drawRect(boxRect, if (isNexterra) nexOrangePaint else if (isBrightMap) sunContainerPaint else wallPaint)
                     canvas.drawRect(boxRect, wallOutlinePaint)
                 }
                 else -> {
@@ -268,23 +337,24 @@ class MapPreviewView @JvmOverloads constructor(
             }
         }
 
-        // Marcadores de spawn según modo
-        if (gameMode.allowsTeams) {
+        // Marcadores de spawn según modo (en BR se muestran los 20 spawns perimetrales)
+        val dotRadius = if (gameMode == GameMode.BR) spawnRadiusPx * 0.72f else spawnRadiusPx
+        if (gameMode.allowsTeams && gameMode != GameMode.BR) {
             val alphaSpawns = spec.alphaSpawns
             for (i in alphaSpawns.indices) {
                 val sp = alphaSpawns[i]
                 val sx = left + (sp.z + spec.halfZ) * scale
                 val sy = top + (sp.x + spec.halfX) * scale
-                canvas.drawCircle(sx, sy, spawnRadiusPx, alphaPaint)
-                canvas.drawCircle(sx, sy, spawnRadiusPx, spawnRingPaint)
+                canvas.drawCircle(sx, sy, dotRadius, alphaPaint)
+                canvas.drawCircle(sx, sy, dotRadius, spawnRingPaint)
             }
             val bravoSpawns = spec.bravoSpawns
             for (i in bravoSpawns.indices) {
                 val sp = bravoSpawns[i]
                 val sx = left + (sp.z + spec.halfZ) * scale
                 val sy = top + (sp.x + spec.halfX) * scale
-                canvas.drawCircle(sx, sy, spawnRadiusPx, bravoPaint)
-                canvas.drawCircle(sx, sy, spawnRadiusPx, spawnRingPaint)
+                canvas.drawCircle(sx, sy, dotRadius, bravoPaint)
+                canvas.drawCircle(sx, sy, dotRadius, spawnRingPaint)
             }
         } else {
             val ffaSpawns = spec.ffaSpawns
@@ -292,8 +362,8 @@ class MapPreviewView @JvmOverloads constructor(
                 val sp = ffaSpawns[i]
                 val sx = left + (sp.z + spec.halfZ) * scale
                 val sy = top + (sp.x + spec.halfX) * scale
-                canvas.drawCircle(sx, sy, spawnRadiusPx, ffaPaint)
-                canvas.drawCircle(sx, sy, spawnRadiusPx, spawnRingPaint)
+                canvas.drawCircle(sx, sy, dotRadius, if (gameMode == GameMode.BR) nexOrangePaint else ffaPaint)
+                canvas.drawCircle(sx, sy, dotRadius, spawnRingPaint)
             }
         }
 
