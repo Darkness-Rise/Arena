@@ -2759,26 +2759,29 @@ class NetworkManager(context: Context) {
                     scoreboardDirty = true
                     scoreboardVersion++
                 }
-                if (outcome.finished && attackerId in 0 until PlayerState.MAX_ROSTER_SLOTS) {
-                    players[attackerId].kills = matchState.playerKills[attackerId]
+                val eventKillerId = if (outcome.finished) outcome.killerId else attackerId
+                val eventWeaponId = if (outcome.finished) outcome.weaponId else burnWeaponIdx
+                val eventHeadshot = if (outcome.finished) outcome.headshot else false
+                if (outcome.finished && eventKillerId in 0 until PlayerState.MAX_ROSTER_SLOTS) {
+                    players[eventKillerId].kills = matchState.playerKills[eventKillerId]
                 }
                 if (outcome.knocked || outcome.finished) {
                     if (isOfflineMode) {
                         pushKillFeedLocked(
-                            killerId = attackerId,
+                            killerId = eventKillerId,
                             victimId = p.id,
-                            weaponId = burnWeaponIdx,
-                            isHeadshot = false,
+                            weaponId = eventWeaponId,
+                            isHeadshot = eventHeadshot,
                             seq = killFeedVersion + 1,
                             isFinish = outcome.finished,
                             isKnock = outcome.knocked
                         )
                     } else {
                         enqueueHostKillEventLocked(
-                            killerId = attackerId,
+                            killerId = eventKillerId,
                             victimId = p.id,
-                            weaponId = burnWeaponIdx,
-                            isHeadshot = false,
+                            weaponId = eventWeaponId,
+                            isHeadshot = eventHeadshot,
                             isFinish = outcome.finished,
                             isKnock = outcome.knocked
                         )
@@ -2786,7 +2789,7 @@ class NetworkManager(context: Context) {
                     syncPublishedMatchStatsLocked()
                 }
                 if (outcome.finished) {
-                    emitAuthoritativeDeathFxLocked(p, attackerId, isOfflineMode, outcome.deathPosture)
+                    emitAuthoritativeDeathFxLocked(p, eventKillerId, isOfflineMode, outcome.deathPosture)
                 }
                 if (p.lifeState == PlayerLifeState.ELIMINATED.code || p.hp <= 0) {
                     p.clearIncendiaryBurn()
@@ -3120,6 +3123,9 @@ class NetworkManager(context: Context) {
                 for (k in 0 until tEvent.bleedElimCount) {
                     val vk = tEvent.bleedVictimIds[k]
                     val kk = tEvent.bleedKillerIds[k]
+                    if (kk in 0 until PlayerState.MAX_ROSTER_SLOTS) {
+                        players[kk].kills = matchState.playerKills[kk]
+                    }
                     pushKillFeedLocked(
                         kk,
                         vk,
@@ -3137,6 +3143,9 @@ class NetworkManager(context: Context) {
                         )
                     }
                     scoreboardVersion++
+                }
+                if (tEvent.bleedElimCount > 0) {
+                    syncPublishedMatchStatsLocked()
                 }
                 if (tEvent.prepEnded) {
                     for (i in 0 until rosterLimit) {
@@ -3361,10 +3370,13 @@ class NetworkManager(context: Context) {
                     scoreboardVersion++
                 }
                 if (outcome.finished) {
-                    players[safeAttackerId].kills = matchState.playerKills[safeAttackerId]
+                    val creditedKiller = outcome.killerId
+                    if (creditedKiller in 0 until PlayerState.MAX_ROSTER_SLOTS) {
+                        players[creditedKiller].kills = matchState.playerKills[creditedKiller]
+                    }
                     bot.deaths = matchState.playerDeaths[safeBotId]
-                    pushKillFeedLocked(safeAttackerId, safeBotId, weaponIndex, isHeadshot, killFeedVersion + 1, isFinish = true, isKnock = false)
-                    emitAuthoritativeDeathFxLocked(bot, safeAttackerId, isOfflineMode = true, overridePosture = outcome.deathPosture)
+                    pushKillFeedLocked(creditedKiller, safeBotId, outcome.weaponId, outcome.headshot, killFeedVersion + 1, isFinish = true, isKnock = false)
+                    emitAuthoritativeDeathFxLocked(bot, creditedKiller, isOfflineMode = true, overridePosture = outcome.deathPosture)
                     scoreboardVersion++
                 }
                 if (outcome.appliedDamage > 0) {
@@ -3466,12 +3478,15 @@ class NetworkManager(context: Context) {
                     scoreboardVersion++
                 }
                 if (outcome.finished) {
-                    players[safeAttackerId].kills = matchState.playerKills[safeAttackerId]
+                    val creditedKiller = outcome.killerId
+                    if (creditedKiller in 0 until PlayerState.MAX_ROSTER_SLOTS) {
+                        players[creditedKiller].kills = matchState.playerKills[creditedKiller]
+                    }
                     p0.deaths = matchState.playerDeaths[0]
                     p0.cancelPlating()
                     localWantPlating = false
-                    pushKillFeedLocked(safeAttackerId, 0, weaponIndex, isHeadshot, killFeedVersion + 1, isFinish = true, isKnock = false)
-                    emitAuthoritativeDeathFxLocked(p0, safeAttackerId, isOfflineMode = true, overridePosture = outcome.deathPosture)
+                    pushKillFeedLocked(creditedKiller, 0, outcome.weaponId, outcome.headshot, killFeedVersion + 1, isFinish = true, isKnock = false)
+                    emitAuthoritativeDeathFxLocked(p0, creditedKiller, isOfflineMode = true, overridePosture = outcome.deathPosture)
                     scoreboardVersion++
                 }
             } else {
@@ -6073,19 +6088,20 @@ class NetworkManager(context: Context) {
                 scoreboardVersion++
             }
             if (outcome.finished) {
-                if (killerId in 0 until PlayerState.MAX_PLAYERS) {
-                    players[killerId].kills = matchState.playerKills[killerId]
+                val creditedKiller = outcome.killerId
+                if (creditedKiller in 0 until PlayerState.MAX_PLAYERS) {
+                    players[creditedKiller].kills = matchState.playerKills[creditedKiller]
                 }
                 target.deaths = matchState.playerDeaths[targetId]
                 enqueueHostKillEventLocked(
-                    killerId = killerId,
+                    killerId = creditedKiller,
                     victimId = targetId,
-                    weaponId = weaponIndex,
-                    isHeadshot = isHeadshot,
+                    weaponId = outcome.weaponId,
+                    isHeadshot = outcome.headshot,
                     isFinish = true,
                     isKnock = false
                 )
-                emitAuthoritativeDeathFxLocked(target, killerId, isOfflineMode = false, overridePosture = outcome.deathPosture)
+                emitAuthoritativeDeathFxLocked(target, creditedKiller, isOfflineMode = false, overridePosture = outcome.deathPosture)
             } else if (outcome.knocked) {
                 enqueueHostKillEventLocked(
                     killerId = killerId,
@@ -6394,6 +6410,9 @@ class NetworkManager(context: Context) {
                                 val kk = tEvent.bleedKillerIds[k]
                                 val wk = tEvent.bleedWeaponIds[k]
                                 val hk = tEvent.bleedHeadshots[k]
+                                if (kk in 0 until PlayerState.MAX_PLAYERS) {
+                                    players[kk].kills = matchState.playerKills[kk]
+                                }
                                 enqueueHostKillEventLocked(
                                     killerId = kk,
                                     victimId = vk,
@@ -6411,6 +6430,7 @@ class NetworkManager(context: Context) {
                                     )
                                 }
                             }
+                            syncPublishedMatchStatsLocked()
                             scoreboardDirty = true
                             scoreboardVersion++
                         }

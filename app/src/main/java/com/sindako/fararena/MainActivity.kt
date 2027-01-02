@@ -629,6 +629,11 @@ class MainActivity : Activity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             applyImmersiveFullscreen()
+            if (!isExiting && pauseMenuController?.isVisible != true && roundEndController?.isVisible != true) {
+                gameRendererRef?.setAudioFocusLost(false)
+            }
+        } else if (!isExiting) {
+            gameRendererRef?.setAudioFocusLost(true)
         }
     }
 
@@ -636,6 +641,12 @@ class MainActivity : Activity() {
         super.onResume()
         applyImmersiveFullscreen()
         applyLiveSettingsFromPrefs()
+        if (!isExiting) {
+            SoundManager.setInMatch(true)
+            if (hasWindowFocus()) {
+                gameRendererRef?.setAudioFocusLost(false)
+            }
+        }
         if (pauseMenuController?.isVisible != true && roundEndController?.isVisible != true) {
             gameRendererRef?.setPaused(false)
         }

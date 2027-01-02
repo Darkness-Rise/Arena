@@ -17,6 +17,7 @@ class TeamMatchController {
         var knocked: Boolean = false
         var finished: Boolean = false
         var killerId: Int = -1
+        var finisherId: Int = -1
         var victimId: Int = -1
         var weaponId: Int = 0
         var headshot: Boolean = false
@@ -27,6 +28,7 @@ class TeamMatchController {
             knocked = false
             finished = false
             killerId = -1
+            finisherId = -1
             victimId = -1
             weaponId = 0
             headshot = false
@@ -294,12 +296,18 @@ class TeamMatchController {
             damageOutcome.appliedDamage = ceilDownedHp(appliedF).coerceAtLeast(1)
             if (isMelee || nextDownedHp <= 0f) {
                 val preDeathPosture = target.posture
-                eliminatePlayer(target, attackerId, weaponIndex, isHeadshot, matchState)
+                val downerId = target.knockedById
+                val hasDowner = downerId in 0 until PlayerState.MAX_ROSTER_SLOTS
+                val creditedKillerId = if (hasDowner) downerId else attackerId
+                val creditedWeaponId = if (hasDowner) target.knockedWeaponId else weaponIndex
+                val creditedHeadshot = if (hasDowner) target.knockedHeadshot else isHeadshot
+                eliminatePlayer(target, creditedKillerId, creditedWeaponId, creditedHeadshot, matchState)
                 damageOutcome.finished = true
-                damageOutcome.killerId = attackerId
+                damageOutcome.killerId = creditedKillerId
+                damageOutcome.finisherId = attackerId
                 damageOutcome.victimId = target.id
-                damageOutcome.weaponId = weaponIndex
-                damageOutcome.headshot = isHeadshot
+                damageOutcome.weaponId = creditedWeaponId
+                damageOutcome.headshot = creditedHeadshot
                 damageOutcome.deathPosture = preDeathPosture
             }
             return damageOutcome
@@ -327,6 +335,9 @@ class TeamMatchController {
         target.bleedPct = 0
         target.reviveProgressMs = 0L
         target.revivePct = 0
+        target.knockedById = -1
+        target.knockedWeaponId = 0
+        target.knockedHeadshot = false
         target.posture = PlayerState.POSTURE_STAND
         target.wantRevive = false
         target.reviverId = -1

@@ -306,6 +306,9 @@ class GameRenderer(
     @Volatile
     private var isPaused: Boolean = false
 
+    @Volatile
+    private var audioFocusLost: Boolean = false
+
     // Configuración de arsenal de 3 casillas preasignado (cero allocations por frame)
     private var primaryWeaponId: Int = 0
     private var activeSlot: Int = 0
@@ -781,6 +784,10 @@ class GameRenderer(
         }
     }
 
+    fun setAudioFocusLost(lost: Boolean) {
+        audioFocusLost = lost
+    }
+
     fun cancelReload() {
         synchronized(reloadLock) {
             cancelReloadLocked()
@@ -807,7 +814,9 @@ class GameRenderer(
         reloadStartMs = nowElapsedMs
         reloadDurationMs = durMs
         reloadSlot = s
-        SoundManager.playReloadStart()
+        if (!isPaused && !audioFocusLost) {
+            SoundManager.playReloadStart()
+        }
         return true
     }
 
@@ -944,7 +953,9 @@ class GameRenderer(
         if (!skillRuntime.tryActivate(slotWeaponDefs[s])) return false
         applyActiveSkillMultipliersToStats()
         hudActiveSkillActivatedSeq++
-        SoundManager.playSkillActivate(skillRuntime.activeSemiId)
+        if (!isPaused && !audioFocusLost) {
+            SoundManager.playSkillActivate(skillRuntime.activeSemiId)
+        }
         sfxPrevSkillState = skillRuntime.skillState
         networkManager.notifyLocalSkillActivated(skillRuntime.activeSemiId)
         syncHudSkillSnapshot()
@@ -1464,10 +1475,12 @@ class GameRenderer(
             networkManager.stepOfflineTimer(deltaTime)
         }
 
+        val audioBlocked = isPaused || audioFocusLost
         val localLife = networkManager.localLifeState
         val isLocalDead = networkManager.localHp <= 0 || localLife == PlayerLifeState.ELIMINATED.code
-        val localAlive = !matchLocked && networkManager.localHp > 0 && localLife == PlayerLifeState.ALIVE.code
-        val localPrepAlive = isPrepPhase && networkManager.localHp > 0 && localLife == PlayerLifeState.ALIVE.code
+        val localStandingAlive = networkManager.localHp > 0 && localLife == PlayerLifeState.ALIVE.code
+        val localAlive = !matchLocked && localStandingAlive
+        val localPrepAlive = isPrepPhase && localStandingAlive
         val localKnocked = !matchLocked && networkManager.localHp > 0 && localLife == PlayerLifeState.KNOCKED.code
         val localCanMove = localAlive || localKnocked || localPrepAlive
         val canControlGear = localAlive || localPrepAlive
@@ -1500,7 +1513,9 @@ class GameRenderer(
             swapAnimTimer = 0.22f
             applyActiveWeaponStats()
             networkManager.updateLocalWeaponSlot(activeSlot, slotCatalogIndices[activeSlot])
-            SoundManager.playWeaponSwap()
+            if (!audioBlocked) {
+                SoundManager.playWeaponSwap()
+            }
         }
 
         if (!isPaused) {
@@ -1510,8 +1525,8 @@ class GameRenderer(
             val curSkillState = skillRuntime.skillState
             if (sfxPrevSkillState == SkillRuntime.STATE_COOLDOWN &&
                 curSkillState == SkillRuntime.STATE_READY &&
-                localAlive &&
-                curPhase == MatchState.PHASE_ACTIVE
+                localStandingAlive &&
+                !audioBlocked
             ) {
                 SoundManager.playSkillReady()
             }
@@ -1581,7 +1596,9 @@ class GameRenderer(
                 } else if ((nowElapsedMs - reloadStartMs) >= reloadDurationMs) {
                     slotAmmo[reloadSlot] = slotMaxAmmo[reloadSlot]
                     cancelReloadLocked()
-                    SoundManager.playReloadFinish()
+                    if (!audioBlocked) {
+                        SoundManager.playReloadFinish()
+                    }
                 }
             }
             if (wantReload && !wantSwap && canReloadState && !isReloading) {
@@ -1703,7 +1720,7 @@ class GameRenderer(
                 dt = deltaTime
             )
             localPosture = movementController.posture
-            if (!isPaused && localAlive && isGrounded &&
+            if (!audioBlocked && localStandingAlive && isGrounded &&
                 localPosture != PlayerState.POSTURE_SLIDE &&
                 localSpeed > 0.65f
             ) {
@@ -1827,7 +1844,7 @@ class GameRenderer(
                     continue
                 }
                 val ai = practiceBotAis[bIdx]
-                if (!isPaused && !matchLocked && ai.footstepThisTick) {
+                if (!audioBlocked && ai.footstepThisTick) {
                     SoundManager.playRemoteFootstep(
                         dx = bot.x - playerX,
                         dz = bot.z - playerZ,
@@ -1902,7 +1919,7 @@ class GameRenderer(
                 val remoteWeaponIdx = networkManager.getPlayerWeaponIndex(p.id)
                 val remoteSpec = WeaponVisualRegistry.resolveForIndex(remoteWeaponIdx)
                 val remoteFiring = p.fired && p.lifeState == PlayerLifeState.ALIVE.code
-                if (!isPaused && !matchLocked) {
+                if (!audioBlocked) {
                     if (remoteFiring && !sfxPrevRemoteFired[i]) {
                         val weapons = WeaponCatalog.ALL_WEAPONS
                         val wDef = if (remoteWeaponIdx in weapons.indices) weapons[remoteWeaponIdx] else null
@@ -2066,7 +2083,9 @@ class GameRenderer(
         )
 
         if (localShotFiredNow) {
-            SoundManager.playLocalWeaponShot(slotWeaponDefs[activeSlot.coerceIn(0, 2)])
+            if (!audioBlocked) {
+                SoundManager.playLocalWeaponShot(slotWeaponDefs[activeSlot.coerceIn(0, 2)])
+            }
             val localEjectsShells = allowShells &&
                 !weaponIsMelee &&
                 WeaponVisualRegistry.ejectsCasingsMesh(activeLocalWeaponSpec.meshId)
@@ -2418,12 +2437,12 @@ class GameRenderer(
         syncHudSkillSnapshot()
 
         // Eventos SFX de combate/supervivencia/reanimación (cero allocs, detección por transición)
-        if (!isPaused && localAlive && (curPhase == MatchState.PHASE_ACTIVE || curPhase == MatchState.PHASE_ROUND_PREP)) {
+        if (!audioBlocked && localStandingAlive) {
             if (localPlatingActive && !sfxPrevLocalPlating) {
                 SoundManager.playPlateStart()
             }
             if (sfxTrackedArmorInit) {
-                if (curLocalArmor < sfxPrevLocalArmor && curPhase == MatchState.PHASE_ACTIVE) {
+                if (curLocalArmor < sfxPrevLocalArmor) {
                     SoundManager.playArmorDamage(broken = curLocalArmor <= 0 && sfxPrevLocalArmor > 0)
                 } else if (curLocalArmor > sfxPrevLocalArmor && sfxPrevLocalPlating) {
                     SoundManager.playPlateFinish()
@@ -2438,8 +2457,7 @@ class GameRenderer(
         }
 
         val gotKillForSfx = sfxTrackedKillsInit &&
-            localAlive &&
-            curPhase == MatchState.PHASE_ACTIVE &&
+            localStandingAlive &&
             curLocalKills > sfxPrevLocalKills
         if (!sfxTrackedKillsInit || curLocalKills != sfxPrevLocalKills) {
             sfxPrevLocalKills = curLocalKills
@@ -2448,7 +2466,7 @@ class GameRenderer(
         val curHitKindForSfx = networkManager.lastHitKind
         val didHitForSfx = curHitSeqForSkill != sfxPrevHitSeq && curHitKindForSfx != HitKind.NONE
         sfxPrevHitSeq = curHitSeqForSkill
-        if (!isPaused && curPhase == MatchState.PHASE_ACTIVE) {
+        if (!audioBlocked) {
             if (gotKillForSfx) {
                 SoundManager.playHitmarker(isKill = true)
             } else if (didHitForSfx) {
@@ -2456,7 +2474,7 @@ class GameRenderer(
             }
         }
 
-        val curAnyReviveForSfx = !isPaused && curPhase == MatchState.PHASE_ACTIVE && (localRevivingActive || localBeingRevived)
+        val curAnyReviveForSfx = !audioBlocked && (localRevivingActive || localBeingRevived)
         val curRevPctForSfx = networkManager.localRevivePct.coerceIn(0, 100)
         if (curAnyReviveForSfx && !(sfxPrevReviveActive || sfxPrevBeingRevived)) {
             SoundManager.playReviveStart()
@@ -2465,14 +2483,12 @@ class GameRenderer(
             SoundManager.playRevivePulse()
             sfxLastRevivePulsePct = curRevPctForSfx
         }
-        val localReviveFinishedSfx = !isPaused &&
-            curPhase == MatchState.PHASE_ACTIVE &&
-            localAlive &&
+        val localReviveFinishedSfx = !audioBlocked &&
+            localStandingAlive &&
             sfxPrevBeingRevived &&
             sfxPrevLocalLife == PlayerLifeState.KNOCKED.code
-        val allyReviveFinishedSfx = !isPaused &&
-            curPhase == MatchState.PHASE_ACTIVE &&
-            localAlive &&
+        val allyReviveFinishedSfx = !audioBlocked &&
+            localStandingAlive &&
             sfxPrevReviveActive &&
             sfxPrevRevivePct >= 75 &&
             !localRevivingActive &&
@@ -3956,13 +3972,15 @@ class GameRenderer(
         val anim = offlineAnimators[botIdx]
         val weapons = WeaponCatalog.ALL_WEAPONS
         val botWeaponDef = if (bot.weaponIndex in weapons.indices) weapons[bot.weaponIndex] else null
-        SoundManager.playRemoteWeaponShot(
-            weaponDef = botWeaponDef,
-            dx = bot.x - playerX,
-            dz = bot.z - playerZ,
-            listenerSinYaw = listenerSinYaw,
-            listenerCosYaw = listenerCosYaw
-        )
+        if (!isPaused && !audioFocusLost) {
+            SoundManager.playRemoteWeaponShot(
+                weaponDef = botWeaponDef,
+                dx = bot.x - playerX,
+                dz = bot.z - playerZ,
+                listenerSinYaw = listenerSinYaw,
+                listenerCosYaw = listenerCosYaw
+            )
+        }
         val botSpec = WeaponVisualRegistry.resolveForIndex(bot.weaponIndex)
         val botHasFlash = allowMuzzleFlash && WeaponVisualRegistry.hasMuzzleFlashMesh(botSpec.meshId)
         val botEjectsShells = allowShells &&
