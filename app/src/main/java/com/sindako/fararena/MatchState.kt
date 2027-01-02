@@ -5,9 +5,9 @@ package com.sindako.fararena
  */
 class MatchState {
 
-    var gameMode: GameMode = GameMode.FFA_SKIRMISH
+    var gameMode: GameMode = GameMode.FFA
     var phase: Int = PHASE_ACTIVE
-    var killLimit: Int = GameMode.FFA_SKIRMISH.defaultKillLimit
+    var killLimit: Int = GameMode.FFA.defaultKillLimit
     var alphaScore: Int = 0
     var bravoScore: Int = 0
     var currentRound: Int = 1

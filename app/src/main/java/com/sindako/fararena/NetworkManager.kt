@@ -85,7 +85,7 @@ class NetworkManager(context: Context) {
         private set
 
     @Volatile
-    var gameMode: GameMode = GameMode.FFA_SKIRMISH
+    var gameMode: GameMode = GameMode.FFA
         private set
 
     @Volatile
@@ -97,7 +97,7 @@ class NetworkManager(context: Context) {
         private set
 
     @Volatile
-    var killLimit: Int = GameMode.FFA_SKIRMISH.defaultKillLimit
+    var killLimit: Int = GameMode.FFA.defaultKillLimit
         private set
 
     @Volatile
@@ -2006,6 +2006,16 @@ class NetworkManager(context: Context) {
     val transportStatusDetail: String
         get() = activeTransport?.statusDetail ?: "Desconectado"
 
+    val activeMaxPlayers: Int
+        get() {
+            val tr = activeTransport as? OnlineRelayTransport
+            return if (isOnlineMode && tr != null) {
+                tr.lastReportedMaxPlayers.coerceAtLeast(gameMode.maxPlayers)
+            } else {
+                PlayerState.MAX_PLAYERS
+            }
+        }
+
     val isSessionClosed: Boolean get() = udpLan.isClosed
     val rttMs: Int get() = udpLan.rttMs
     val jitterMs: Float get() = udpLan.jitterMs
@@ -3858,7 +3868,7 @@ class NetworkManager(context: Context) {
         skinId: Int = 0,
         weaponDamage: Int = PlayerState.DAMAGE_PER_SHOT,
         roundMins: Int = 5,
-        mode: GameMode = GameMode.FFA_SKIRMISH,
+        mode: GameMode = GameMode.FFA,
         customKillLimit: Int = mode.defaultKillLimit,
         selectedMap: MapId = MapId.SUN_ARENA,
         unlimitedTime: Boolean = false,
@@ -4054,7 +4064,7 @@ class NetworkManager(context: Context) {
         skinId: Int,
         weaponDamage: Int,
         port: Int = HOST_PORT,
-        mode: GameMode = GameMode.FFA_SKIRMISH,
+        mode: GameMode = GameMode.FFA,
         customKillLimit: Int = mode.defaultKillLimit,
         selectedMap: MapId = MapId.SUN_ARENA,
         preferredHostTeam: Int = GameMode.TEAM_ALPHA,
@@ -4067,7 +4077,7 @@ class NetworkManager(context: Context) {
         stop()
         isOnlineMode = useOnlineRelay
         activeRelayHost = relayHost.trim().ifEmpty { OnlineRelayTransport.DEFAULT_RELAY_HOST }
-        activeRelayPort = relayPort.coerceIn(1024, 65535)
+        activeRelayPort = relayPort.coerceIn(80, 65535)
         activeRoomCode = if (useOnlineRelay) {
             OnlineRelayTransport.normalizeRoomCode(onlineRoomCode).ifEmpty { OnlineRelayTransport.generateRoomCode() }
         } else {
@@ -4403,7 +4413,7 @@ class NetworkManager(context: Context) {
         passwordHashHex: String,
         skinId: Int,
         weaponDamage: Int,
-        mode: GameMode = GameMode.FFA_SKIRMISH,
+        mode: GameMode = GameMode.FFA,
         selectedMap: MapId = MapId.SUN_ARENA,
         useOnlineRelay: Boolean = false,
         onlineRoomCode: String = "",
@@ -4413,7 +4423,7 @@ class NetworkManager(context: Context) {
         stop()
         isOnlineMode = useOnlineRelay
         activeRelayHost = relayHost.trim().ifEmpty { OnlineRelayTransport.DEFAULT_RELAY_HOST }
-        activeRelayPort = relayPort.coerceIn(1024, 65535)
+        activeRelayPort = relayPort.coerceIn(80, 65535)
         activeRoomCode = if (useOnlineRelay) OnlineRelayTransport.normalizeRoomCode(onlineRoomCode) else ""
         val transport: NetTransport = if (useOnlineRelay) {
             OnlineRelayTransport(
@@ -6261,7 +6271,7 @@ class NetworkManager(context: Context) {
                     tr.updateHostRoomMeta(
                         roomName = roomName,
                         playerCount = connectedCount,
-                        maxPlayers = PlayerState.MAX_PLAYERS,
+                        maxPlayers = activeMaxPlayers,
                         hasPassword = roomHasPassword,
                         roundMinutes = roundMinutes,
                         gameModeCode = gameMode.wireCode,
@@ -6819,6 +6829,19 @@ class NetworkManager(context: Context) {
                 isFinish = isFinish,
                 isKnock = isKnock
             )
+            if (isOnlineMode) {
+                val onlineTr = activeTransport as? OnlineRelayTransport
+                if (onlineTr != null) {
+                    val downerId = synchronized(stateLock) {
+                        if (victimId in 0 until players.size && players[victimId].knockedById >= 0) {
+                            players[victimId].knockedById
+                        } else {
+                            killerId
+                        }
+                    }
+                    onlineTr.setPendingKillDownerId(downerId)
+                }
+            }
             killEventPacket.length = len
             for (i in 1 until PlayerState.MAX_PLAYERS) {
                 val addr: InetAddress?
@@ -7031,7 +7054,9 @@ class NetworkManager(context: Context) {
                         sendJoinRequestPacket(sock, targetHost, targetHostPort)
                     }
                 } else {
-                    if (lastHostPacketMs > 0L && now - lastHostPacketMs > CLIENT_TIMEOUT_MS) {
+                    if (transport.connectionState != NetTransport.ConnectionState.RECONNECTING &&
+                        lastHostPacketMs > 0L && now - lastHostPacketMs > CLIENT_TIMEOUT_MS
+                    ) {
                         synchronized(stateLock) {
                             resetRosterLocked()
                         }

@@ -1,34 +1,42 @@
 package com.sindako.fararena.network
 
+import android.util.Base64
 import com.sindako.fararena.GameMode
 import com.sindako.fararena.GamePrefs
 import com.sindako.fararena.MapId
 import com.sindako.fararena.PlayerState
 import com.sindako.fararena.RoomInfo
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
 import java.io.IOException
+import java.io.InputStreamReader
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.SecureRandom
+import javax.net.ssl.HttpsURLConnection
 import kotlin.math.min
 
 /**
- * Transporte Online ligero por código de sala (`FAR-XXXX`) mediante servidor relay UDP.
+ * Transporte Online para FAR: Arena FPS.
  *
- * - Compatible con Android 4.4.2 (API 19): usa exclusivamente `java.net.DatagramSocket` / `ByteBuffer`.
- * - Cero allocations por tick/frame en juego: encapsula y desencapsula paquetes `LanProtocol` sobre
- *   buffers preasignados (`txFrameBytes`, `rxFrameBytes`, `hbBytes`).
- * - Aísla cada cliente tras un puerto virtual único asignado por el relay (`2..65000`) y usa
- *   [HOST_VIRTUAL_PORT] (`1`) para el anfitrión, de modo que `NetworkManager` procesa snapshots,
- *   habilidades, skins, impactos y killfeed sin cambiar su formato binario.
+ * - URL base por defecto centralizada en [DEFAULT_SERVER_URL] (`https://arena-server-tpe7.onrender.com`).
+ * - Usa HTTPS + WebSocket (`wss://`) con TLS 1.2 (compatible con Android 4.4.2 / API 19, cero deps externas).
+ * - Envía paquetes compactos `{"t":"p","d":[...]}` limitados a ~20 Hz (50 ms) para posición/rotación y
+ *   `{"t":"r","d":...}` para disparos, daño, derribos (`downerId`), remates y estados de ronda (TDM).
+ * - Mantiene fallback UDP legacy únicamente si el usuario configura un relay UDP manual en Avanzado.
+ * - Las Salas LAN ([LanTransport]) no pasan por esta clase y permanecen intactas.
  */
 class OnlineRelayTransport(
-    override val relayHost: String = DEFAULT_RELAY_HOST,
-    override val relayPort: Int = DEFAULT_RELAY_PORT,
+    override val relayHost: String = DEFAULT_SERVER_URL,
+    override val relayPort: Int = DEFAULT_SERVER_PORT,
     roomCodeInput: String = "",
     private val connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
     private val socketTimeoutMs: Int = DEFAULT_READ_TIMEOUT_MS,
@@ -37,10 +45,33 @@ class OnlineRelayTransport(
     private val maxReconnectAttempts: Int = DEFAULT_MAX_RECONNECT_ATTEMPTS
 ) : NetTransport {
 
+    private val isWebSocketMode: Boolean = isHttpOrWsEndpoint(relayHost)
+    private val resolvedServerUrl: String = if (isWebSocketMode) normalizeServerUrl(relayHost) else ""
+
     private val sendLock: Any = Any()
     private val recvLock: Any = Any()
     private val metaLock: Any = Any()
 
+    // --- Estado WebSocket (modo principal Render HTTPS/WSS) ---
+    @Volatile
+    private var wsClient: CompactWsClient? = null
+
+    @Volatile
+    private var lastPosTxMs: Long = 0L
+
+    @Volatile
+    private var lastKillDownerId: Int = -1
+
+    @Volatile
+    private var closedByServerOrUser: Boolean = false
+
+    @Volatile
+    private var intentionalClose: Boolean = false
+
+    private val txJsonBuilder: StringBuilder = StringBuilder(512)
+    private val rxParseBuf: ByteBuffer = ByteBuffer.allocate(MAX_RELAY_FRAME_BYTES).order(ByteOrder.BIG_ENDIAN)
+
+    // --- Estado UDP legacy (solo override avanzado) ---
     @Volatile
     private var socket: DatagramSocket? = null
 
@@ -48,6 +79,7 @@ class OnlineRelayTransport(
     var relayAddress: InetAddress? = null
         private set
 
+    // --- Estado común ---
     @Volatile
     private var state: NetTransport.ConnectionState = NetTransport.ConnectionState.DISCONNECTED
 
@@ -67,7 +99,7 @@ class OnlineRelayTransport(
         private set
 
     @Volatile
-    var lastReportedMaxPlayers: Int = PlayerState.MAX_PLAYERS
+    var lastReportedMaxPlayers: Int = GameMode.FFA.maxPlayers
         private set
 
     @Volatile
@@ -82,17 +114,17 @@ class OnlineRelayTransport(
     @Volatile
     private var reconnectAttempts: Int = 0
 
-    // Metadatos actuales de la sala para registro/heartbeat en relay
+    // Metadatos actuales de la sala para registro/heartbeat
     private var metaRoomName: String = "Sala Online"
     private var metaPlayerCount: Int = 1
-    private var metaMaxPlayers: Int = PlayerState.MAX_PLAYERS
+    private var metaMaxPlayers: Int = GameMode.FFA.maxPlayers
     private var metaHasPassword: Boolean = false
     private var metaRoundMinutes: Int = GamePrefs.DEFAULT_ROUND_MINUTES
-    private var metaGameModeCode: Int = GameMode.FFA_SKIRMISH.wireCode
+    private var metaGameModeCode: Int = GameMode.FFA.wireCode
     private var metaMapIdCode: Int = MapId.SUN_ARENA.wireCode
     private var metaMatchStarted: Boolean = false
 
-    // Buffers preasignados (cero allocations en envío/recepción de juego)
+    // Buffers preasignados para UDP legacy (cero allocs en envío/recepción)
     private val codeBytes: ByteArray = ByteArray(ROOM_CODE_WIRE_BYTES)
     private val txFrameBytes: ByteArray = ByteArray(MAX_RELAY_FRAME_BYTES)
     private val txFrameBuf: ByteBuffer = ByteBuffer.wrap(txFrameBytes).order(ByteOrder.BIG_ENDIAN)
@@ -106,13 +138,23 @@ class OnlineRelayTransport(
     private val hbBuf: ByteBuffer = ByteBuffer.wrap(hbBytes).order(ByteOrder.BIG_ENDIAN)
     private val hbDatagram: DatagramPacket = DatagramPacket(hbBytes, 0)
 
+    val usesWebSocket: Boolean
+        get() = isWebSocketMode
+
+    fun setPendingKillDownerId(downerId: Int) {
+        lastKillDownerId = downerId
+    }
+
     override val mode: NetTransport.Mode
         get() = NetTransport.Mode.ONLINE_RELAY
 
     override val isOpen: Boolean
-        get() {
+        get() = if (isWebSocketMode) {
+            val c = wsClient
+            c != null && c.isConnected && !intentionalClose && !closedByServerOrUser
+        } else {
             val s = socket ?: return false
-            return !s.isClosed
+            !s.isClosed
         }
 
     override val connectionState: NetTransport.ConnectionState
@@ -137,21 +179,777 @@ class OnlineRelayTransport(
         matchStarted: Boolean
     ): Boolean {
         close()
+        intentionalClose = false
+        closedByServerOrUser = false
         hostMode = true
         localVirtualPeerPort = HOST_VIRTUAL_PORT
         reconnectAttempts = 0
+        val resolvedMode = GameMode.fromCode(gameModeCode)
         synchronized(metaLock) {
             metaRoomName = GamePrefs.sanitizeRoomName(roomName)
             metaPlayerCount = 1
-            metaMaxPlayers = PlayerState.MAX_PLAYERS
+            metaMaxPlayers = resolvedMode.maxPlayers
             metaHasPassword = hasPassword
             metaRoundMinutes = roundMinutes.coerceIn(1, 60)
-            metaGameModeCode = gameModeCode
+            metaGameModeCode = resolvedMode.wireCode
             metaMapIdCode = mapIdCode
             metaMatchStarted = matchStarted
         }
+        lastReportedMaxPlayers = resolvedMode.maxPlayers
         encodeRoomCodeInto(roomCode, codeBytes)
 
+        if (!resolvedMode.isPlayable) {
+            state = NetTransport.ConnectionState.ERROR_TIMEOUT
+            detail = "Battle Royale: Próximamente / Coming Soon"
+            closedByServerOrUser = true
+            return false
+        }
+
+        return if (isWebSocketMode) {
+            openHostWebSocket()
+        } else {
+            openHostLegacyUdp()
+        }
+    }
+
+    override fun openClient(
+        hostIp: String,
+        hostPort: Int,
+        roomCode: String
+    ): Boolean {
+        close()
+        intentionalClose = false
+        closedByServerOrUser = false
+        hostMode = false
+        reconnectAttempts = 0
+        val cleanCode = normalizeRoomCode(roomCode)
+        if (!isValidRoomCode(cleanCode)) {
+            state = NetTransport.ConnectionState.ERROR_TIMEOUT
+            detail = "Código de sala inválido"
+            closedByServerOrUser = true
+            return false
+        }
+        this.roomCode = cleanCode
+        encodeRoomCodeInto(cleanCode, codeBytes)
+
+        return if (isWebSocketMode) {
+            openClientWebSocket(cleanCode)
+        } else {
+            openClientLegacyUdp(cleanCode)
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────────
+    // Modo Principal: WebSocket HTTPS/WSS (https://arena-server-tpe7.onrender.com)
+    // ─────────────────────────────────────────────────────────────────────────────
+
+    private fun openHostWebSocket(): Boolean {
+        state = NetTransport.ConnectionState.CONNECTING
+        detail = "Conectando al servidor online..."
+
+        val client = CompactWsClient(
+            rawUrl = resolvedServerUrl,
+            connectTimeoutMs = WS_CONNECT_TIMEOUT_MS,
+            readTimeoutMs = WS_READ_TIMEOUT_MS
+        )
+        if (!client.connect()) {
+            state = NetTransport.ConnectionState.ERROR_TIMEOUT
+            detail = "No se pudo conectar con ${displayHost(resolvedServerUrl)}"
+            return false
+        }
+        ensureWsSentinelHandle()
+        wsClient = client
+        if (!sendWsCreateRoom(client)) {
+            client.close()
+            wsClient = null
+            state = NetTransport.ConnectionState.ERROR_TIMEOUT
+            detail = "Error creando sala online"
+            return false
+        }
+
+        val deadlineMs = System.currentTimeMillis() + WS_HANDSHAKE_WAIT_MS
+        while (!intentionalClose && !closedByServerOrUser && client.isConnected && System.currentTimeMillis() < deadlineMs) {
+            val raw = client.receiveText()
+            if (raw == null) break
+            if (raw.isEmpty()) continue
+            if (handleWsControlMessage(raw, expectingHost = true)) {
+                lastRelayRxMs = System.currentTimeMillis()
+                lastHeartbeatTxMs = lastRelayRxMs
+                state = NetTransport.ConnectionState.IN_ROOM
+                detail = "Conectado ($roomCode)"
+                return true
+            }
+            if (state == NetTransport.ConnectionState.ERROR_TIMEOUT) {
+                client.close()
+                wsClient = null
+                return false
+            }
+        }
+
+        if (state != NetTransport.ConnectionState.ERROR_TIMEOUT) {
+            state = NetTransport.ConnectionState.ERROR_TIMEOUT
+            detail = "Timeout creando sala ($roomCode)"
+        }
+        client.close()
+        wsClient = null
+        return false
+    }
+
+    private fun openClientWebSocket(cleanCode: String): Boolean {
+        state = NetTransport.ConnectionState.CONNECTING
+        detail = "Conectando a sala $cleanCode..."
+
+        val client = CompactWsClient(
+            rawUrl = resolvedServerUrl,
+            connectTimeoutMs = WS_CONNECT_TIMEOUT_MS,
+            readTimeoutMs = WS_READ_TIMEOUT_MS
+        )
+        if (!client.connect()) {
+            state = NetTransport.ConnectionState.ERROR_TIMEOUT
+            detail = "No se pudo conectar con ${displayHost(resolvedServerUrl)}"
+            return false
+        }
+        ensureWsSentinelHandle()
+        wsClient = client
+        if (!sendWsJoinRoom(client, cleanCode)) {
+            client.close()
+            wsClient = null
+            state = NetTransport.ConnectionState.ERROR_TIMEOUT
+            detail = "Error enviando join_room"
+            return false
+        }
+
+        val deadlineMs = System.currentTimeMillis() + WS_HANDSHAKE_WAIT_MS
+        while (!intentionalClose && !closedByServerOrUser && client.isConnected && System.currentTimeMillis() < deadlineMs) {
+            val raw = client.receiveText()
+            if (raw == null) break
+            if (raw.isEmpty()) continue
+            if (handleWsControlMessage(raw, expectingHost = false)) {
+                lastRelayRxMs = System.currentTimeMillis()
+                lastHeartbeatTxMs = lastRelayRxMs
+                state = NetTransport.ConnectionState.IN_ROOM
+                detail = "Conectado ($roomCode)"
+                return true
+            }
+            if (state == NetTransport.ConnectionState.ERROR_TIMEOUT) {
+                client.close()
+                wsClient = null
+                return false
+            }
+        }
+
+        if (state != NetTransport.ConnectionState.ERROR_TIMEOUT) {
+            state = NetTransport.ConnectionState.ERROR_TIMEOUT
+            detail = "Timeout conectando a $cleanCode"
+        }
+        client.close()
+        wsClient = null
+        return false
+    }
+
+    private fun sendWsCreateRoom(client: CompactWsClient): Boolean {
+        val roomNameStr: String
+        val mPlayers: Int
+        val hasPwd: Boolean
+        val roundMins: Int
+        val modeObj: GameMode
+        val mapCode: Int
+        val started: Boolean
+        synchronized(metaLock) {
+            roomNameStr = metaRoomName
+            modeObj = GameMode.fromCode(metaGameModeCode)
+            mPlayers = if (metaMaxPlayers > 0) metaMaxPlayers else modeObj.maxPlayers
+            hasPwd = metaHasPassword
+            roundMins = metaRoundMinutes
+            mapCode = metaMapIdCode
+            started = metaMatchStarted
+        }
+        val payload = JSONObject().apply {
+            put("type", "create_room")
+            put("t", "create_room")
+            put("code", roomCode)
+            put("name", roomNameStr)
+            put("mode", modeObj.wireModeForServer())
+            put("max", mPlayers)
+            put("roundMinutes", roundMins)
+            put("map", MapId.fromCode(mapCode).name)
+            put("mapCode", mapCode)
+            put("hasPassword", hasPwd)
+            put("started", started)
+        }
+        return client.sendText(payload.toString())
+    }
+
+    private fun sendWsJoinRoom(client: CompactWsClient, cleanCode: String): Boolean {
+        val payload = JSONObject().apply {
+            put("type", "join_room")
+            put("t", "join_room")
+            put("code", cleanCode)
+        }
+        return client.sendText(payload.toString())
+    }
+
+    private fun handleWsControlMessage(raw: String, expectingHost: Boolean): Boolean {
+        return try {
+            val obj = JSONObject(raw)
+            val msgType = (obj.optString("type").ifEmpty { obj.optString("t") }).lowercase()
+            when (msgType) {
+                "create_room_ack", "room_created", "created" -> {
+                    if (!expectingHost) return false
+                    if (obj.has("ok") && !obj.optBoolean("ok", true)) {
+                        val err = obj.optString("error").ifEmpty { obj.optString("message", "No se pudo crear la sala") }
+                        state = NetTransport.ConnectionState.ERROR_TIMEOUT
+                        detail = mapServerError(err)
+                        closedByServerOrUser = true
+                        return false
+                    }
+                    val serverCode = normalizeRoomCode(obj.optString("code", roomCode))
+                    if (isValidRoomCode(serverCode)) {
+                        roomCode = serverCode
+                        encodeRoomCodeInto(serverCode, codeBytes)
+                    }
+                    val modeObj = GameMode.fromServerMode(if (obj.has("mode")) obj.opt("mode") else metaGameModeCode)
+                    val serverMax = obj.optInt("max", obj.optInt("maxPlayers", modeObj.maxPlayers))
+                        .coerceIn(1, MAX_ONLINE_ROOM_PLAYERS)
+                    val serverCount = obj.optInt("players", obj.optInt("count", 1)).coerceIn(1, serverMax)
+                    lastReportedMaxPlayers = serverMax
+                    lastReportedPlayerCount = serverCount
+                    synchronized(metaLock) {
+                        metaMaxPlayers = serverMax
+                        metaPlayerCount = serverCount
+                    }
+                    localVirtualPeerPort = HOST_VIRTUAL_PORT
+                    true
+                }
+                "join_room_ack", "room_joined", "joined" -> {
+                    if (expectingHost) return false
+                    if (obj.has("ok") && !obj.optBoolean("ok", true)) {
+                        val err = obj.optString("error").ifEmpty { obj.optString("message", "No se pudo entrar a la sala") }
+                        state = NetTransport.ConnectionState.ERROR_TIMEOUT
+                        detail = mapServerError(err)
+                        closedByServerOrUser = true
+                        return false
+                    }
+                    val modeObj = GameMode.fromServerMode(if (obj.has("mode")) obj.opt("mode") else GameMode.FFA.wireCode)
+                    if (modeObj == GameMode.BR && !GameMode.BR.isPlayable) {
+                        state = NetTransport.ConnectionState.ERROR_TIMEOUT
+                        detail = "Battle Royale: Próximamente / Coming Soon"
+                        closedByServerOrUser = true
+                        return false
+                    }
+                    val serverMax = obj.optInt("max", obj.optInt("maxPlayers", modeObj.maxPlayers))
+                        .coerceIn(1, MAX_ONLINE_ROOM_PLAYERS)
+                    val serverCount = obj.optInt("players", obj.optInt("count", 1)).coerceAtLeast(1)
+                    if (obj.optBoolean("full", false) || serverCount > serverMax) {
+                        state = NetTransport.ConnectionState.ERROR_TIMEOUT
+                        detail = "La sala está llena"
+                        closedByServerOrUser = true
+                        return false
+                    }
+                    val peer = obj.optInt("peerId", obj.optInt("peer", CLIENT_VIRTUAL_PORT_MIN))
+                        .coerceIn(CLIENT_VIRTUAL_PORT_MIN, 65000)
+                    localVirtualPeerPort = peer
+                    lastReportedMaxPlayers = serverMax
+                    lastReportedPlayerCount = serverCount.coerceIn(1, serverMax)
+                    synchronized(metaLock) {
+                        metaMaxPlayers = serverMax
+                        metaGameModeCode = modeObj.wireCode
+                    }
+                    true
+                }
+                "room_closed", "closed" -> {
+                    val reason = obj.optString("reason").ifEmpty { obj.optString("message", "El servidor cerró la sala") }
+                    state = NetTransport.ConnectionState.ERROR_TIMEOUT
+                    detail = mapServerError(reason)
+                    closedByServerOrUser = true
+                    false
+                }
+                "error", "err" -> {
+                    val err = obj.optString("error").ifEmpty { obj.optString("code").ifEmpty { obj.optString("message", "Error en servidor") } }
+                    state = NetTransport.ConnectionState.ERROR_TIMEOUT
+                    detail = mapServerError(err)
+                    closedByServerOrUser = true
+                    false
+                }
+                "pong", "hb_ack", "heartbeat_ack" -> {
+                    val maxP = obj.optInt("max", obj.optInt("maxPlayers", lastReportedMaxPlayers))
+                        .coerceIn(1, MAX_ONLINE_ROOM_PLAYERS)
+                    val cnt = obj.optInt("players", obj.optInt("count", lastReportedPlayerCount))
+                        .coerceIn(0, maxP)
+                    lastReportedMaxPlayers = maxP
+                    lastReportedPlayerCount = cnt
+                    false
+                }
+                else -> false
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun attemptWebSocketReconnect(nowMs: Long): Boolean {
+        if (intentionalClose || closedByServerOrUser) return false
+        if (reconnectAttempts >= maxReconnectAttempts) {
+            state = NetTransport.ConnectionState.ERROR_TIMEOUT
+            detail = "Desconectado del servidor online"
+            closedByServerOrUser = true
+            return false
+        }
+        reconnectAttempts++
+        state = NetTransport.ConnectionState.RECONNECTING
+        detail = "Reconectando ($reconnectAttempts/$maxReconnectAttempts)..."
+
+        try {
+            wsClient?.close()
+        } catch (_: Exception) {
+        }
+        wsClient = null
+
+        val backoffMs = (RECONNECT_BASE_BACKOFF_MS * reconnectAttempts).coerceAtMost(RECONNECT_MAX_BACKOFF_MS)
+        try {
+            Thread.sleep(backoffMs)
+        } catch (_: InterruptedException) {
+            return false
+        }
+        if (intentionalClose || closedByServerOrUser) return false
+
+        val client = CompactWsClient(
+            rawUrl = resolvedServerUrl,
+            connectTimeoutMs = WS_CONNECT_TIMEOUT_MS,
+            readTimeoutMs = WS_READ_TIMEOUT_MS
+        )
+        if (!client.connect()) {
+            return false
+        }
+        val sent = if (hostMode) sendWsCreateRoom(client) else sendWsJoinRoom(client, roomCode)
+        if (!sent) {
+            client.close()
+            return false
+        }
+        wsClient = client
+        val deadline = System.currentTimeMillis() + WS_HANDSHAKE_WAIT_MS
+        while (!intentionalClose && !closedByServerOrUser && client.isConnected && System.currentTimeMillis() < deadline) {
+            val raw = client.receiveText() ?: break
+            if (raw.isEmpty()) continue
+            if (handleWsControlMessage(raw, expectingHost = hostMode)) {
+                lastRelayRxMs = System.currentTimeMillis()
+                lastHeartbeatTxMs = lastRelayRxMs
+                reconnectAttempts = 0
+                state = NetTransport.ConnectionState.IN_ROOM
+                detail = "Conectado ($roomCode)"
+                return true
+            }
+            if (closedByServerOrUser) {
+                client.close()
+                wsClient = null
+                return false
+            }
+        }
+        client.close()
+        wsClient = null
+        lastHeartbeatTxMs = nowMs
+        return false
+    }
+
+    private fun sendWebSocketPacket(
+        data: ByteArray,
+        length: Int,
+        targetPort: Int
+    ): Boolean {
+        val client = wsClient ?: return false
+        if (!client.isConnected || intentionalClose || closedByServerOrUser || length <= 0) {
+            return false
+        }
+        val pktType = data[0].toInt() and 0xFF
+        val now = System.currentTimeMillis()
+        val destPeer = if (targetPort > 0) targetPort and 0xFFFF else HOST_VIRTUAL_PORT
+
+        if (pktType == LanProtocol.MSG_CLIENT_STATE || pktType == LanProtocol.MSG_WORLD_STATE) {
+            // Limitar posición/rotación a ~20 Hz (50 ms)
+            if (now - lastPosTxMs < POSITION_INTERVAL_MS) {
+                return true
+            }
+            lastPosTxMs = now
+            val json = synchronized(sendLock) {
+                encodeCompactPositionJson(data, length, pktType, destPeer)
+            } ?: return false
+            return client.sendText(json)
+        }
+
+        val json = synchronized(sendLock) {
+            encodeReliableEventJson(data, length, pktType, destPeer)
+        }
+        return client.sendText(json)
+    }
+
+    private fun encodeCompactPositionJson(
+        data: ByteArray,
+        length: Int,
+        pktType: Int,
+        destPeer: Int
+    ): String? {
+        txJsonBuilder.setLength(0)
+        if (pktType == LanProtocol.MSG_CLIENT_STATE && length >= LanProtocol.CLIENT_STATE_SEQ_BYTES) {
+            val bb = ByteBuffer.wrap(data, 0, length).order(ByteOrder.BIG_ENDIAN)
+            bb.get() // pktType
+            val pid = bb.get().toInt() and 0xFF
+            val seq = bb.int
+            val tsMs = bb.long
+            val x = round2(bb.float)
+            val y = round2(bb.float)
+            val z = round2(bb.float)
+            val yaw = round3(bb.float)
+            val pitch = round3(bb.float)
+            val hp = bb.get().toInt() and 0xFF
+            val fired = bb.get().toInt() and 0xFF
+            val dmg = bb.get().toInt() and 0xFF
+            val posture = if (bb.remaining() >= 1) bb.get().toInt() and 0xFF else 0
+            val weapon = if (bb.remaining() >= 1) bb.get().toInt() and 0xFF else 0
+            val skinArm = if (bb.remaining() >= 1) bb.get().toInt() and 0xFF else 0
+            val slide = if (bb.remaining() >= 1) bb.get().toInt() and 0xFF else 0
+            val reload = if (bb.remaining() >= 1) bb.get().toInt() and 0xFF else 0
+
+            txJsonBuilder.append("{\"t\":\"p\",\"to\":").append(destPeer)
+                .append(",\"from\":").append(localVirtualPeerPort)
+                .append(",\"d\":[")
+                .append(pid).append(',')
+                .append(seq).append(',')
+                .append(tsMs).append(',')
+                .append(x).append(',')
+                .append(y).append(',')
+                .append(z).append(',')
+                .append(yaw).append(',')
+                .append(pitch).append(',')
+                .append(hp).append(',')
+                .append(fired).append(',')
+                .append(dmg).append(',')
+                .append(posture).append(',')
+                .append(weapon).append(',')
+                .append(skinArm).append(',')
+                .append(slide).append(',')
+                .append(reload)
+                .append("]}")
+            return txJsonBuilder.toString()
+        }
+        if (pktType == LanProtocol.MSG_WORLD_STATE && length >= LanProtocol.WORLD_STATE_HEADER_SEQ_BYTES) {
+            val bb = ByteBuffer.wrap(data, 0, length).order(ByteOrder.BIG_ENDIAN)
+            bb.get() // pktType
+            val count = bb.get().toInt() and 0xFF
+            val remSec = bb.short.toInt() and 0xFFFF
+            val worldSeq = bb.int
+            val hostTsMs = bb.long
+            val b64 = Base64.encodeToString(data, 0, length, Base64.NO_WRAP)
+            txJsonBuilder.append("{\"t\":\"p\",\"to\":").append(destPeer)
+                .append(",\"from\":").append(localVirtualPeerPort)
+                .append(",\"d\":[")
+                .append(worldSeq).append(',')
+                .append(remSec).append(',')
+                .append(count).append(',')
+                .append(hostTsMs).append(",\"")
+                .append(b64).append("\"]}")
+            return txJsonBuilder.toString()
+        }
+        return null
+    }
+
+    private fun encodeReliableEventJson(
+        data: ByteArray,
+        length: Int,
+        pktType: Int,
+        destPeer: Int
+    ): String {
+        val b64 = Base64.encodeToString(data, 0, length, Base64.NO_WRAP)
+        val bb = ByteBuffer.wrap(data, 0, length).order(ByteOrder.BIG_ENDIAN)
+        bb.get() // pktType
+
+        val dObj = JSONObject()
+        dObj.put("from", localVirtualPeerPort)
+        dObj.put("to", destPeer)
+        dObj.put("mt", pktType)
+        dObj.put("raw", b64)
+
+        when (pktType) {
+            LanProtocol.MSG_KILL_EVENT -> {
+                dObj.put("k", "kill")
+                if (bb.remaining() >= 9) {
+                    val seq = bb.int
+                    val killerId = bb.get().toInt() and 0xFF
+                    val victimId = bb.get().toInt() and 0xFF
+                    val weaponId = bb.get().toInt() and 0xFF
+                    val isHs = (bb.get().toInt() and 0xFF) != 0
+                    val flags = bb.get().toInt() and 0xFF
+                    val isFinish = (flags and 0x01) != 0
+                    val isKnock = (flags and 0x02) != 0
+                    val downer = if (lastKillDownerId >= 0) lastKillDownerId else killerId
+                    lastKillDownerId = -1
+                    dObj.put("seq", seq)
+                    dObj.put("killerId", killerId)
+                    dObj.put("victimId", victimId)
+                    dObj.put("downerId", downer)
+                    dObj.put("weaponId", weaponId)
+                    dObj.put("hs", isHs)
+                    dObj.put("finish", isFinish)
+                    dObj.put("knock", isKnock)
+                }
+            }
+            LanProtocol.MSG_HIT_REPORT -> {
+                dObj.put("k", "shot")
+                if (bb.remaining() >= 9) {
+                    dObj.put("attackerId", bb.get().toInt() and 0xFF)
+                    dObj.put("targetId", bb.get().toInt() and 0xFF)
+                    dObj.put("zone", bb.get().toInt() and 0xFF)
+                    dObj.put("dmg", bb.get().toInt() and 0xFF)
+                    dObj.put("seq", bb.int)
+                    dObj.put("weaponId", bb.get().toInt() and 0xFF)
+                }
+            }
+            LanProtocol.MSG_HIT_CONFIRM -> {
+                dObj.put("k", "dmg")
+                if (bb.remaining() >= 9) {
+                    dObj.put("targetId", bb.get().toInt() and 0xFF)
+                    dObj.put("zone", bb.get().toInt() and 0xFF)
+                    dObj.put("applied", bb.get().toInt() and 0xFF)
+                    dObj.put("killed", (bb.get().toInt() and 0xFF) != 0)
+                    dObj.put("hitKind", bb.get().toInt() and 0xFF)
+                    dObj.put("seq", bb.int)
+                }
+            }
+            LanProtocol.MSG_ROUND_END -> {
+                dObj.put("k", "round")
+                if (bb.remaining() >= 14) {
+                    dObj.put("seq", bb.int)
+                    val mCode = bb.get().toInt() and 0xFF
+                    dObj.put("mode", GameMode.fromCode(mCode).wireName)
+                    dObj.put("reason", bb.get().toInt() and 0xFF)
+                    dObj.put("winnerTeam", bb.get().toInt() and 0xFF)
+                    dObj.put("winnerId", bb.get().toInt() and 0xFF)
+                    dObj.put("alpha", bb.short.toInt() and 0xFFFF)
+                    dObj.put("bravo", bb.short.toInt() and 0xFFFF)
+                    dObj.put("round", bb.get().toInt() and 0xFF)
+                    dObj.put("final", (bb.get().toInt() and 0xFF) != 0)
+                }
+            }
+            LanProtocol.MSG_MATCH_START -> {
+                dObj.put("k", "start")
+                if (bb.remaining() >= 6) {
+                    dObj.put("seq", bb.int)
+                    dObj.put("mapCode", bb.get().toInt() and 0xFF)
+                    val mCode = bb.get().toInt() and 0xFF
+                    dObj.put("mode", GameMode.fromCode(mCode).wireName)
+                }
+            }
+            LanProtocol.MSG_SKILL_ACTIVATE -> {
+                dObj.put("k", "skill")
+                if (bb.remaining() >= 6) {
+                    dObj.put("seq", bb.int)
+                    dObj.put("playerId", bb.get().toInt() and 0xFF)
+                    dObj.put("skillId", bb.get().toInt() and 0xFF)
+                }
+            }
+            else -> dObj.put("k", "ev")
+        }
+
+        val env = JSONObject()
+        env.put("t", "r")
+        env.put("d", dObj)
+        return env.toString()
+    }
+
+    private fun receiveWebSocketPacket(
+        outBuf: ByteArray,
+        outOffset: Int,
+        maxLen: Int,
+        outSender: NetTransport.Endpoint
+    ): Int {
+        if (intentionalClose || closedByServerOrUser) return -1
+        val client = wsClient
+        if (client == null || !client.isConnected) {
+            return if (attemptWebSocketReconnect(System.currentTimeMillis())) 0 else {
+                if (closedByServerOrUser) -1 else 0
+            }
+        }
+        synchronized(recvLock) {
+            val raw = client.receiveText()
+            if (raw == null) {
+                val closeCode = client.lastCloseCode
+                val closeReason = client.lastCloseReason
+                if (closeCode == 1000 && closeReason.contains("closed", ignoreCase = true)) {
+                    state = NetTransport.ConnectionState.ERROR_TIMEOUT
+                    detail = if (closeReason.isNotEmpty()) mapServerError(closeReason) else "El servidor cerró la sala"
+                    closedByServerOrUser = true
+                    return -1
+                }
+                return if (attemptWebSocketReconnect(System.currentTimeMillis())) 0 else {
+                    if (closedByServerOrUser) -1 else 0
+                }
+            }
+            if (raw.isEmpty()) return 0
+
+            lastRelayRxMs = System.currentTimeMillis()
+            reconnectAttempts = 0
+            if (state == NetTransport.ConnectionState.RECONNECTING) {
+                state = NetTransport.ConnectionState.IN_ROOM
+                detail = "Conectado ($roomCode)"
+            }
+
+            return try {
+                val obj = JSONObject(raw)
+                val t = obj.optString("t").ifEmpty { obj.optString("type") }
+                when (t) {
+                    "p" -> decodeCompactPositionJson(obj, outBuf, outOffset, maxLen, outSender)
+                    "r" -> decodeReliableEventJson(obj, outBuf, outOffset, maxLen, outSender)
+                    else -> {
+                        handleWsControlMessage(raw, expectingHost = hostMode)
+                        if (closedByServerOrUser) -1 else 0
+                    }
+                }
+            } catch (_: Exception) {
+                0
+            }
+        }
+    }
+
+    private fun decodeCompactPositionJson(
+        obj: JSONObject,
+        outBuf: ByteArray,
+        outOffset: Int,
+        maxLen: Int,
+        outSender: NetTransport.Endpoint
+    ): Int {
+        val arr = obj.optJSONArray("d") ?: return 0
+        val srcPeer = obj.optInt("from", HOST_VIRTUAL_PORT).coerceAtLeast(HOST_VIRTUAL_PORT)
+        val loopback = InetAddress.getLoopbackAddress()
+
+        if (arr.length() >= 16 && maxLen >= LanProtocol.CLIENT_STATE_SEQ_RELOAD_BYTES) {
+            rxParseBuf.clear()
+            rxParseBuf.put(LanProtocol.MSG_CLIENT_STATE.toByte())
+            rxParseBuf.put(arr.optInt(0, 0).toByte())
+            rxParseBuf.putInt(arr.optInt(1, 0))
+            rxParseBuf.putLong(arr.optLong(2, System.currentTimeMillis()))
+            rxParseBuf.putFloat(arr.optDouble(3, 0.0).toFloat())
+            rxParseBuf.putFloat(arr.optDouble(4, 0.0).toFloat())
+            rxParseBuf.putFloat(arr.optDouble(5, 0.0).toFloat())
+            rxParseBuf.putFloat(arr.optDouble(6, 0.0).toFloat())
+            rxParseBuf.putFloat(arr.optDouble(7, 0.0).toFloat())
+            rxParseBuf.put(arr.optInt(8, PlayerState.MAX_HP).toByte())
+            rxParseBuf.put(arr.optInt(9, 0).toByte())
+            rxParseBuf.put(arr.optInt(10, 0).toByte())
+            rxParseBuf.put(arr.optInt(11, 0).toByte())
+            rxParseBuf.put(arr.optInt(12, 0).toByte())
+            rxParseBuf.put(arr.optInt(13, 0).toByte())
+            rxParseBuf.put(arr.optInt(14, 0).toByte())
+            rxParseBuf.put(arr.optInt(15, 0).toByte())
+            val len = rxParseBuf.position()
+            System.arraycopy(rxParseBuf.array(), 0, outBuf, outOffset, len)
+            outSender.set(loopback, srcPeer)
+            return len
+        }
+        if (arr.length() >= 5) {
+            val b64 = arr.optString(4, "")
+            if (b64.isNotEmpty()) {
+                val decoded = Base64.decode(b64, Base64.NO_WRAP)
+                if (decoded.isNotEmpty() && decoded.size <= maxLen) {
+                    System.arraycopy(decoded, 0, outBuf, outOffset, decoded.size)
+                    outSender.set(loopback, srcPeer)
+                    return decoded.size
+                }
+            }
+        }
+        return 0
+    }
+
+    private fun decodeReliableEventJson(
+        obj: JSONObject,
+        outBuf: ByteArray,
+        outOffset: Int,
+        maxLen: Int,
+        outSender: NetTransport.Endpoint
+    ): Int {
+        val d = obj.optJSONObject("d") ?: return 0
+        val srcPeer = d.optInt("from", obj.optInt("from", HOST_VIRTUAL_PORT)).coerceAtLeast(HOST_VIRTUAL_PORT)
+        val loopback = InetAddress.getLoopbackAddress()
+
+        val b64 = d.optString("raw", "")
+        if (b64.isNotEmpty()) {
+            val decoded = Base64.decode(b64, Base64.NO_WRAP)
+            if (decoded.isNotEmpty() && decoded.size <= maxLen) {
+                System.arraycopy(decoded, 0, outBuf, outOffset, decoded.size)
+                outSender.set(loopback, srcPeer)
+                return decoded.size
+            }
+        }
+
+        // Síntesis directa si el servidor envía eventos JSON estructurados sin campo raw
+        val k = d.optString("k", "").lowercase()
+        rxParseBuf.clear()
+        when (k) {
+            "kill" -> {
+                if (maxLen < LanProtocol.KILL_EVENT_BYTES) return 0
+                val seq = d.optInt("seq", 0)
+                val downer = d.optInt("downerId", -1)
+                val killer = if (downer >= 0) downer else d.optInt("killerId", 0)
+                val victim = d.optInt("victimId", 0)
+                val weapon = d.optInt("weaponId", 0)
+                val isHs = d.optBoolean("hs", false)
+                val isFinish = d.optBoolean("finish", false)
+                val isKnock = d.optBoolean("knock", false)
+                val flags = (if (isFinish) 0x01 else 0) or (if (isKnock) 0x02 else 0)
+                rxParseBuf.put(LanProtocol.MSG_KILL_EVENT.toByte())
+                rxParseBuf.putInt(seq)
+                rxParseBuf.put(killer.toByte())
+                rxParseBuf.put(victim.toByte())
+                rxParseBuf.put(weapon.toByte())
+                rxParseBuf.put(if (isHs) 1.toByte() else 0.toByte())
+                rxParseBuf.put(flags.toByte())
+            }
+            "round" -> {
+                if (maxLen < LanProtocol.ROUND_END_BYTES) return 0
+                val modeObj = GameMode.fromServerMode(if (d.has("mode")) d.opt("mode") else metaGameModeCode)
+                rxParseBuf.put(LanProtocol.MSG_ROUND_END.toByte())
+                rxParseBuf.putInt(d.optInt("seq", 0))
+                rxParseBuf.put(modeObj.wireCode.toByte())
+                rxParseBuf.put(d.optInt("reason", 0).toByte())
+                rxParseBuf.put(d.optInt("winnerTeam", GameMode.TEAM_NONE).toByte())
+                rxParseBuf.put(d.optInt("winnerId", 255).toByte())
+                rxParseBuf.putShort(d.optInt("alpha", 0).toShort())
+                rxParseBuf.putShort(d.optInt("bravo", 0).toShort())
+                rxParseBuf.put(d.optInt("round", 1).toByte())
+                rxParseBuf.put(if (d.optBoolean("final", false)) 1.toByte() else 0.toByte())
+            }
+            "shot" -> {
+                if (maxLen < LanProtocol.HIT_REPORT_BYTES) return 0
+                rxParseBuf.put(LanProtocol.MSG_HIT_REPORT.toByte())
+                rxParseBuf.put(d.optInt("attackerId", 0).toByte())
+                rxParseBuf.put(d.optInt("targetId", 0).toByte())
+                rxParseBuf.put(d.optInt("zone", 0).toByte())
+                rxParseBuf.put(d.optInt("dmg", 0).toByte())
+                rxParseBuf.putInt(d.optInt("seq", 0))
+                rxParseBuf.put(d.optInt("weaponId", 0).toByte())
+            }
+            "dmg" -> {
+                if (maxLen < LanProtocol.HIT_CONFIRM_BYTES) return 0
+                rxParseBuf.put(LanProtocol.MSG_HIT_CONFIRM.toByte())
+                rxParseBuf.put(d.optInt("targetId", 0).toByte())
+                rxParseBuf.put(d.optInt("zone", 0).toByte())
+                rxParseBuf.put(d.optInt("applied", 0).toByte())
+                rxParseBuf.put(if (d.optBoolean("killed", false)) 1.toByte() else 0.toByte())
+                rxParseBuf.put(d.optInt("hitKind", 0).toByte())
+                rxParseBuf.putInt(d.optInt("seq", 0))
+            }
+            else -> return 0
+        }
+        val len = rxParseBuf.position()
+        if (len <= 0 || len > maxLen) return 0
+        System.arraycopy(rxParseBuf.array(), 0, outBuf, outOffset, len)
+        outSender.set(loopback, srcPeer)
+        return len
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────────
+    // Fallback Legacy UDP Relay (solo modo avanzado manual)
+    // ─────────────────────────────────────────────────────────────────────────────
+
+    private fun openHostLegacyUdp(): Boolean {
         state = NetTransport.ConnectionState.CONNECTING
         detail = "Conectando al relay $relayHost:$relayPort..."
 
@@ -188,7 +986,7 @@ class OnlineRelayTransport(
                 lastRelayRxMs = System.currentTimeMillis()
                 lastHeartbeatTxMs = lastRelayRxMs
                 state = NetTransport.ConnectionState.IN_ROOM
-                detail = "En sala ($roomCode)"
+                detail = "Conectado ($roomCode)"
                 return true
             }
         }
@@ -199,23 +997,7 @@ class OnlineRelayTransport(
         return false
     }
 
-    override fun openClient(
-        hostIp: String,
-        hostPort: Int,
-        roomCode: String
-    ): Boolean {
-        close()
-        hostMode = false
-        reconnectAttempts = 0
-        val cleanCode = normalizeRoomCode(roomCode)
-        if (!isValidRoomCode(cleanCode)) {
-            state = NetTransport.ConnectionState.ERROR_TIMEOUT
-            detail = "Código de sala inválido"
-            return false
-        }
-        this.roomCode = cleanCode
-        encodeRoomCodeInto(cleanCode, codeBytes)
-
+    private fun openClientLegacyUdp(cleanCode: String): Boolean {
         state = NetTransport.ConnectionState.CONNECTING
         detail = "Conectando a sala $cleanCode..."
 
@@ -252,7 +1034,7 @@ class OnlineRelayTransport(
                 lastRelayRxMs = System.currentTimeMillis()
                 lastHeartbeatTxMs = lastRelayRxMs
                 state = NetTransport.ConnectionState.IN_ROOM
-                detail = "En sala ($cleanCode)"
+                detail = "Conectado ($cleanCode)"
                 return true
             }
             if (state == NetTransport.ConnectionState.ERROR_TIMEOUT) {
@@ -267,12 +1049,19 @@ class OnlineRelayTransport(
         return false
     }
 
+    // ─────────────────────────────────────────────────────────────────────────────
+    // API común NetTransport
+    // ─────────────────────────────────────────────────────────────────────────────
+
     override fun sendPacket(
         data: ByteArray,
         length: Int,
         targetAddr: InetAddress?,
         targetPort: Int
     ): Boolean {
+        if (isWebSocketMode) {
+            return sendWebSocketPacket(data, length, targetPort)
+        }
         val sock = socket ?: return false
         val relayAddr = relayAddress ?: return false
         if (sock.isClosed || length <= 0 || length + RELAY_DATA_HEADER_BYTES > MAX_RELAY_FRAME_BYTES) {
@@ -303,6 +1092,9 @@ class OnlineRelayTransport(
         maxLen: Int,
         outSender: NetTransport.Endpoint
     ): Int {
+        if (isWebSocketMode) {
+            return receiveWebSocketPacket(outBuf, outOffset, maxLen, outSender)
+        }
         val sock = socket ?: return -1
         if (sock.isClosed) return -1
         synchronized(recvLock) {
@@ -338,13 +1130,13 @@ class OnlineRelayTransport(
                     CMD_HEARTBEAT_ACK -> {
                         if (rxFrameBuf.remaining() >= 2) {
                             val pCount = rxFrameBuf.get().toInt() and 0xFF
-                            val mPlayers = (rxFrameBuf.get().toInt() and 0xFF).coerceIn(1, PlayerState.MAX_PLAYERS)
+                            val mPlayers = (rxFrameBuf.get().toInt() and 0xFF).coerceIn(1, MAX_ONLINE_ROOM_PLAYERS)
                             lastReportedPlayerCount = pCount.coerceIn(0, mPlayers)
                             lastReportedMaxPlayers = mPlayers
                         }
                         if (state != NetTransport.ConnectionState.IN_ROOM) {
                             state = NetTransport.ConnectionState.IN_ROOM
-                            detail = "En sala ($roomCode)"
+                            detail = "Conectado ($roomCode)"
                         }
                         0
                     }
@@ -353,7 +1145,7 @@ class OnlineRelayTransport(
                             val ok = (rxFrameBuf.get().toInt() and 0xFF) == 1
                             if (ok) {
                                 state = NetTransport.ConnectionState.IN_ROOM
-                                detail = "En sala ($roomCode)"
+                                detail = "Conectado ($roomCode)"
                             }
                         }
                         0
@@ -384,18 +1176,19 @@ class OnlineRelayTransport(
         mapIdCode: Int,
         matchStarted: Boolean
     ) {
+        val safeMax = maxPlayers.coerceIn(1, MAX_ONLINE_ROOM_PLAYERS)
         synchronized(metaLock) {
             metaRoomName = GamePrefs.sanitizeRoomName(roomName)
-            metaPlayerCount = playerCount.coerceIn(1, PlayerState.MAX_PLAYERS)
-            metaMaxPlayers = maxPlayers.coerceIn(1, PlayerState.MAX_PLAYERS)
+            metaPlayerCount = playerCount.coerceIn(1, safeMax)
+            metaMaxPlayers = safeMax
             metaHasPassword = hasPassword
             metaRoundMinutes = roundMinutes.coerceIn(1, 60)
             metaGameModeCode = gameModeCode
             metaMapIdCode = mapIdCode
             metaMatchStarted = matchStarted
         }
-        lastReportedPlayerCount = playerCount.coerceIn(1, PlayerState.MAX_PLAYERS)
-        lastReportedMaxPlayers = maxPlayers.coerceIn(1, PlayerState.MAX_PLAYERS)
+        lastReportedPlayerCount = playerCount.coerceIn(1, safeMax)
+        lastReportedMaxPlayers = safeMax
     }
 
     override fun tickHeartbeat(
@@ -403,22 +1196,58 @@ class OnlineRelayTransport(
         playerCount: Int,
         matchStarted: Boolean
     ) {
+        if (isWebSocketMode) {
+            if (intentionalClose || closedByServerOrUser) return
+            val client = wsClient
+            if (client == null || !client.isConnected) {
+                attemptWebSocketReconnect(nowMs)
+                return
+            }
+            val safeMax = lastReportedMaxPlayers.coerceIn(1, MAX_ONLINE_ROOM_PLAYERS)
+            synchronized(metaLock) {
+                metaPlayerCount = playerCount.coerceIn(0, safeMax)
+                metaMatchStarted = matchStarted
+            }
+            if (hostMode) {
+                lastReportedPlayerCount = playerCount.coerceIn(1, safeMax)
+            }
+            if (lastRelayRxMs > 0L && nowMs - lastRelayRxMs > reconnectTimeoutMs) {
+                attemptWebSocketReconnect(nowMs)
+                return
+            }
+            if (nowMs - lastHeartbeatTxMs >= heartbeatIntervalMs) {
+                lastHeartbeatTxMs = nowMs
+                val hb = JSONObject().apply {
+                    put("t", "ping")
+                    put("code", roomCode)
+                    put("players", playerCount.coerceIn(0, safeMax))
+                    put("max", safeMax)
+                    put("started", matchStarted)
+                }
+                if (!client.sendText(hb.toString())) {
+                    client.sendPing()
+                }
+            }
+            return
+        }
+
         val sock = socket ?: return
         val relayAddr = relayAddress ?: return
         if (sock.isClosed) return
 
+        val safeMax = lastReportedMaxPlayers.coerceIn(1, MAX_ONLINE_ROOM_PLAYERS)
         synchronized(metaLock) {
-            metaPlayerCount = playerCount.coerceIn(0, PlayerState.MAX_PLAYERS)
+            metaPlayerCount = playerCount.coerceIn(0, safeMax)
             metaMatchStarted = matchStarted
         }
         if (hostMode) {
-            lastReportedPlayerCount = playerCount.coerceIn(1, PlayerState.MAX_PLAYERS)
+            lastReportedPlayerCount = playerCount.coerceIn(1, safeMax)
         }
 
         if (lastRelayRxMs > 0L && nowMs - lastRelayRxMs > reconnectTimeoutMs) {
             if (reconnectAttempts < maxReconnectAttempts) {
                 reconnectAttempts++
-                state = NetTransport.ConnectionState.CONNECTING
+                state = NetTransport.ConnectionState.RECONNECTING
                 detail = "Reconectando ($reconnectAttempts/$maxReconnectAttempts)..."
                 if (hostMode) {
                     sendCreateRoomControl(sock, relayAddr)
@@ -429,7 +1258,7 @@ class OnlineRelayTransport(
                 return
             } else {
                 state = NetTransport.ConnectionState.ERROR_TIMEOUT
-                detail = "Timeout con servidor relay"
+                detail = "Desconectado del relay"
                 return
             }
         }
@@ -441,6 +1270,23 @@ class OnlineRelayTransport(
     }
 
     override fun close() {
+        intentionalClose = true
+        val ws = wsClient
+        wsClient = null
+        if (ws != null) {
+            try {
+                if (ws.isConnected) {
+                    val leave = JSONObject().apply {
+                        put("t", if (hostMode) "close_room" else "leave_room")
+                        put("code", roomCode)
+                    }
+                    ws.sendText(leave.toString())
+                }
+            } catch (_: Exception) {
+            }
+            ws.close()
+        }
+
         val sock = socket
         val relayAddr = relayAddress
         if (sock != null && !sock.isClosed && relayAddr != null) {
@@ -454,6 +1300,18 @@ class OnlineRelayTransport(
         localVirtualPeerPort = 0
         state = NetTransport.ConnectionState.DISCONNECTED
         detail = "Desconectado"
+    }
+
+    private fun ensureWsSentinelHandle() {
+        relayAddress = InetAddress.getLoopbackAddress()
+        val existing = socket
+        if (existing == null || existing.isClosed) {
+            socket = try {
+                DatagramSocket()
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 
     private fun closeSocketOnly() {
@@ -599,7 +1457,7 @@ class OnlineRelayTransport(
                     val ok = (rxFrameBuf.get().toInt() and 0xFF) == 1
                     val assignedPeer = rxFrameBuf.short.toInt() and 0xFFFF
                     val pCount = rxFrameBuf.get().toInt() and 0xFF
-                    val mPlayers = (rxFrameBuf.get().toInt() and 0xFF).coerceIn(1, PlayerState.MAX_PLAYERS)
+                    val mPlayers = (rxFrameBuf.get().toInt() and 0xFF).coerceIn(1, MAX_ONLINE_ROOM_PLAYERS)
                     if (ok && assignedPeer >= CLIENT_VIRTUAL_PORT_MIN) {
                         localVirtualPeerPort = assignedPeer
                         lastReportedPlayerCount = pCount.coerceIn(1, mPlayers)
@@ -641,13 +1499,30 @@ class OnlineRelayTransport(
     )
 
     companion object {
-        const val DEFAULT_RELAY_HOST: String = "relay.fararena.net"
-        const val DEFAULT_RELAY_PORT: Int = 45460
+        /** Punto único de configuración de la URL base del servidor Online. */
+        const val DEFAULT_SERVER_URL: String = "https://arena-server-tpe7.onrender.com"
+        const val DEFAULT_SERVER_HOST: String = "arena-server-tpe7.onrender.com"
+        const val DEFAULT_SERVER_PORT: Int = 443
+
+        /** Constantes legacy conservadas para modo avanzado UDP manual. */
+        const val LEGACY_UDP_RELAY_HOST: String = "relay.fararena.net"
+        const val LEGACY_UDP_RELAY_PORT: Int = 45460
+        const val DEFAULT_RELAY_HOST: String = DEFAULT_SERVER_URL
+        const val DEFAULT_RELAY_PORT: Int = DEFAULT_SERVER_PORT
+
+        const val POSITION_INTERVAL_MS: Long = 50L // ~20 Hz
+        const val MAX_ONLINE_ROOM_PLAYERS: Int = PlayerState.MAX_ROSTER_SLOTS
+
         const val DEFAULT_CONNECT_TIMEOUT_MS: Int = 3500
         const val DEFAULT_READ_TIMEOUT_MS: Int = 80
-        const val DEFAULT_HEARTBEAT_INTERVAL_MS: Long = 1500L
-        const val DEFAULT_RECONNECT_TIMEOUT_MS: Long = 8500L
-        const val DEFAULT_MAX_RECONNECT_ATTEMPTS: Int = 3
+        const val WS_CONNECT_TIMEOUT_MS: Int = 8000
+        const val WS_HANDSHAKE_WAIT_MS: Long = 6500L
+        const val WS_READ_TIMEOUT_MS: Int = 100
+        const val DEFAULT_HEARTBEAT_INTERVAL_MS: Long = 2000L
+        const val DEFAULT_RECONNECT_TIMEOUT_MS: Long = 10000L
+        const val DEFAULT_MAX_RECONNECT_ATTEMPTS: Int = 4
+        private const val RECONNECT_BASE_BACKOFF_MS: Long = 1000L
+        private const val RECONNECT_MAX_BACKOFF_MS: Long = 4000L
         private const val HANDSHAKE_RETRY_MS: Long = 450L
 
         const val HOST_VIRTUAL_PORT: Int = 1
@@ -686,6 +1561,39 @@ class OnlineRelayTransport(
         private const val RELAY_HEADER_BYTES: Int = 5
         private const val RELAY_DATA_HEADER_BYTES: Int = 5 + ROOM_CODE_WIRE_BYTES + 4
         private const val MAX_RELAY_FRAME_BYTES: Int = 2048
+
+        fun isHttpOrWsEndpoint(raw: String?): Boolean {
+            val clean = raw?.trim().orEmpty()
+            if (clean.isEmpty()) return true
+            return clean.startsWith("https://", ignoreCase = true) ||
+                clean.startsWith("http://", ignoreCase = true) ||
+                clean.startsWith("wss://", ignoreCase = true) ||
+                clean.startsWith("ws://", ignoreCase = true) ||
+                clean.equals(LEGACY_UDP_RELAY_HOST, ignoreCase = true)
+        }
+
+        fun normalizeServerUrl(raw: String?): String {
+            val clean = raw?.trim().orEmpty().trimEnd('/')
+            if (clean.isEmpty() || clean.equals(LEGACY_UDP_RELAY_HOST, ignoreCase = true)) {
+                return DEFAULT_SERVER_URL
+            }
+            return when {
+                clean.startsWith("https://", ignoreCase = true) ||
+                    clean.startsWith("http://", ignoreCase = true) -> clean
+                clean.startsWith("wss://", ignoreCase = true) -> "https://" + clean.substring(6)
+                clean.startsWith("ws://", ignoreCase = true) -> "http://" + clean.substring(5)
+                else -> "https://$clean"
+            }
+        }
+
+        fun displayHost(urlOrHost: String?): String {
+            val clean = normalizeServerUrl(urlOrHost)
+            return clean
+                .removePrefix("https://")
+                .removePrefix("http://")
+                .substringBefore('/')
+                .ifEmpty { DEFAULT_SERVER_HOST }
+        }
 
         fun generateRoomCode(): String {
             val sb = StringBuilder(8)
@@ -734,11 +1642,13 @@ class OnlineRelayTransport(
             return when (state) {
                 NetTransport.ConnectionState.DISCONNECTED -> "Desconectado"
                 NetTransport.ConnectionState.CONNECTING ->
-                    if (detail.isNotEmpty()) detail else "Conectando"
+                    if (detail.isNotEmpty()) detail else "Conectando..."
+                NetTransport.ConnectionState.RECONNECTING ->
+                    if (detail.isNotEmpty()) detail else "Reconectando..."
                 NetTransport.ConnectionState.IN_ROOM ->
-                    "En sala (jugadores ${playerCount.coerceAtLeast(1)}/${maxPlayers.coerceAtLeast(1)})"
+                    "Conectado (${playerCount.coerceAtLeast(1)}/${maxPlayers.coerceAtLeast(1)})"
                 NetTransport.ConnectionState.ERROR_TIMEOUT ->
-                    if (detail.isNotEmpty()) "Error/Timeout · $detail" else "Error/Timeout"
+                    if (detail.isNotEmpty()) "Desconectado · $detail" else "Desconectado"
             }
         }
 
@@ -746,12 +1656,226 @@ class OnlineRelayTransport(
             relayHost: String,
             relayPort: Int,
             rawRoomCode: String,
-            timeoutMs: Int = 2200
+            timeoutMs: Int = 4500
         ): RelayQueryResult {
             val code = normalizeRoomCode(rawRoomCode)
             if (!isValidRoomCode(code)) {
                 return RelayQueryResult(false, false, "Código inválido (usa ej. FAR-4K9M)", null)
             }
+            if (isHttpOrWsEndpoint(relayHost)) {
+                return queryRoomByCodeHttpOrWs(normalizeServerUrl(relayHost), relayPort, code, timeoutMs)
+            }
+            return queryRoomByCodeLegacyUdp(relayHost, relayPort, code, timeoutMs.coerceAtMost(2500))
+        }
+
+        fun listActiveRooms(
+            relayHost: String,
+            relayPort: Int,
+            timeoutMs: Int = 4500
+        ): RelayListResult {
+            if (isHttpOrWsEndpoint(relayHost)) {
+                return listActiveRoomsHttpOrWs(normalizeServerUrl(relayHost), relayPort, timeoutMs)
+            }
+            return listActiveRoomsLegacyUdp(relayHost, relayPort, timeoutMs.coerceAtMost(2500))
+        }
+
+        private fun httpGetJson(urlStr: String, timeoutMs: Int): Pair<Int, String> {
+            val url = URL(urlStr)
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                requestMethod = "GET"
+                setRequestProperty("Accept", "application/json")
+                if (this is HttpsURLConnection) {
+                    sslSocketFactory = Tls12SocketFactory.socketFactory()
+                }
+            }
+            return try {
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val body = if (stream != null) {
+                    BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+                } else {
+                    ""
+                }
+                Pair(code, body)
+            } finally {
+                conn.disconnect()
+            }
+        }
+
+        private fun listActiveRoomsHttpOrWs(
+            baseUrl: String,
+            port: Int,
+            timeoutMs: Int
+        ): RelayListResult {
+            val nowMs = System.currentTimeMillis()
+            try {
+                val (code, body) = httpGetJson("$baseUrl/rooms", timeoutMs)
+                if (code in 200..299 && body.trim().startsWith("{")) {
+                    val obj = JSONObject(body)
+                    val arr = obj.optJSONArray("rooms") ?: JSONArray()
+                    return RelayListResult(true, false, "", parseRoomJsonArray(arr, baseUrl, port, nowMs))
+                }
+                if (code in 200..299 && body.trim().startsWith("[")) {
+                    val arr = JSONArray(body)
+                    return RelayListResult(true, false, "", parseRoomJsonArray(arr, baseUrl, port, nowMs))
+                }
+            } catch (_: Exception) {
+            }
+
+            // Fallback WebSocket si el backend no expone GET /rooms
+            val ws = CompactWsClient(baseUrl, connectTimeoutMs = timeoutMs, readTimeoutMs = 180)
+            return try {
+                if (!ws.connect()) {
+                    return RelayListResult(false, true, "Sin respuesta de ${displayHost(baseUrl)}", emptyList())
+                }
+                ws.sendText(JSONObject().apply {
+                    put("type", "list_rooms")
+                    put("t", "list_rooms")
+                }.toString())
+                val deadline = System.currentTimeMillis() + timeoutMs
+                while (ws.isConnected && System.currentTimeMillis() < deadline) {
+                    val raw = ws.receiveText() ?: break
+                    if (raw.isEmpty()) continue
+                    val obj = try {
+                        JSONObject(raw)
+                    } catch (_: Exception) {
+                        continue
+                    }
+                    val t = obj.optString("type").ifEmpty { obj.optString("t") }.lowercase()
+                    if (t == "rooms" || t == "list_rooms_resp" || obj.has("rooms")) {
+                        val arr = obj.optJSONArray("rooms") ?: JSONArray()
+                        return RelayListResult(true, false, "", parseRoomJsonArray(arr, baseUrl, port, System.currentTimeMillis()))
+                    }
+                }
+                RelayListResult(true, false, "", emptyList())
+            } catch (e: Exception) {
+                RelayListResult(false, true, e.message ?: "Error consultando ${displayHost(baseUrl)}", emptyList())
+            } finally {
+                ws.close()
+            }
+        }
+
+        private fun queryRoomByCodeHttpOrWs(
+            baseUrl: String,
+            port: Int,
+            code: String,
+            timeoutMs: Int
+        ): RelayQueryResult {
+            val nowMs = System.currentTimeMillis()
+            try {
+                val (httpCode, body) = httpGetJson("$baseUrl/rooms/$code", timeoutMs)
+                if (httpCode == 404) {
+                    return RelayQueryResult(false, false, "Código de sala no encontrado", null)
+                }
+                if (httpCode in 200..299 && body.trim().startsWith("{")) {
+                    val obj = JSONObject(body)
+                    val roomObj = obj.optJSONObject("room") ?: obj
+                    val room = parseRoomJson(roomObj, baseUrl, port, nowMs, fallbackCode = code)
+                    if (room != null) {
+                        return RelayQueryResult(true, false, "", room)
+                    }
+                }
+            } catch (_: Exception) {
+            }
+
+            val ws = CompactWsClient(baseUrl, connectTimeoutMs = timeoutMs, readTimeoutMs = 180)
+            return try {
+                if (!ws.connect()) {
+                    return RelayQueryResult(false, true, "Sin respuesta de ${displayHost(baseUrl)}", null)
+                }
+                ws.sendText(JSONObject().apply {
+                    put("type", "query_room")
+                    put("t", "query_room")
+                    put("code", code)
+                }.toString())
+                val deadline = System.currentTimeMillis() + timeoutMs
+                while (ws.isConnected && System.currentTimeMillis() < deadline) {
+                    val raw = ws.receiveText() ?: break
+                    if (raw.isEmpty()) continue
+                    val obj = try {
+                        JSONObject(raw)
+                    } catch (_: Exception) {
+                        continue
+                    }
+                    val t = obj.optString("type").ifEmpty { obj.optString("t") }.lowercase()
+                    if (t == "error" || t == "err") {
+                        val err = obj.optString("error").ifEmpty { obj.optString("message", "Sala no encontrada") }
+                        return RelayQueryResult(false, false, mapServerError(err), null)
+                    }
+                    if (t == "room" || t == "query_room_resp" || obj.has("room")) {
+                        val roomObj = obj.optJSONObject("room") ?: obj
+                        val room = parseRoomJson(roomObj, baseUrl, port, System.currentTimeMillis(), fallbackCode = code)
+                            ?: return RelayQueryResult(false, false, "Sala no encontrada", null)
+                        return RelayQueryResult(true, false, "", room)
+                    }
+                }
+                RelayQueryResult(false, true, "Sala $code no encontrada en ${displayHost(baseUrl)}", null)
+            } catch (e: Exception) {
+                RelayQueryResult(false, true, e.message ?: "Error consultando ${displayHost(baseUrl)}", null)
+            } finally {
+                ws.close()
+            }
+        }
+
+        private fun parseRoomJsonArray(
+            arr: JSONArray,
+            serverUrl: String,
+            port: Int,
+            nowMs: Long
+        ): List<RoomInfo> {
+            val out = ArrayList<RoomInfo>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val info = parseRoomJson(obj, serverUrl, port, nowMs) ?: continue
+                out.add(info)
+            }
+            return out
+        }
+
+        private fun parseRoomJson(
+            obj: JSONObject,
+            serverUrl: String,
+            port: Int,
+            nowMs: Long,
+            fallbackCode: String = ""
+        ): RoomInfo? {
+            val code = normalizeRoomCode(obj.optString("code", fallbackCode))
+            if (code.isEmpty()) return null
+            val modeObj = GameMode.fromServerMode(if (obj.has("mode")) obj.opt("mode") else obj.optInt("modeCode", 0))
+            val maxPlayers = obj.optInt("max", obj.optInt("maxPlayers", modeObj.maxPlayers))
+                .coerceIn(1, MAX_ONLINE_ROOM_PLAYERS)
+            val playerCount = obj.optInt("players", obj.optInt("count", obj.optInt("playerCount", 0)))
+                .coerceIn(0, maxPlayers)
+            val mapId = if (obj.has("mapCode")) {
+                MapId.fromCode(obj.optInt("mapCode", MapId.SUN_ARENA.wireCode))
+            } else {
+                val mapName = obj.optString("map", "")
+                MapId.values().firstOrNull { it.name.equals(mapName, ignoreCase = true) } ?: MapId.SUN_ARENA
+            }
+            return RoomInfo(
+                name = GamePrefs.sanitizeRoomName(obj.optString("name", "Sala $code")),
+                ip = serverUrl,
+                port = if (port > 0) port else DEFAULT_SERVER_PORT,
+                playerCount = playerCount,
+                maxPlayers = maxPlayers,
+                hasPassword = obj.optBoolean("hasPassword", false),
+                roundMinutes = obj.optInt("roundMinutes", obj.optInt("roundMin", GamePrefs.DEFAULT_ROUND_MINUTES)).coerceIn(1, 60),
+                lastSeenMs = nowMs,
+                gameMode = modeObj,
+                mapId = mapId,
+                matchStarted = obj.optBoolean("started", obj.optBoolean("matchStarted", false)),
+                roomCode = code
+            )
+        }
+
+        private fun queryRoomByCodeLegacyUdp(
+            relayHost: String,
+            relayPort: Int,
+            code: String,
+            timeoutMs: Int
+        ): RelayQueryResult {
             var sock: DatagramSocket? = null
             return try {
                 val addr = InetAddress.getByName(relayHost)
@@ -796,10 +1920,10 @@ class OnlineRelayTransport(
             }
         }
 
-        fun listActiveRooms(
+        private fun listActiveRoomsLegacyUdp(
             relayHost: String,
             relayPort: Int,
-            timeoutMs: Int = 2000
+            timeoutMs: Int
         ): RelayListResult {
             var sock: DatagramSocket? = null
             return try {
@@ -854,7 +1978,7 @@ class OnlineRelayTransport(
             bb.get(rawCodeBytes, 0, ROOM_CODE_WIRE_BYTES)
             val code = readRoomCodeFrom(rawCodeBytes, 0)
             val playerCount = bb.get().toInt() and 0xFF
-            val maxPlayers = (bb.get().toInt() and 0xFF).coerceIn(1, PlayerState.MAX_PLAYERS)
+            val maxPlayers = (bb.get().toInt() and 0xFF).coerceIn(1, MAX_ONLINE_ROOM_PLAYERS)
             val hasPassword = (bb.get().toInt() and 0xFF) != 0
             val roundMinutes = (bb.get().toInt() and 0xFF).coerceIn(1, 60)
             val modeCode = bb.get().toInt() and 0xFF
@@ -883,6 +2007,22 @@ class OnlineRelayTransport(
                 matchStarted = matchStarted,
                 roomCode = code
             )
+        }
+
+        private fun round2(v: Float): Float = kotlin.math.round(v * 100f) * 0.01f
+        private fun round3(v: Float): Float = kotlin.math.round(v * 1000f) * 0.001f
+
+        private fun mapServerError(raw: String): String {
+            val u = raw.uppercase()
+            return when {
+                u.contains("FULL") || u.contains("LLENA") -> "La sala está llena"
+                u.contains("NOT_FOUND") || u.contains("NO ENCONTRADA") -> "Código de sala no encontrado"
+                u.contains("CLOSED") || u.contains("CERR") -> "El servidor cerró la sala"
+                u.contains("TAKEN") -> "Código de sala en uso"
+                u.contains("MODE_DISABLED") || u.contains("BR") -> "Battle Royale: Próximamente / Coming Soon"
+                raw.isNotBlank() -> raw
+                else -> "Error en servidor online"
+            }
         }
 
         private fun writeMagicAndCmd(buf: ByteBuffer, cmd: Int) {
@@ -924,7 +2064,7 @@ class OnlineRelayTransport(
             ERR_ROOM_FULL -> "La sala está llena"
             ERR_CODE_TAKEN -> "Código de sala en uso"
             ERR_BAD_CODE -> "Código inválido"
-            else -> "Error en servidor relay"
+            else -> "Error en servidor online"
         }
     }
 

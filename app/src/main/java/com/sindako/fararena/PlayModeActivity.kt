@@ -72,7 +72,7 @@ class PlayModeActivity : Activity() {
             val next = Intent(this, CreateRoomActivity::class.java).apply {
                 putExtra(GamePrefs.EXTRA_USE_ONLINE, isOnline)
                 if (isOnline) {
-                    putExtra(GamePrefs.EXTRA_RELAY_HOST, SettingsPrefs.getOnlineRelayHost(this@PlayModeActivity))
+                    putExtra(GamePrefs.EXTRA_RELAY_HOST, SettingsPrefs.getOnlineServerUrl(this@PlayModeActivity))
                     putExtra(GamePrefs.EXTRA_RELAY_PORT, SettingsPrefs.getOnlineRelayPort(this@PlayModeActivity))
                 }
             }
@@ -222,8 +222,8 @@ class PlayModeActivity : Activity() {
         SettingsPrefs.setPracticeTimeMinutes(this, chosenMinutes)
 
         val selectedGameMode = when (selectedPracticeMode) {
-            SettingsPrefs.PRACTICE_MODE_4V4_NO_RESPAWN -> GameMode.TEAM_DEATHMATCH
-            else -> GameMode.FFA_SKIRMISH
+            SettingsPrefs.PRACTICE_MODE_4V4_NO_RESPAWN -> GameMode.TDM
+            else -> GameMode.FFA
         }
         val teamRespawn = false
         val killLimit = if (selectedPracticeMode == SettingsPrefs.PRACTICE_MODE_4V4_NO_RESPAWN) {

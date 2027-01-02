@@ -18,7 +18,7 @@ class MapPreviewView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private var mapId: MapId = MapId.SUN_ARENA
-    private var gameMode: GameMode = GameMode.FFA_SKIRMISH
+    private var gameMode: GameMode = GameMode.FFA
 
     private val outerBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL

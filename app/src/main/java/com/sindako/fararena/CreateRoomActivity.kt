@@ -28,7 +28,7 @@ class CreateRoomActivity : Activity() {
     private var roundIdx: Int = 1
     private var killLimitIdx: Int = 1
     private var roundWinIdx: Int = 0
-    private var currentMode: GameMode = GameMode.FFA_SKIRMISH
+    private var currentMode: GameMode = GameMode.FFA
     private var currentMapId: MapId = MapId.SUN_ARENA
     private var selectedHostTeam: Int = GameMode.TEAM_ALPHA
 
@@ -112,11 +112,11 @@ class CreateRoomActivity : Activity() {
         useOnlineMode = intent.getBooleanExtra(GamePrefs.EXTRA_USE_ONLINE, false)
         onlineRelayHost = intent.getStringExtra(GamePrefs.EXTRA_RELAY_HOST)
             ?.trim()?.takeIf { it.isNotEmpty() }
-            ?: SettingsPrefs.getOnlineRelayHost(this)
+            ?: SettingsPrefs.getOnlineServerUrl(this)
         onlineRelayPort = intent.getIntExtra(
             GamePrefs.EXTRA_RELAY_PORT,
             SettingsPrefs.getOnlineRelayPort(this)
-        ).coerceIn(1024, 65535)
+        ).coerceIn(80, 65535)
         val requestedCode = OnlineRelayTransport.normalizeRoomCode(intent.getStringExtra(GamePrefs.EXTRA_ROOM_CODE))
         onlineRoomCode = if (useOnlineMode) {
             requestedCode.ifEmpty { OnlineRelayTransport.generateRoomCode() }
@@ -135,10 +135,11 @@ class CreateRoomActivity : Activity() {
         buildPreallocatedPlayerRows()
 
         roomNameInput.setText(intent.getStringExtra(GamePrefs.EXTRA_ROOM_NAME) ?: GamePrefs.getLastRoomName(this))
-        currentMode = GamePrefs.getLastGameMode(this)
+        val loadedMode = GamePrefs.getLastGameMode(this)
+        currentMode = if (!loadedMode.isPlayable) GameMode.FFA else loadedMode
         currentMapId = GamePrefs.getLastMapId(this)
-        killLimitIdx = indexOfOption(KILL_LIMIT_OPTIONS, GameMode.FFA_SKIRMISH.defaultKillLimit, 1)
-        roundWinIdx = indexOfOption(ROUND_WIN_OPTIONS, GameMode.TEAM_DEATHMATCH.defaultKillLimit, 0)
+        killLimitIdx = indexOfOption(KILL_LIMIT_OPTIONS, GameMode.FFA.defaultKillLimit, 1)
+        roundWinIdx = indexOfOption(ROUND_WIN_OPTIONS, GameMode.TDM.defaultKillLimit, 0)
         selectedHostTeam = if (intent.getIntExtra(GamePrefs.EXTRA_HOST_TEAM_ID, GameMode.TEAM_ALPHA) == GameMode.TEAM_BRAVO) {
             GameMode.TEAM_BRAVO
         } else {
@@ -183,19 +184,19 @@ class CreateRoomActivity : Activity() {
             pushConfigToLiveHost()
         }
 
-        val toggleMode = {
+        val cycleMode: (Int) -> Unit = { dir ->
             SoundManager.playUiClick()
-            currentMode = if (currentMode == GameMode.TEAM_DEATHMATCH) {
-                GameMode.FFA_SKIRMISH
-            } else {
-                GameMode.TEAM_DEATHMATCH
-            }
+            val modes = GameMode.values()
+            val nextIdx = wrapIndex(currentMode.ordinal + dir, modes.size)
+            currentMode = modes[nextIdx]
             refreshUi()
-            pushConfigToLiveHost()
+            if (currentMode.isPlayable) {
+                pushConfigToLiveHost()
+            }
             refreshConnectedPlayersUi()
         }
-        findViewById<Button>(R.id.btn_mode_prev).setOnClickListener { toggleMode() }
-        findViewById<Button>(R.id.btn_mode_next).setOnClickListener { toggleMode() }
+        findViewById<Button>(R.id.btn_mode_prev).setOnClickListener { cycleMode(-1) }
+        findViewById<Button>(R.id.btn_mode_next).setOnClickListener { cycleMode(1) }
 
         findViewById<Button>(R.id.btn_limit_prev).setOnClickListener {
             SoundManager.playUiClick()
@@ -331,6 +332,7 @@ class CreateRoomActivity : Activity() {
 
     private fun pushConfigToLiveHost() {
         val net = lobbyNet ?: return
+        if (!currentMode.isPlayable) return
         val roomName = GamePrefs.sanitizeRoomName(roomNameInput.text.toString())
         val rawPassword = passwordInput.text.toString()
         val passwordHash = if (rawPassword.isNotEmpty()) GamePrefs.sha256Hex(rawPassword) else ""
@@ -347,6 +349,10 @@ class CreateRoomActivity : Activity() {
 
     private fun launchMatchFromLiveLobby() {
         if (launchedMatch || closedExplicitly) return
+        if (!currentMode.isPlayable) {
+            Toast.makeText(this, "${currentMode.displayName}: Próximamente / Coming Soon", Toast.LENGTH_SHORT).show()
+            return
+        }
         launchedMatch = true
         mainHandler.removeCallbacksAndMessages(null)
 
@@ -429,7 +435,8 @@ class CreateRoomActivity : Activity() {
         val net = lobbyNet ?: return
         net.snapshotScoreboard(snapScratch)
         val count = snapScratch.entryCount.coerceIn(0, PlayerState.MAX_PLAYERS)
-        playersCountView.text = "$count/${PlayerState.MAX_PLAYERS}"
+        val maxCap = if (useOnlineMode) net.activeMaxPlayers.coerceAtLeast(currentMode.maxPlayers) else PlayerState.MAX_PLAYERS
+        playersCountView.text = "$count/$maxCap"
 
         if (useOnlineMode) {
             if (net.activeRoomCode.isNotEmpty() && net.activeRoomCode != onlineRoomCode) {
@@ -440,14 +447,15 @@ class CreateRoomActivity : Activity() {
             val stateLabel = OnlineRelayTransport.formatConnectionStatus(
                 state = cState,
                 playerCount = count,
-                maxPlayers = PlayerState.MAX_PLAYERS,
+                maxPlayers = maxCap,
                 detail = net.transportStatusDetail
             )
             liveStatusView.text = "ONLINE · $onlineRoomCode · $stateLabel"
             liveStatusView.setTextColor(
                 when (cState) {
                     NetTransport.ConnectionState.IN_ROOM -> COLOR_STATUS_GREEN
-                    NetTransport.ConnectionState.CONNECTING -> COLOR_STATUS_WARN
+                    NetTransport.ConnectionState.CONNECTING,
+                    NetTransport.ConnectionState.RECONNECTING -> COLOR_STATUS_WARN
                     NetTransport.ConnectionState.ERROR_TIMEOUT -> COLOR_STATUS_ERR
                     NetTransport.ConnectionState.DISCONNECTED -> COLOR_STATUS_MUTED
                 }
@@ -488,9 +496,16 @@ class CreateRoomActivity : Activity() {
     private fun refreshUi() {
         val roundMin = ROUND_OPTIONS[roundIdx]
         roundValueView.text = "$roundMin min"
-        modeValueView.text = currentMode.displayName
+        modeValueView.text = if (currentMode.isPlayable) {
+            currentMode.displayName
+        } else {
+            "${currentMode.displayName} (Soon)"
+        }
         modeDescView.text = currentMode.description
-        if (currentMode.isRoundBased) {
+        if (!currentMode.isPlayable) {
+            limitLabelView.text = "Estado"
+            limitValueView.text = "Próximamente"
+        } else if (currentMode.isRoundBased) {
             val roundsToWin = ROUND_WIN_OPTIONS[roundWinIdx]
             limitLabelView.setText(R.string.label_round_format)
             limitValueView.text = "Primero a $roundsToWin R"
@@ -504,7 +519,12 @@ class CreateRoomActivity : Activity() {
         mapDescView.text = currentMapId.description
         mapPreviewView.setMapAndMode(currentMapId, currentMode)
 
-        teamSelectorContainer.visibility = if (currentMode.allowsTeams) View.VISIBLE else View.GONE
+        teamSelectorContainer.visibility = if (currentMode.allowsTeams && currentMode.isPlayable) View.VISIBLE else View.GONE
+        findViewById<Button>(R.id.btn_start_room).apply {
+            isEnabled = currentMode.isPlayable
+            alpha = if (currentMode.isPlayable) 1f else 0.45f
+            text = if (currentMode.isPlayable) "Iniciar partida" else "Coming Soon"
+        }
         refreshTeamButtons()
     }
 

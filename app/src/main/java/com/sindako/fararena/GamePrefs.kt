@@ -276,7 +276,7 @@ object GamePrefs {
     }
 
     fun getLastGameMode(context: Context): GameMode {
-        val code = prefs(context).getInt(KEY_LAST_GAME_MODE, GameMode.FFA_SKIRMISH.wireCode)
+        val code = prefs(context).getInt(KEY_LAST_GAME_MODE, GameMode.FFA.wireCode)
         return GameMode.fromCode(code)
     }
 

@@ -309,6 +309,9 @@ class GameRenderer(
     @Volatile
     private var audioFocusLost: Boolean = false
 
+    @Volatile
+    private var audioFocusLost: Boolean = false
+
     // Configuración de arsenal de 3 casillas preasignado (cero allocations por frame)
     private var primaryWeaponId: Int = 0
     private var activeSlot: Int = 0
@@ -788,6 +791,10 @@ class GameRenderer(
         audioFocusLost = lost
     }
 
+    fun setAudioFocusLost(lost: Boolean) {
+        audioFocusLost = lost
+    }
+
     fun cancelReload() {
         synchronized(reloadLock) {
             cancelReloadLocked()
@@ -815,7 +822,9 @@ class GameRenderer(
         reloadDurationMs = durMs
         reloadSlot = s
         if (!isPaused && !audioFocusLost) {
+            if (!isPaused && !audioFocusLost) {
             SoundManager.playReloadStart()
+        }
         }
         return true
     }
@@ -954,7 +963,9 @@ class GameRenderer(
         applyActiveSkillMultipliersToStats()
         hudActiveSkillActivatedSeq++
         if (!isPaused && !audioFocusLost) {
+            if (!isPaused && !audioFocusLost) {
             SoundManager.playSkillActivate(skillRuntime.activeSemiId)
+        }
         }
         sfxPrevSkillState = skillRuntime.skillState
         networkManager.notifyLocalSkillActivated(skillRuntime.activeSemiId)
@@ -1597,7 +1608,9 @@ class GameRenderer(
                     slotAmmo[reloadSlot] = slotMaxAmmo[reloadSlot]
                     cancelReloadLocked()
                     if (!audioBlocked) {
+                        if (!audioBlocked) {
                         SoundManager.playReloadFinish()
+                    }
                     }
                 }
             }

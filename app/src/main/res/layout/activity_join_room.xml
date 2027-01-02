@@ -113,7 +113,7 @@
                     android:layout_weight="1"
                     android:ellipsize="end"
                     android:singleLine="true"
-                    android:text="Relay: relay.fararena.net:45460"
+                    android:text="Servidor: arena-server-tpe7.onrender.com"
                     android:textColor="#8A94B0"
                     android:textSize="11sp" />
 
@@ -123,11 +123,12 @@
                     android:layout_height="34dp"
                     android:background="@drawable/bg_stepper_btn"
                     android:minHeight="34dp"
-                    android:text="Relay"
+                    android:text="Avanzado"
                     android:textAllCaps="false"
                     android:textColor="#D0D6E4"
                     android:textSize="11sp"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <!-- Barra de acciones Online: Crear sala / Código FAR-XXXX + Unirse por código / Actualizar -->

@@ -401,9 +401,8 @@ class JoinRoomActivity : Activity() {
     // ─────────────────────────────────────────────────────────────────────────────
 
     private fun refreshRelayEndpointLabel() {
-        val host = SettingsPrefs.getOnlineRelayHost(this)
-        val port = SettingsPrefs.getOnlineRelayPort(this)
-        onlineRelayLabel.text = "Relay: $host:$port"
+        val serverUrl = SettingsPrefs.getOnlineServerUrl(this)
+        onlineRelayLabel.text = "Servidor: ${OnlineRelayTransport.displayHost(serverUrl)}"
     }
 
     private fun setOnlineConnectionState(
@@ -438,6 +437,7 @@ class JoinRoomActivity : Activity() {
         return when (state) {
             NetTransport.ConnectionState.DISCONNECTED -> Color.rgb(156, 168, 194)
             NetTransport.ConnectionState.CONNECTING -> Color.rgb(252, 211, 77)
+            NetTransport.ConnectionState.RECONNECTING -> Color.rgb(252, 211, 77)
             NetTransport.ConnectionState.IN_ROOM -> Color.rgb(110, 231, 183)
             NetTransport.ConnectionState.ERROR_TIMEOUT -> Color.rgb(248, 113, 113)
         }
@@ -449,13 +449,13 @@ class JoinRoomActivity : Activity() {
             setPadding(40, 20, 40, 8)
         }
         val hostInput = EditText(this).apply {
-            hint = "Host/IP del Relay"
-            setText(SettingsPrefs.getOnlineRelayHost(this@JoinRoomActivity))
+            hint = "URL HTTPS/WSS o host UDP legado"
+            setText(SettingsPrefs.getOnlineServerUrl(this@JoinRoomActivity))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setSingleLine(true)
         }
         val portInput = EditText(this).apply {
-            hint = "Puerto UDP"
+            hint = "Puerto (443 HTTPS/WSS · 45460 UDP legado)"
             setText(SettingsPrefs.getOnlineRelayPort(this@JoinRoomActivity).toString())
             inputType = InputType.TYPE_CLASS_NUMBER
             setSingleLine(true)
@@ -464,32 +464,51 @@ class JoinRoomActivity : Activity() {
         container.addView(portInput)
 
         AlertDialog.Builder(this)
-            .setTitle("Servidor Relay Online")
+            .setTitle("Servidor Online (Avanzado)")
             .setView(container)
             .setNeutralButton("Por defecto") { _, _ ->
-                SettingsPrefs.setOnlineRelayHost(this, SettingsPrefs.DEFAULT_ONLINE_RELAY_HOST)
-                SettingsPrefs.setOnlineRelayPort(this, SettingsPrefs.DEFAULT_ONLINE_RELAY_PORT)
+                SettingsPrefs.setOnlineServerUrl(this, SettingsPrefs.DEFAULT_ONLINE_SERVER_URL)
                 refreshRelayEndpointLabel()
             }
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Guardar") { _, _ ->
-                SettingsPrefs.setOnlineRelayHost(this, hostInput.text.toString())
-                val parsed = portInput.text.toString().toIntOrNull()
-                    ?: SettingsPrefs.DEFAULT_ONLINE_RELAY_PORT
-                SettingsPrefs.setOnlineRelayPort(this, parsed)
+                val raw = hostInput.text.toString().trim()
+                if (raw.startsWith("http://", ignoreCase = true) ||
+                    raw.startsWith("https://", ignoreCase = true) ||
+                    raw.startsWith("ws://", ignoreCase = true) ||
+                    raw.startsWith("wss://", ignoreCase = true) ||
+                    raw.isEmpty()
+                ) {
+                    SettingsPrefs.setOnlineServerUrl(this, raw.ifEmpty { SettingsPrefs.DEFAULT_ONLINE_SERVER_URL })
+                } else {
+                    SettingsPrefs.setOnlineRelayHost(this, raw)
+                    val parsed = (portInput.text.toString().toIntOrNull()
+                        ?: SettingsPrefs.DEFAULT_ONLINE_RELAY_PORT).coerceIn(80, 65535)
+                    SettingsPrefs.setOnlineRelayPort(this, parsed)
+                }
                 refreshRelayEndpointLabel()
             }
             .show()
     }
 
     private fun createOnlineRoomWithCode() {
+        val mode = GamePrefs.getLastGameMode(this)
+        if (!mode.isPlayable) {
+            Toast.makeText(this, "Battle Royale: Próximamente / Coming Soon", Toast.LENGTH_SHORT).show()
+            setOnlineConnectionState(
+                NetTransport.ConnectionState.DISCONNECTED,
+                0,
+                mode.maxPlayers,
+                "Battle Royale próximamente"
+            )
+            return
+        }
         closeCreatedOnlineRoom()
         val code = OnlineRelayTransport.generateRoomCode()
-        val relayHost = SettingsPrefs.getOnlineRelayHost(this)
+        val serverUrl = SettingsPrefs.getOnlineServerUrl(this)
         val relayPort = SettingsPrefs.getOnlineRelayPort(this)
         val weapons = LoadoutPrefs.WeaponsSnapshot.fromIntent(intent, this)
         val skin = SkinPrefs.SkinSnapshot.fromIntent(intent, this)
-        val mode = GamePrefs.getLastGameMode(this)
         val mapId = GamePrefs.getLastMapId(this)
         val roundMins = GamePrefs.DEFAULT_ROUND_MINUTES
         val roomName = GamePrefs.getLastRoomName(this)
@@ -511,7 +530,7 @@ class JoinRoomActivity : Activity() {
             startWaiting = true,
             useOnlineRelay = true,
             onlineRoomCode = code,
-            relayHost = relayHost,
+            relayHost = serverUrl,
             relayPort = relayPort
         )
         LanHostSession.store(hostNet)
@@ -521,8 +540,8 @@ class JoinRoomActivity : Activity() {
 
         onlineCreatedCard.visibility = View.VISIBLE
         onlineCreatedCodeView.text = "Código: $createdOnlineCode"
-        onlineCreatedMetaView.text = "Conectando ($relayHost:$relayPort)..."
-        setOnlineConnectionState(NetTransport.ConnectionState.CONNECTING, 1, PlayerState.MAX_PLAYERS, "Creando sala $createdOnlineCode")
+        onlineCreatedMetaView.text = "Conectando (${OnlineRelayTransport.displayHost(serverUrl)})..."
+        setOnlineConnectionState(NetTransport.ConnectionState.CONNECTING, 1, mode.maxPlayers, "Creando sala $createdOnlineCode")
 
         mainHandler.removeCallbacks(onlineHostPollRunnable)
         mainHandler.post(onlineHostPollRunnable)
@@ -535,14 +554,15 @@ class JoinRoomActivity : Activity() {
             onlineCreatedCodeView.text = "Código: $createdOnlineCode"
         }
         val state = host.transportConnectionState
-        val count = host.connectedCount.coerceIn(1, PlayerState.MAX_PLAYERS)
+        val maxPlayers = host.activeMaxPlayers.coerceAtLeast(host.gameMode.maxPlayers)
+        val count = host.connectedCount.coerceIn(1, maxPlayers)
         val statusMsg = OnlineRelayTransport.formatConnectionStatus(
             state = state,
             playerCount = count,
-            maxPlayers = PlayerState.MAX_PLAYERS,
+            maxPlayers = maxPlayers,
             detail = host.transportStatusDetail
         )
-        setOnlineConnectionState(state, count, PlayerState.MAX_PLAYERS, host.transportStatusDetail)
+        setOnlineConnectionState(state, count, maxPlayers, host.transportStatusDetail)
         onlineCreatedMetaView.text = "$statusMsg · ${host.gameMode.shortLabel} · ${host.mapId.displayName}"
         onlineCreatedMetaView.setTextColor(colorForConnectionState(state))
     }
@@ -584,13 +604,13 @@ class JoinRoomActivity : Activity() {
     }
 
     private fun refreshOnlineRoomsList() {
-        val relayHost = SettingsPrefs.getOnlineRelayHost(this)
+        val serverUrl = SettingsPrefs.getOnlineServerUrl(this)
         val relayPort = SettingsPrefs.getOnlineRelayPort(this)
-        setOnlineConnectionState(NetTransport.ConnectionState.CONNECTING, 0, PlayerState.MAX_PLAYERS, "Consultando salas...")
-        onlineListStatusView.text = "Consultando salas Online activas en $relayHost:$relayPort..."
+        setOnlineConnectionState(NetTransport.ConnectionState.CONNECTING, 0, GameMode.FFA.maxPlayers, "Consultando salas...")
+        onlineListStatusView.text = "Consultando salas Online activas en ${OnlineRelayTransport.displayHost(serverUrl)}..."
 
         Thread({
-            val res = OnlineRelayTransport.listActiveRooms(relayHost, relayPort)
+            val res = OnlineRelayTransport.listActiveRooms(serverUrl, relayPort)
             mainHandler.post {
                 if (isFinishing) return@post
                 synchronized(onlineRoomsLock) {
@@ -606,7 +626,7 @@ class JoinRoomActivity : Activity() {
                         setOnlineConnectionState(
                             NetTransport.ConnectionState.DISCONNECTED,
                             0,
-                            PlayerState.MAX_PLAYERS,
+                            GameMode.FFA.maxPlayers,
                             ""
                         )
                     }
@@ -620,7 +640,7 @@ class JoinRoomActivity : Activity() {
                         setOnlineConnectionState(
                             NetTransport.ConnectionState.ERROR_TIMEOUT,
                             0,
-                            PlayerState.MAX_PLAYERS,
+                            GameMode.FFA.maxPlayers,
                             res.errorMessage
                         )
                     }
@@ -637,29 +657,40 @@ class JoinRoomActivity : Activity() {
         val cleanCode = OnlineRelayTransport.normalizeRoomCode(rawCode)
         if (!OnlineRelayTransport.isValidRoomCode(cleanCode)) {
             Toast.makeText(this, "Código inválido. Usa formato FAR-XXXX", Toast.LENGTH_SHORT).show()
-            setOnlineConnectionState(NetTransport.ConnectionState.ERROR_TIMEOUT, 0, PlayerState.MAX_PLAYERS, "Código inválido")
+            setOnlineConnectionState(NetTransport.ConnectionState.ERROR_TIMEOUT, 0, GameMode.FFA.maxPlayers, "Código inválido")
             return
         }
         onlineCodeInput.setText(cleanCode)
-        val relayHost = SettingsPrefs.getOnlineRelayHost(this)
+        val serverUrl = SettingsPrefs.getOnlineServerUrl(this)
         val relayPort = SettingsPrefs.getOnlineRelayPort(this)
-        setOnlineConnectionState(NetTransport.ConnectionState.CONNECTING, 0, PlayerState.MAX_PLAYERS, "Buscando $cleanCode...")
-        onlineListStatusView.text = "Consultando sala $cleanCode en $relayHost:$relayPort..."
+        setOnlineConnectionState(NetTransport.ConnectionState.CONNECTING, 0, GameMode.FFA.maxPlayers, "Buscando $cleanCode...")
+        onlineListStatusView.text = "Consultando sala $cleanCode en ${OnlineRelayTransport.displayHost(serverUrl)}..."
 
         Thread({
-            val res = OnlineRelayTransport.queryRoomByCode(relayHost, relayPort, cleanCode)
+            val res = OnlineRelayTransport.queryRoomByCode(serverUrl, relayPort, cleanCode)
             mainHandler.post {
                 if (isFinishing) return@post
                 if (res.success && res.room != null) {
                     val room = res.room
-                    if (room.playerCount >= room.maxPlayers) {
+                    if (!room.gameMode.isPlayable) {
+                        setOnlineConnectionState(
+                            NetTransport.ConnectionState.DISCONNECTED,
+                            room.playerCount,
+                            room.maxPlayers,
+                            "Battle Royale próximamente"
+                        )
+                        Toast.makeText(this, "Battle Royale: Próximamente / Coming Soon", Toast.LENGTH_SHORT).show()
+                        return@post
+                    }
+                    val effectiveMax = if (room.maxPlayers > 0) room.maxPlayers else room.gameMode.maxPlayers
+                    if (room.playerCount >= effectiveMax) {
                         setOnlineConnectionState(
                             NetTransport.ConnectionState.ERROR_TIMEOUT,
                             room.playerCount,
-                            room.maxPlayers,
+                            effectiveMax,
                             "La sala está llena"
                         )
-                        Toast.makeText(this, "La sala $cleanCode está llena", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "La sala $cleanCode está llena (${room.playerCount}/$effectiveMax)", Toast.LENGTH_SHORT).show()
                         return@post
                     }
                     onOnlineRoomSelected(room)
@@ -667,7 +698,7 @@ class JoinRoomActivity : Activity() {
                     setOnlineConnectionState(
                         NetTransport.ConnectionState.ERROR_TIMEOUT,
                         0,
-                        PlayerState.MAX_PLAYERS,
+                        GameMode.FFA.maxPlayers,
                         res.errorMessage
                     )
                     onlineListStatusView.text = res.errorMessage
@@ -681,12 +712,17 @@ class JoinRoomActivity : Activity() {
     }
 
     private fun onOnlineRoomSelected(room: RoomInfo) {
-        if (room.playerCount >= room.maxPlayers) {
-            Toast.makeText(this, "La sala está llena", Toast.LENGTH_SHORT).show()
+        if (!room.gameMode.isPlayable) {
+            Toast.makeText(this, "Battle Royale: Próximamente / Coming Soon", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val effectiveMax = if (room.maxPlayers > 0) room.maxPlayers else room.gameMode.maxPlayers
+        if (room.playerCount >= effectiveMax) {
+            Toast.makeText(this, "La sala está llena (${room.playerCount}/$effectiveMax)", Toast.LENGTH_SHORT).show()
             return
         }
         val code = room.roomCode.ifEmpty { OnlineRelayTransport.normalizeRoomCode(onlineCodeInput.text.toString()) }
-        val relayHost = room.ip.ifEmpty { SettingsPrefs.getOnlineRelayHost(this) }
+        val relayHost = room.ip.ifEmpty { SettingsPrefs.getOnlineServerUrl(this) }
         val relayPort = if (room.port > 0) room.port else SettingsPrefs.getOnlineRelayPort(this)
         if (!room.hasPassword) {
             joinRoomAccordingToState(
@@ -834,7 +870,7 @@ class JoinRoomActivity : Activity() {
                 hasPassword = false,
                 roundMinutes = GamePrefs.DEFAULT_ROUND_MINUTES,
                 lastSeenMs = nowMs,
-                gameMode = GameMode.FFA_SKIRMISH,
+                gameMode = GameMode.FFA,
                 mapId = MapId.SUN_ARENA
             )
         }
@@ -1250,7 +1286,7 @@ class JoinRoomActivity : Activity() {
         waitingStartMs = System.currentTimeMillis()
         waitingIsOnline = isOnline
         waitingRoomCode = roomCode
-        waitingRelayHost = relayHost.ifEmpty { SettingsPrefs.getOnlineRelayHost(this) }
+        waitingRelayHost = relayHost.ifEmpty { SettingsPrefs.getOnlineServerUrl(this) }
         waitingRelayPort = if (relayPort > 0) relayPort else SettingsPrefs.getOnlineRelayPort(this)
         waitingHostIp = ip
         waitingHostPort = port
@@ -1394,16 +1430,22 @@ class JoinRoomActivity : Activity() {
 
         val mode = net.gameMode
         val mins = (net.remainingRoundSeconds / 60).coerceAtLeast(1)
+        val maxPlayers = if (waitingIsOnline) net.activeMaxPlayers else PlayerState.MAX_PLAYERS
         net.snapshotScoreboard(waitSnapScratch)
         val count = waitSnapScratch.entryCount.coerceIn(0, PlayerState.MAX_PLAYERS)
-        val connLabel = "En sala (jugadores $count/${PlayerState.MAX_PLAYERS})"
+        val connState = if (waitingIsOnline) net.transportConnectionState else NetTransport.ConnectionState.IN_ROOM
+        val connLabel = if (connState == NetTransport.ConnectionState.RECONNECTING) {
+            "Reconectando..."
+        } else {
+            "En sala (jugadores $count/$maxPlayers)"
+        }
         waitStatusView.text = if (waitingIsOnline) {
             "ONLINE · $waitingRoomCode · $connLabel"
         } else {
             "LAN · $connLabel · Esperando al host"
         }
         if (waitingIsOnline) {
-            setOnlineConnectionState(NetTransport.ConnectionState.IN_ROOM, count, PlayerState.MAX_PLAYERS, "")
+            setOnlineConnectionState(connState, count, maxPlayers, net.transportStatusDetail)
         } else {
             setLanConnectionState(NetTransport.ConnectionState.IN_ROOM, count, PlayerState.MAX_PLAYERS, "")
         }
@@ -1414,7 +1456,7 @@ class JoinRoomActivity : Activity() {
             refreshWaitTeamButtons(net.localTeam)
         }
 
-        waitPlayersCountView.text = "$count/${PlayerState.MAX_PLAYERS}"
+        waitPlayersCountView.text = "$count/$maxPlayers"
         val myId = net.localPlayerId
         val myNick = GamePrefs.getPlayerNickname(this)
         for (i in 0 until PlayerState.MAX_PLAYERS) {

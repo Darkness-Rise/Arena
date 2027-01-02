@@ -124,6 +124,7 @@ object SettingsPrefs {
     private const val KEY_SHOW_WEAPON_MASTERY_ALERT: String = "showWeaponMasteryAlert"
     private const val KEY_SHOW_ACTIVE_SKILL_NOTICE: String = "showActiveSkillNotice"
     private const val KEY_NETWORK_MODE_RESERVED: String = "networkModeReserved"
+    private const val KEY_ONLINE_SERVER_URL: String = "onlineServerUrl"
     private const val KEY_ONLINE_RELAY_HOST: String = "onlineRelayHost"
     private const val KEY_ONLINE_RELAY_PORT: String = "onlineRelayPort"
     private const val KEY_HUD_VOLUME: String = "hudVolume"
@@ -171,8 +172,9 @@ object SettingsPrefs {
     const val DEFAULT_INTERP_DELAY_MS: Int = 100
     const val DEFAULT_NET_STATS_OVERLAY: Boolean = false
     const val DEFAULT_NETWORK_MODE_RESERVED: Int = NET_MODE_LAN
-    const val DEFAULT_ONLINE_RELAY_HOST: String = "relay.fararena.net"
-    const val DEFAULT_ONLINE_RELAY_PORT: Int = 45460
+    const val DEFAULT_ONLINE_SERVER_URL: String = com.sindako.fararena.network.OnlineRelayTransport.DEFAULT_SERVER_URL
+    const val DEFAULT_ONLINE_RELAY_HOST: String = com.sindako.fararena.network.OnlineRelayTransport.DEFAULT_SERVER_HOST
+    const val DEFAULT_ONLINE_RELAY_PORT: Int = com.sindako.fararena.network.OnlineRelayTransport.DEFAULT_SERVER_PORT
     const val DEFAULT_MASTER_VOLUME: Int = 80
     const val DEFAULT_MUSIC_VOLUME: Int = 55
     const val DEFAULT_SFX_VOLUME: Int = 90
@@ -792,27 +794,62 @@ object SettingsPrefs {
         return getNetworkModeReserved(context) == NET_MODE_ONLINE
     }
 
+    fun getOnlineServerUrl(context: Context): String {
+        val raw = prefs(context).getString(KEY_ONLINE_SERVER_URL, "")
+        if (!raw.isNullOrBlank()) {
+            return com.sindako.fararena.network.OnlineRelayTransport.normalizeServerUrl(raw)
+        }
+        val legacyHost = prefs(context).getString(KEY_ONLINE_RELAY_HOST, "")?.trim().orEmpty()
+        if (legacyHost.isNotEmpty() && !legacyHost.equals(com.sindako.fararena.network.OnlineRelayTransport.LEGACY_UDP_RELAY_HOST, ignoreCase = true)) {
+            return if (com.sindako.fararena.network.OnlineRelayTransport.isHttpOrWsEndpoint(legacyHost)) {
+                com.sindako.fararena.network.OnlineRelayTransport.normalizeServerUrl(legacyHost)
+            } else {
+                legacyHost
+            }
+        }
+        return DEFAULT_ONLINE_SERVER_URL
+    }
+
+    fun setOnlineServerUrl(context: Context, urlOrHost: String) {
+        val clean = urlOrHost.trim()
+        val stored = if (clean.isEmpty()) {
+            DEFAULT_ONLINE_SERVER_URL
+        } else if (com.sindako.fararena.network.OnlineRelayTransport.isHttpOrWsEndpoint(clean)) {
+            com.sindako.fararena.network.OnlineRelayTransport.normalizeServerUrl(clean)
+        } else {
+            clean
+        }
+        prefs(context).edit().putString(KEY_ONLINE_SERVER_URL, stored).apply()
+    }
+
     fun getOnlineRelayHost(context: Context): String {
-        val raw = prefs(context).getString(KEY_ONLINE_RELAY_HOST, DEFAULT_ONLINE_RELAY_HOST)
-        val clean = raw?.trim().orEmpty()
-        return if (clean.isEmpty()) DEFAULT_ONLINE_RELAY_HOST else clean
+        val raw = prefs(context).getString(KEY_ONLINE_RELAY_HOST, "")?.trim().orEmpty()
+        if (raw.isEmpty() || raw.equals(com.sindako.fararena.network.OnlineRelayTransport.LEGACY_UDP_RELAY_HOST, ignoreCase = true)) {
+            return getOnlineServerUrl(context)
+        }
+        return raw
     }
 
     fun setOnlineRelayHost(context: Context, host: String) {
         val clean = host.trim()
         prefs(context).edit().putString(
             KEY_ONLINE_RELAY_HOST,
-            if (clean.isEmpty()) DEFAULT_ONLINE_RELAY_HOST else clean
+            if (clean.isEmpty()) DEFAULT_ONLINE_SERVER_URL else clean
         ).apply()
+        setOnlineServerUrl(context, if (clean.isEmpty()) DEFAULT_ONLINE_SERVER_URL else clean)
     }
 
     fun getOnlineRelayPort(context: Context): Int {
         val port = prefs(context).getInt(KEY_ONLINE_RELAY_PORT, DEFAULT_ONLINE_RELAY_PORT)
-        return port.coerceIn(1024, 65535)
+        return if (port == com.sindako.fararena.network.OnlineRelayTransport.LEGACY_UDP_RELAY_PORT) {
+            DEFAULT_ONLINE_RELAY_PORT
+        } else {
+            port.coerceIn(80, 65535)
+        }
     }
 
     fun setOnlineRelayPort(context: Context, port: Int) {
-        prefs(context).edit().putInt(KEY_ONLINE_RELAY_PORT, port.coerceIn(1024, 65535)).apply()
+        prefs(context).edit().putInt(KEY_ONLINE_RELAY_PORT, port.coerceIn(80, 65535)).apply()
     }
 
     // --- Audio extendido ---
@@ -913,7 +950,8 @@ object SettingsPrefs {
         setInterpDelayMs(context, DEFAULT_INTERP_DELAY_MS)
         setNetStatsOverlayEnabled(context, DEFAULT_NET_STATS_OVERLAY)
         setNetworkModeReserved(context, DEFAULT_NETWORK_MODE_RESERVED)
-        setOnlineRelayHost(context, DEFAULT_ONLINE_RELAY_HOST)
+        setOnlineServerUrl(context, DEFAULT_ONLINE_SERVER_URL)
+        setOnlineRelayHost(context, DEFAULT_ONLINE_SERVER_URL)
         setOnlineRelayPort(context, DEFAULT_ONLINE_RELAY_PORT)
         setMasterVolume(context, DEFAULT_MASTER_VOLUME)
         setMusicVolume(context, DEFAULT_MUSIC_VOLUME)

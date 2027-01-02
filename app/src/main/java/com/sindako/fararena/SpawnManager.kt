@@ -3,7 +3,7 @@ package com.sindako.fararena
 /**
  * Gestor de respawn seguro por modo y escudo corto de protección tras aparecer (`0 allocs`).
  *
- * - Selecciona el punto de spawn más seguro según `FFA_SKIRMISH` o `TEAM_DEATHMATCH`.
+ * - Selecciona el punto de spawn más seguro según `FFA` o `TDM`.
  * - Activa `spawnShieldRemainingMs` (por defecto 1750 ms) y lo cancela al instante
  *   cuando el jugador dispara o ataca.
  */

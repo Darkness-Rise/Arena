@@ -7,7 +7,7 @@ import kotlin.math.tan
 /**
  * Controlador contextual de movimiento global para **FAR: Arena FPS** (cero asignaciones por frame).
  *
- * Aplica de forma uniforme en cualquier mapa y modo de juego (`FFA_SKIRMISH`, `TEAM_DEATHMATCH`, etc.):
+ * Aplica de forma uniforme en cualquier mapa y modo de juego (`FFA`, `TDM`, etc.):
  * - Quieto o caminando + mantener presionado Agacharse => `CROUCH` (baja cámara/hitbox).
  * - Corriendo (`isGrounded && prevHorizSpeed >= SLIDE_MIN_SPEED`) + presionar Agacharse
  *   (flanco ascendente, cooldown listo) => `SLIDE` (impulso ágil ~5–9 m con decaimiento exponencial

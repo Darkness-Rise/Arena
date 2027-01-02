@@ -440,7 +440,7 @@ class PracticeBotAi {
         bots: Array<PlayerState>? = null,
         botCount: Int = 0,
         allowsTeams: Boolean = false,
-        gameMode: GameMode = if (allowsTeams) GameMode.TEAM_DEATHMATCH else GameMode.FFA_SKIRMISH,
+        gameMode: GameMode = if (allowsTeams) GameMode.TDM else GameMode.FFA,
         playerHp: Int = PlayerState.MAX_HP
     ) {
         firedThisTick = false

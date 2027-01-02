@@ -1,7 +1,7 @@
 package com.sindako.fararena
 
 /**
- * Controlador autoritativo para el modo 4v4 sin respawn (`GameMode.TEAM_DEATHMATCH`).
+ * Controlador autoritativo para el modo 4v4 sin respawn (`GameMode.TDM`).
  *
  * - Capacidad máxima: 4 jugadores por equipo (`ALPHA` vs `BRAVO`), sin fuego amigo.
  * - Ciclo por ronda: `ROUND_PREP` (bloqueo en zona de spawn) -> `ROUND_ACTIVE` -> `ROUND_INTERMISSION`.
@@ -644,6 +644,9 @@ class TeamMatchController {
         target.bleedPct = 0
         target.reviveProgressMs = 0L
         target.revivePct = 0
+        target.knockedById = -1
+        target.knockedWeaponId = 0
+        target.knockedHeadshot = false
         target.posture = PlayerState.POSTURE_STAND
         target.knockedById = -1
         target.knockedWeaponId = 0

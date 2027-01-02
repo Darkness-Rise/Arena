@@ -3,44 +3,78 @@ package com.sindako.fararena
 /**
  * Modos oficiales de partida para FAR: Arena FPS.
  *
- * - [FFA_SKIRMISH]: Todos contra todos táctico con bajas individuales.
- * - [TEAM_DEATHMATCH]: Batalla por equipos ALPHA vs BRAVO sin fuego amigo.
+ * - [FFA] (antes `FFA_SKIRMISH`): Free for All — todos contra todos táctico con reaparición automática.
+ * - [TDM] (antes `TEAM_DEATHMATCH`): Batalla de escuadras — 4v4 por equipos sin respawn, derribos y remates.
+ * - [BR]: Battle Royale — próximamente / Coming Soon (bloqueado hasta habilitar [BR_MODE_ENABLED]).
  */
 enum class GameMode(
     val wireCode: Int,
+    val wireName: String,
     val displayName: String,
     val shortLabel: String,
     val description: String,
     val defaultKillLimit: Int,
+    val maxPlayers: Int,
     val allowsTeams: Boolean,
     val allowsFriendlyFire: Boolean,
     val isRoundBased: Boolean,
     val hasInfiniteReserveAmmo: Boolean = true
 ) {
-    FFA_SKIRMISH(
+    FFA(
         wireCode = 0,
-        displayName = "Escaramuza FFA",
+        wireName = "FFA",
+        displayName = "Free for All",
         shortLabel = "FFA",
-        description = "Todos contra todos táctico · Bajas individuales",
+        description = "Todos contra todos táctico · Sin equipos · Reaparición automática",
         defaultKillLimit = 20,
+        maxPlayers = 10,
         allowsTeams = false,
         allowsFriendlyFire = true,
         isRoundBased = false,
         hasInfiniteReserveAmmo = true
     ),
-    TEAM_DEATHMATCH(
+    TDM(
         wireCode = 1,
-        displayName = "4v4 Sin Respawn",
-        shortLabel = "4v4",
+        wireName = "TDM",
+        displayName = "Batalla de escuadras",
+        shortLabel = "TDM",
         description = "4v4 sin respawn · Primero a 4 rondas · Prep, derribo y remate",
         defaultKillLimit = TeamMatchController.TARGET_ROUND_WINS,
+        maxPlayers = 8,
         allowsTeams = true,
         allowsFriendlyFire = false,
         isRoundBased = true,
         hasInfiniteReserveAmmo = true
+    ),
+    BR(
+        wireCode = 2,
+        wireName = "BR",
+        displayName = "Battle Royale",
+        shortLabel = "BR",
+        description = "Próximamente / Coming Soon",
+        defaultKillLimit = 1,
+        maxPlayers = 20,
+        allowsTeams = true,
+        allowsFriendlyFire = false,
+        isRoundBased = false,
+        hasInfiniteReserveAmmo = false
     );
 
+    val isPlayable: Boolean
+        get() = this != BR || BR_MODE_ENABLED
+
+    /**
+     * Etiqueta `mode` enviada a `create_room` / servidor online.
+     * Solo envía `"BR"` cuando [BR_MODE_ENABLED] está activo.
+     */
+    fun wireModeForServer(): String {
+        return if (this == BR && !BR_MODE_ENABLED) FFA.wireName else wireName
+    }
+
     companion object {
+        /** Flag de pruebas/activación para habilitar Battle Royale cuando se defina su lógica. */
+        const val BR_MODE_ENABLED: Boolean = false
+
         const val TEAM_NONE: Int = 0
         const val TEAM_ALPHA: Int = 1
         const val TEAM_BRAVO: Int = 2
@@ -49,18 +83,40 @@ enum class GameMode(
         const val UNLIMITED_RESERVE_AMMO: Int = -1
 
         fun fromCode(code: Int): GameMode {
-            return if (code == TEAM_DEATHMATCH.wireCode) TEAM_DEATHMATCH else FFA_SKIRMISH
+            return when (code) {
+                TDM.wireCode -> TDM
+                BR.wireCode -> BR
+                else -> FFA
+            }
+        }
+
+        fun fromServerMode(raw: Any?): GameMode {
+            return when (raw) {
+                is Number -> fromCode(raw.toInt())
+                is String -> fromWireName(raw)
+                else -> FFA
+            }
         }
 
         fun fromWireName(name: String?): GameMode {
-            if (name.isNullOrEmpty()) return FFA_SKIRMISH
-            return if (name == TEAM_DEATHMATCH.name ||
-                name.equals("TDM", ignoreCase = true) ||
-                name.equals("4v4", ignoreCase = true)
-            ) {
-                TEAM_DEATHMATCH
-            } else {
-                FFA_SKIRMISH
+            if (name.isNullOrBlank()) return FFA
+            val clean = name.trim()
+            return when {
+                clean.equals(TDM.name, ignoreCase = true) ||
+                    clean.equals(TDM.wireName, ignoreCase = true) ||
+                    clean.equals("TEAM_DEATHMATCH", ignoreCase = true) ||
+                    clean.equals("4v4", ignoreCase = true) ||
+                    clean.equals(TDM.displayName, ignoreCase = true) -> TDM
+                clean.equals(BR.name, ignoreCase = true) ||
+                    clean.equals(BR.wireName, ignoreCase = true) ||
+                    clean.equals("BATTLE_ROYALE", ignoreCase = true) ||
+                    clean.equals(BR.displayName, ignoreCase = true) -> BR
+                clean.equals(FFA.name, ignoreCase = true) ||
+                    clean.equals(FFA.wireName, ignoreCase = true) ||
+                    clean.equals("FFA_SKIRMISH", ignoreCase = true) ||
+                    clean.equals(FFA.displayName, ignoreCase = true) ||
+                    clean.startsWith("Escaramuza", ignoreCase = true) -> FFA
+                else -> FFA
             }
         }
 
@@ -75,7 +131,7 @@ enum class GameMode(
         /**
          * Regla única de puntería y fuego amigo (cero asignaciones):
          * - FFA (`!mode.allowsTeams`): válido si `targetId != attackerId`.
-         * - TDM / 4v4 (`mode.allowsTeams`): válido si `targetId != attackerId` y
+         * - TDM / BR (`mode.allowsTeams`): válido si `targetId != attackerId` y
          *   `targetTeam != attackerTeam` (bloqueando fuego amigo entre aliados y jugador).
          */
         fun canAttackTarget(

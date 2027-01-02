@@ -9,7 +9,7 @@ class RoomInfo(
     var hasPassword: Boolean,
     var roundMinutes: Int,
     var lastSeenMs: Long,
-    var gameMode: GameMode = GameMode.FFA_SKIRMISH,
+    var gameMode: GameMode = GameMode.FFA,
     var mapId: MapId = MapId.SUN_ARENA,
     var matchStarted: Boolean = false,
     var roomCode: String = ""

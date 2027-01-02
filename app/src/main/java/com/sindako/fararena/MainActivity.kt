@@ -81,7 +81,7 @@ class MainActivity : Activity() {
         }
         val passwordHash = intent.getStringExtra(GamePrefs.EXTRA_PASSWORD_HASH) ?: ""
         val selectedMode = if (intent.hasExtra(GamePrefs.EXTRA_GAME_MODE)) {
-            GameMode.fromCode(intent.getIntExtra(GamePrefs.EXTRA_GAME_MODE, GameMode.FFA_SKIRMISH.wireCode))
+            GameMode.fromCode(intent.getIntExtra(GamePrefs.EXTRA_GAME_MODE, GameMode.FFA.wireCode))
         } else {
             GameMode.fromWireName(intent.getStringExtra("gameMode"))
         }
@@ -162,11 +162,11 @@ class MainActivity : Activity() {
         val onlineRoomCode = intent.getStringExtra(GamePrefs.EXTRA_ROOM_CODE).orEmpty()
         val relayHost = intent.getStringExtra(GamePrefs.EXTRA_RELAY_HOST)
             ?.trim()?.takeIf { it.isNotEmpty() }
-            ?: SettingsPrefs.getOnlineRelayHost(this)
+            ?: SettingsPrefs.getOnlineServerUrl(this)
         val relayPort = intent.getIntExtra(
             GamePrefs.EXTRA_RELAY_PORT,
             SettingsPrefs.getOnlineRelayPort(this)
-        ).coerceIn(1024, 65535)
+        ).coerceIn(80, 65535)
 
         val adoptedHost = if (role == NetworkManager.Role.HOST) LanHostSession.consume() else null
         val adoptedClient = if (role == NetworkManager.Role.CLIENT) LanHostSession.consumeClient() else null

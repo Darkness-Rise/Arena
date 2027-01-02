@@ -20,6 +20,7 @@ interface NetTransport {
     enum class ConnectionState {
         DISCONNECTED,
         CONNECTING,
+        RECONNECTING,
         IN_ROOM,
         ERROR_TIMEOUT
     }

@@ -828,13 +828,13 @@ class SettingsActivity : Activity() {
             }
         }
         val titleTv = TextView(this).apply {
-            text = "Servidor Relay (Online)"
+            text = "Servidor Online (Avanzado)"
             setTextColor(COLOR_TEXT_PRIMARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
         }
         val subTv = TextView(this).apply {
-            text = "Host y puerto UDP usados para crear o unirse por código FAR-XXXX."
+            text = "Por defecto: ${SettingsPrefs.DEFAULT_ONLINE_SERVER_URL}. Solo modifica si usas un servidor o relay UDP propio."
             setTextColor(COLOR_TEXT_MUTED)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             layoutParams = LinearLayout.LayoutParams(
@@ -847,9 +847,28 @@ class SettingsActivity : Activity() {
         leftCol.addView(titleTv)
         leftCol.addView(subTv)
 
+        val advancedWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding(dp(12), dp(6), dp(10), dp(6))
+            setBackgroundResource(R.drawable.bg_settings_row)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(6)
+            }
+        }
+        val advLabel = TextView(this).apply {
+            text = "Endpoint personalizado"
+            setTextColor(COLOR_TEXT_MUTED)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
         val editBtn = Button(this).apply {
             setTextColor(COLOR_VALUE_TEXT)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.DEFAULT_BOLD
             setBackgroundResource(R.drawable.bg_settings_stepper_value)
             isAllCaps = false
@@ -863,7 +882,12 @@ class SettingsActivity : Activity() {
             )
         }
         val refreshRelayBtn = {
-            editBtn.text = "${SettingsPrefs.getOnlineRelayHost(this)}:${SettingsPrefs.getOnlineRelayPort(this)}"
+            val url = SettingsPrefs.getOnlineServerUrl(this)
+            editBtn.text = if (com.sindako.fararena.network.OnlineRelayTransport.isHttpOrWsEndpoint(url)) {
+                com.sindako.fararena.network.OnlineRelayTransport.displayHost(url)
+            } else {
+                "$url:${SettingsPrefs.getOnlineRelayPort(this)}"
+            }
         }
         refreshRelayBtn()
         refreshActions.add(refreshRelayBtn)
@@ -872,10 +896,34 @@ class SettingsActivity : Activity() {
             SoundManager.playUiClick()
             showRelayConfigDialog(refreshRelayBtn)
         }
+        advancedWrap.addView(advLabel)
+        advancedWrap.addView(editBtn)
+
+        val toggleBtn = Button(this).apply {
+            text = "Avanzado"
+            setTextColor(COLOR_VALUE_TEXT)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setBackgroundResource(R.drawable.bg_settings_stepper_value)
+            isAllCaps = false
+            setPadding(dp(12), 0, dp(12), 0)
+            minHeight = 0
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(34)
+            )
+            setOnClickListener {
+                SoundManager.playUiClick()
+                val show = advancedWrap.visibility != View.VISIBLE
+                advancedWrap.visibility = if (show) View.VISIBLE else View.GONE
+                text = if (show) "Ocultar" else "Avanzado"
+            }
+        }
 
         row.addView(leftCol)
-        row.addView(editBtn)
+        row.addView(toggleBtn)
         container.addView(row)
+        container.addView(advancedWrap)
     }
 
     private fun showRelayConfigDialog(onUpdated: () -> Unit) {
@@ -884,13 +932,13 @@ class SettingsActivity : Activity() {
             setPadding(dp(18), dp(10), dp(18), dp(4))
         }
         val hostInput = EditText(this).apply {
-            hint = "Host o IP del Relay"
-            setText(SettingsPrefs.getOnlineRelayHost(this@SettingsActivity))
+            hint = "URL HTTPS/WSS o host UDP manual"
+            setText(SettingsPrefs.getOnlineServerUrl(this@SettingsActivity))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setSingleLine(true)
         }
         val portInput = EditText(this).apply {
-            hint = "Puerto UDP (ej. 45460)"
+            hint = "Puerto (443 HTTPS o ej. 45460 UDP)"
             setText(SettingsPrefs.getOnlineRelayPort(this@SettingsActivity).toString())
             inputType = InputType.TYPE_CLASS_NUMBER
             setSingleLine(true)
@@ -899,10 +947,11 @@ class SettingsActivity : Activity() {
         box.addView(portInput)
 
         AlertDialog.Builder(this)
-            .setTitle("Configurar Relay Online")
+            .setTitle("Servidor Online (Avanzado)")
             .setView(box)
             .setNeutralButton("Por defecto") { _, _ ->
-                SettingsPrefs.setOnlineRelayHost(this, SettingsPrefs.DEFAULT_ONLINE_RELAY_HOST)
+                SettingsPrefs.setOnlineServerUrl(this, SettingsPrefs.DEFAULT_ONLINE_SERVER_URL)
+                SettingsPrefs.setOnlineRelayHost(this, SettingsPrefs.DEFAULT_ONLINE_SERVER_URL)
                 SettingsPrefs.setOnlineRelayPort(this, SettingsPrefs.DEFAULT_ONLINE_RELAY_PORT)
                 onUpdated()
             }
@@ -912,8 +961,9 @@ class SettingsActivity : Activity() {
                 val parsedPort = portInput.text.toString().trim().toIntOrNull()
                     ?: SettingsPrefs.DEFAULT_ONLINE_RELAY_PORT
                 if (cleanHost.isEmpty()) {
-                    Toast.makeText(this, "Ingresa un host válido", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Ingresa una URL o host válido", Toast.LENGTH_SHORT).show()
                 } else {
+                    SettingsPrefs.setOnlineServerUrl(this, cleanHost)
                     SettingsPrefs.setOnlineRelayHost(this, cleanHost)
                     SettingsPrefs.setOnlineRelayPort(this, parsedPort)
                     onUpdated()

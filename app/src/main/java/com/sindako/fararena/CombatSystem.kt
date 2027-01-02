@@ -149,7 +149,7 @@ object CombatSystem {
         target: PlayerState,
         zone: HitboxZone,
         reportedBaseDamage: Int,
-        gameMode: GameMode = GameMode.FFA_SKIRMISH,
+        gameMode: GameMode = GameMode.FFA,
         nowMs: Long = System.currentTimeMillis(),
         weaponEffectiveRange: Float = maxRenderHitDistance
     ): Int {
@@ -168,7 +168,7 @@ object CombatSystem {
         target: PlayerState,
         zone: HitboxZone,
         reportedBaseDamage: Int,
-        gameMode: GameMode = GameMode.FFA_SKIRMISH,
+        gameMode: GameMode = GameMode.FFA,
         nowMs: Long = System.currentTimeMillis(),
         outValidation: HostHitValidation,
         weaponEffectiveRange: Float = maxRenderHitDistance
