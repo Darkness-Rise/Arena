@@ -149,12 +149,14 @@ class OnlineRelayTransport(
         get() = NetTransport.Mode.ONLINE_RELAY
 
     override val isOpen: Boolean
-        get() = if (isWebSocketMode) {
-            val c = wsClient
-            c != null && c.isConnected && !intentionalClose && !closedByServerOrUser
-        } else {
-            val s = socket ?: return false
-            !s.isClosed
+        get() {
+            return if (isWebSocketMode) {
+                val c = wsClient
+                c != null && c.isConnected && !intentionalClose && !closedByServerOrUser
+            } else {
+                val s = socket ?: return false
+                !s.isClosed
+            }
         }
 
     override val connectionState: NetTransport.ConnectionState
